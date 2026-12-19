@@ -37,6 +37,7 @@ import { App } from '@capacitor/app';
 import { bindReadingRows, exitReadingSelection, readingRow, readingEditor, selectionBar } from './reading-row.ts';
 import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
+import { accountsCardHtml, accountsViewHtml, bindAccountsView, claimLibraryLogin, dedupeOnStart, setAccountsHooks } from './accounts-ui.ts';
 import { ensurePairs, readingGapRows, withGapGroups } from './academy-weeks.ts';
 import { setPurpleHooks } from './purple-ui.ts';
 import { isPurpleItem } from '../../src/core/purple.ts';
@@ -1885,12 +1886,14 @@ function autoLoginSheet(id: string) {
     if (!loginId || !password) return;
     closeSheet();
     try {
+      // 같은 아이디 계정이 이미 있으면 그 계정으로 (새로 만들지 않음)
+      id = await claimLibraryLogin(id, loginId);
       await saveAutoLogin(id, loginId, password);
       repo.updateAccount(id, { autoLogin: true });
       toast('로그인하는 중이에요');
       const fail = await autoLogin(id, false, siteOf(acc));
       if (fail) {
-        repo.updateAccount(id, { sessionState: 'expired', loginProblem: nextLoginProblem(acc.loginProblem, 'expired', takeLoginProblem(id)) });
+        repo.updateAccount(id, { sessionState: 'expired', loginProblem: nextLoginProblem(acc.loginProblem, 'expired', takeLoginProblem(id)), loginFail: fail });
         openSheet(`<div class="sheet-head">${mascot('sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인이 안 됐어요</h2></div></div>
           <p class="note">${esc(fail)}. 아이디·비밀번호를 확인하고 다시 켜거나, 직접 로그인해 주세요. 저장한 정보는 그대로 있어요.</p>
           <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-login="manual">직접 로그인</button></div>`, { center: true });
@@ -1972,12 +1975,14 @@ function loginAccount(id: string, silentFirst = true): Promise<void> {
       going = true;
       closeSheet();
       try {
+        // 같은 아이디 계정이 이미 있으면 그 계정으로 (새로 만들지 않음)
+        id = await claimLibraryLogin(id, loginId);
         await saveAutoLogin(id, loginId, password);
         repo.updateAccount(id, { autoLogin: true });
         toast('로그인하는 중이에요');
         const fail = await autoLogin(id, false, siteOf(acc));
         if (fail) {
-          repo.updateAccount(id, { sessionState: 'expired', loginProblem: nextLoginProblem(acc.loginProblem, 'expired', takeLoginProblem(id)) });
+          repo.updateAccount(id, { sessionState: 'expired', loginProblem: nextLoginProblem(acc.loginProblem, 'expired', takeLoginProblem(id)), loginFail: fail });
           loginResultSheet(id, acc.nickname, `${fail}. 아이디·비밀번호를 확인하거나 도서관 로그인 화면에서 직접 해 보세요.`);
         } else {
           repo.updateAccount(id, { sessionState: 'ok' });
@@ -2088,7 +2093,7 @@ async function refreshAccount(id: string, quiet = false) {
   } catch (e) {
     if (e instanceof SessionExpired) {
       const problem = nextLoginProblem(acc.loginProblem, 'expired', e.loginProblem ?? takeLoginProblem(id));
-      repo.updateAccount(id, { sessionState: 'expired', loginProblem: problem });
+      repo.updateAccount(id, { sessionState: 'expired', loginProblem: problem, loginFail: e.autoLoginFailed ?? null });
       // 비밀번호가 바뀌었거나 변경이 필요하면 그 계정에만 알림 (하루 한 번)
       if (problem && !acc.loginProblem && isNative()) {
         const n = loginProblemNotice(acc, problem, today());
@@ -2330,6 +2335,7 @@ function openTarget(target: string) {
       $('#sheet').querySelectorAll<HTMLElement>('[data-bt]').forEach((b) => (b.onclick = () => timelineSheet(itemOf(titles[Number(b.dataset.bt)]!))));
     }
   }
+  else if (kind === 'accounts') location.hash = '#settings?view=accounts';
   else if (kind === 'login') {
     location.hash = '#records';
     if (accounts().some((a) => a.id === arg)) void loginAccount(arg);
@@ -2426,7 +2432,7 @@ function accountsHtml(): string {
     ${st ? myLibraryListsHtml(st, acc) : ''}
     ${add}
     ${lastReadError ? `<p class="block-line">${esc(lastReadError)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
-    <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
+    <div class="row wrap"><a class="link inline" href="#settings?view=accounts">가족 계정 로그인 관리 ${icon('chevron')}</a><button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button></div>`;
 }
 
 /** 의왕 계정: 빌린 책·예약(1인 2권)·무인예약(1인 3권) */
@@ -3064,9 +3070,17 @@ function leadExample(): string {
 
 function renderSettings(view: HTMLElement) {
   document.body.classList.remove('has-action');
+  academyCtxReady(batchCtx());
+  // 설정 > 로그인 관리 (#settings?view=accounts)
+  if (location.hash.includes('view=accounts')) {
+    view.innerHTML = accountsViewHtml();
+    bindAccountsView(view);
+    return;
+  }
   const s = repo.settings();
   view.innerHTML = `
     ${tabHeader('설정')}
+    ${accountsCardHtml()}
     <form id="settings" class="card">
       <label class="field"><span>기본 받는 곳</span>${pickupSelect('defaultPickupId', s.defaultPickupId, true)}</label>
       <p class="meta">처음 설정값은 ${esc(libName(config.pickup.defaultPickupId))}. 찾을 도서관(의왕 포함)은 <a href="#libraries">도서관 탭</a>에서 별로 골라요.</p>
@@ -3139,6 +3153,22 @@ async function loadBgStatus() {
   }
   if (currentTab() === 'settings') render();
 }
+
+// 로그인 관리 화면(accounts-ui.ts)이 쓰는 도서관 계정 동작 (원래 있던 것 그대로)
+setAccountsHooks({
+  ctx: batchCtx,
+  isRefreshing: (id) => refreshing.has(id),
+  login: (id, silentFirst) => void loginAccount(id, silentFirst).then(() => render()),
+  refresh: (id) => void refreshAccount(id),
+  autoOn: (id) => autoLoginSheet(id),
+  autoOff: (id) => void accountAction('auto-off', id),
+  remove: (id) => accountAction('remove', id),
+  addLibrary: (site) => {
+    addSiteDefault = site;
+    location.hash = '#records';
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#add-account input[name="nickname"]')?.focus());
+  },
+});
 
 /** 설정이 바뀌면 백그라운드 예약을 다시 건다 */
 setPurpleHooks({ changed: () => resyncSchedule() });
@@ -3567,6 +3597,12 @@ if (isNative()) {
   const acc = activeAccount();
   const checked = acc?.sessionCheckedAt ? Date.parse(acc.sessionCheckedAt) : 0;
   later(1200, async () => {
+    // 같은 서비스 + 같은 아이디로 두 번 생긴 계정이 있으면 하나로 (앱 시작 때 한 번)
+    const merged = await dedupeOnStart().catch(() => 0);
+    if (merged) {
+      toast(`같은 아이디로 두 번 있던 계정 ${merged}개를 하나로 합쳤어요`);
+      render();
+    }
     // 업데이트 뒤 처음이면 모든 계정을 다시 확인 (아래 한 계정 확인을 대신함)
     if (await recheckAfterUpdate().catch(() => false)) return;
     if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) void refreshAccount(acc.id, true);

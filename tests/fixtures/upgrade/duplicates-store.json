@@ -1,0 +1,209 @@
+{
+ "_note": "가짜 값. 같은 아이디로 계정이 두 번 생긴 폰 (퍼플 p1/p2, 학원 s1/s2, 안양 acc1/acc4). acc2/acc5 는 이름만 같고 아이디를 모르는 예전 중복(그대로 둠). _ 로 시작하는 칸은 보관함 값 대신",
+ "_secrets": {
+  "p1": {
+   "login": "FakeKid01",
+   "hasPassword": true
+  },
+  "p2": {
+   "login": "fakekid01 ",
+   "hasPassword": false
+  },
+  "p3": {
+   "login": "other02",
+   "hasPassword": true
+  },
+  "s1": {
+   "login": "김가짜 01000000000"
+  },
+  "s2": {
+   "login": "김가짜 01000000000"
+  }
+ },
+ "accounts": [
+  {
+   "id": "acc1",
+   "nickname": "엄마",
+   "sessionState": "ok",
+   "autoLogin": true,
+   "status": {
+    "fetchedAt": "2026-12-18T01:00:00.000Z",
+    "loans": [],
+    "interloans": [],
+    "reservations": [],
+    "suspendedUntil": null,
+    "notes": []
+   }
+  },
+  {
+   "id": "acc2",
+   "nickname": "첫째",
+   "sessionState": "ok",
+   "autoLogin": true
+  },
+  {
+   "id": "acc4",
+   "nickname": "엄마",
+   "sessionState": "none",
+   "autoLogin": true
+  },
+  {
+   "id": "acc5",
+   "nickname": "첫째",
+   "sessionState": "expired",
+   "autoLogin": false
+  }
+ ],
+ "settings": {
+  "activeAccountId": "acc4",
+  "autoApply": {
+   "acc4": {
+    "enabled": true
+   }
+  },
+  "personOrder": [
+   "p2",
+   "acc1"
+  ]
+ },
+ "purple-accounts": [
+  {
+   "id": "p1",
+   "nickname": "첫째",
+   "autoLogin": true,
+   "lastFetchedAt": "2026-12-14T02:00:00.000Z",
+   "lastCount": 6
+  },
+  {
+   "id": "p2",
+   "nickname": "첫째",
+   "autoLogin": false,
+   "lastFetchedAt": "2026-12-15T02:00:00.000Z",
+   "lastCount": 5
+  },
+  {
+   "id": "p3",
+   "nickname": "둘째",
+   "autoLogin": true,
+   "lastFetchedAt": null
+  }
+ ],
+ "purple-weeks": [
+  {
+   "accountId": "p1",
+   "week": "2026-12-14",
+   "fetchedAt": "2026-12-14T02:00:00.000Z",
+   "entries": []
+  },
+  {
+   "accountId": "p2",
+   "week": "2026-12-14",
+   "fetchedAt": "2026-12-15T02:00:00.000Z",
+   "entries": []
+  },
+  {
+   "accountId": "p2",
+   "week": "2026-12-07",
+   "fetchedAt": "2026-12-07T02:00:00.000Z",
+   "entries": []
+  }
+ ],
+ "students": [
+  {
+   "id": "s1",
+   "nickname": "",
+   "accountId": "acc2",
+   "lastCheckedAt": "2026-12-10T00:00:00.000Z",
+   "hash": null
+  },
+  {
+   "id": "s2",
+   "nickname": "",
+   "accountId": null,
+   "lastCheckedAt": null,
+   "hash": null
+  }
+ ],
+ "academy-history": [
+  {
+   "studentId": "s2",
+   "at": "2026-12-01T00:00:00.000Z",
+   "hash": "h",
+   "summary": {},
+   "books": []
+  }
+ ],
+ "reading": [
+  {
+   "id": "r1",
+   "title": "가짜 퍼플 책",
+   "order": 0,
+   "source": {
+    "kind": "purple",
+    "accountId": "p2"
+   }
+  },
+  {
+   "id": "r2",
+   "title": "가짜 학원 책",
+   "order": 1,
+   "source": {
+    "kind": "academy",
+    "studentId": "s2"
+   }
+  }
+ ],
+ "loan-history": [
+  {
+   "id": "acc1|가짜 그림책|2026-12-01",
+   "accountId": "acc1",
+   "site": "anyang",
+   "title": "가짜 그림책",
+   "library": null,
+   "loanDate": "2026-12-01",
+   "dueDate": "2026-12-15",
+   "seenAt": "2026-12-10"
+  },
+  {
+   "id": "acc4|가짜 그림책|2026-12-01",
+   "accountId": "acc4",
+   "site": "anyang",
+   "title": "가짜 그림책",
+   "library": null,
+   "loanDate": "2026-12-01",
+   "dueDate": "2026-12-15",
+   "seenAt": "2026-12-11"
+  },
+  {
+   "id": "acc4|가짜 동화|2026-12-02",
+   "accountId": "acc4",
+   "site": "anyang",
+   "title": "가짜 동화",
+   "library": null,
+   "loanDate": "2026-12-02",
+   "dueDate": "2026-12-16",
+   "seenAt": "2026-12-11"
+  }
+ ],
+ "family-avatars": [
+  {
+   "ids": [
+    "p2",
+    "acc4"
+   ],
+   "icon": "cat"
+  },
+  {
+   "ids": [
+    "s2"
+   ],
+   "icon": "dog"
+  }
+ ],
+ "_libraryIds": {
+  "acc1": "FakeMom",
+  "acc2": null,
+  "acc4": " fakemom",
+  "acc5": null
+ }
+}

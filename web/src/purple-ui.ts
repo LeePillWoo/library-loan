@@ -13,13 +13,17 @@ import type { BatchCtx } from './batch-ui.ts';
 import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
 import { mascot } from './mascot.ts';
-import { purpleSecretState, removePurpleSecret, savePurpleSecret, setPurplePassword } from './purple-client.ts';
+import { purpleLoginOf, purpleSecretState, removePurpleSecret, savePurpleSecret, setPurplePassword } from './purple-client.ts';
+import { maskLoginId } from '../../src/core/people.ts';
+import { purpleFailNotice } from '../../src/core/session.ts';
+import { mergeAccounts } from './accounts-ui.ts';
 import { openSimilar } from './purple-similar.ts';
 import { refreshPurple } from './purple-sync.ts';
 import { newId, type PurpleAccount } from './storage.ts';
 
 let ctx: BatchCtx;
 const busy = new Set<string>();
+export const isFetching = (id: string) => busy.has(id);
 /** 계정이 바뀌면(추가·지우기·로그인 유지) 백그라운드 예약을 다시 건다 (main.ts 가 넣음) */
 const hooks = { changed: () => {} };
 export function setPurpleHooks(h: { changed: () => void }) {
@@ -196,15 +200,18 @@ export function openPurple() {
   location.hash = '#reading';
 }
 
-async function accountSheet(id: string | null) {
+let saving = false;
+/** 퍼플 계정 추가·설정 시트 (로그인 관리 화면에서도 연다) */
+export async function accountSheet(id: string | null) {
   const { esc, repo } = ctx;
   const a = id ? repo.purpleAccounts().find((x) => x.id === id) ?? null : null;
   const st = a ? await purpleSecretState(a.id).catch(() => ({ saved: false, password: false })) : null;
+  const hint = a ? await purpleLoginOf(a.id).then((x) => (x ? maskLoginId(x.login) : ''), () => '') : '';
   ctx.openSheet(`<h2>${a ? '퍼플 계정 설정' : '퍼플 계정 추가'}</h2>
     <form id="purple-form" class="stack">
       ${avatarPicker(a?.id,a?.nickname)}
       <label class="field"><span>별명 (화면에만)</span><input name="nickname" maxlength="12" autocomplete="off" placeholder="예: 첫째" value="${esc(a?.nickname ?? '')}" /></label>
-      <label class="field"><span>퍼플 아이디 ${a ? '(바꿀 때만)' : ''}</span><input name="loginId" maxlength="40" ${a ? '' : 'required'} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${a && st?.saved ? '저장되어 있어요' : ''}" /></label>
+      <label class="field"><span>퍼플 아이디 ${a ? '(바꿀 때만)' : ''}</span><input name="loginId" maxlength="40" ${a ? '' : 'required'} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${a && st?.saved ? esc(hint ? `저장됨 ${hint}` : '저장되어 있어요') : ''}" /></label>
       <label class="field"><span>비밀번호 ${a ? '(바꿀 때만)' : ''}</span><input name="password" type="password" autocomplete="off" /></label>
       <label class="toggle sw"><span class="sw-text">로그인 유지 (자동 로그인)<small class="meta">비밀번호를 이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 끄면 가져올 때마다 비밀번호를 물어요</small></span><input type="checkbox" role="switch" class="switch" name="keep" ${a ? (a.autoLogin ? 'checked' : '') : 'checked'} /></label>
       <p class="meta">아이디·비밀번호는 우리 서버·백업·문제 내용 복사에 넣지 않아요</p>
@@ -213,6 +220,8 @@ async function accountSheet(id: string | null) {
   const f = document.getElementById('purple-form') as HTMLFormElement;
   f.onsubmit = async (e) => {
     e.preventDefault();
+    // 두 번 눌러 계정이 두 개 생기지 않게 (보관함 저장을 기다리는 사이)
+    if (saving) return;
     const fd = new FormData(f);
     const nickname = String(fd.get('nickname') ?? '').trim();
     const loginId = String(fd.get('loginId') ?? '').trim();
@@ -220,33 +229,61 @@ async function accountSheet(id: string | null) {
     const keep = fd.get('keep') === 'on';
     if (!a && !loginId) return ctx.toast('퍼플 아이디를 넣어 주세요');
     if (keep && !password && (loginId || !st?.password)) return ctx.toast('로그인 유지를 하려면 비밀번호를 넣어 주세요');
-    const pid = a?.id ?? newId();
+    saving = true;
     try {
-      if (loginId) await savePurpleSecret(pid, loginId, keep ? password : null);
-      else if (password || !keep) {
-        if (!(await setPurplePassword(pid, keep ? password : null))) return ctx.toast('퍼플 아이디를 다시 넣어 주세요');
+      // 같은 퍼플 아이디 계정이 이미 있으면 새로 만들지 않고 그 계정을 고친다
+      const same = loginId ? await samePurpleAccount(loginId, a?.id ?? null) : null;
+      const target = a ?? same;
+      const pid = target?.id ?? newId();
+      try {
+        if (loginId) await savePurpleSecret(pid, loginId, keep ? password : null);
+        else if (password || !keep) {
+          if (!(await setPurplePassword(pid, keep ? password : null))) return ctx.toast('퍼플 아이디를 다시 넣어 주세요');
+        }
+      } catch {
+        return ctx.toast('보관함에 저장하지 못했어요');
       }
-    } catch {
-      return ctx.toast('보관함에 저장하지 못했어요');
+      saveAvatar(fd, pid);
+      if (target) repo.updatePurpleAccount(pid, { nickname: nickname || target.nickname, autoLogin: keep, ...(loginId || password ? { lastError: null, loginIssue: null } : {}) });
+      else repo.savePurpleAccounts([...repo.purpleAccounts(), { id: pid, nickname, autoLogin: keep, lastFetchedAt: null }]);
+      // 아이디를 바꿔 다른 계정과 같아졌으면 그 계정을 이 계정으로 합친다
+      if (a && same) await mergeAccounts([{ kind: 'purple', keep: a.id, drop: same.id }]);
+      if (!a && same) ctx.toast(`같은 퍼플 아이디 계정(${label(same)})이 있어 그 계정을 고쳤어요`);
+      ctx.closeSheet();
+      hooks.changed();
+      ctx.render();
+      if (!a) void fetchBooks(pid, keep ? undefined : password || undefined);
+    } finally {
+      saving = false;
     }
-    saveAvatar(fd,pid);
-    if (a) repo.updatePurpleAccount(pid, { nickname, autoLogin: keep, ...(loginId || password ? { lastError: null } : {}) });
-    else repo.savePurpleAccounts([...repo.purpleAccounts(), { id: pid, nickname, autoLogin: keep, lastFetchedAt: null }]);
-    ctx.closeSheet();
-    hooks.changed();
-    ctx.render();
-    if (!a) void fetchBooks(pid, keep ? undefined : password || undefined);
   };
   f.querySelector<HTMLElement>('[data-pf="delete"]')?.addEventListener('click', async () => {
-    if (!a || !(await ask({ title: `${label(a)} 퍼플 계정을 지울까요?`, body: '저장된 아이디·비밀번호와 이 계정의 추천 목록을 지워요', ok: '지우기', danger: true }))) return;
-    await removePurpleSecret(a.id).catch(() => {});
-    forgetAvatar(a.id);
-    repo.savePurpleAccounts(repo.purpleAccounts().filter((x) => x.id !== a.id));
-    repo.savePurpleWeeks(repo.purpleWeeks().filter((w) => w.accountId !== a.id));
-    hooks.changed();
-    ctx.closeSheet();
-    ctx.render();
+    if (a && (await deletePurpleAccount(a.id))) ctx.closeSheet();
   });
+}
+
+/** 같은 퍼플 아이디로 이미 있는 계정 (보관함 아이디 비교, 대소문자 무시) */
+async function samePurpleAccount(loginId: string, except: string | null): Promise<PurpleAccount | null> {
+  for (const x of ctx.repo.purpleAccounts()) {
+    if (x.id === except) continue;
+    const s = await purpleLoginOf(x.id).catch(() => null);
+    if (s && s.login.trim().toLowerCase() === loginId.trim().toLowerCase()) return x;
+  }
+  return null;
+}
+
+/** 퍼플 계정 지우기 (묻고). 지웠으면 true */
+export async function deletePurpleAccount(id: string): Promise<boolean> {
+  const { repo } = ctx;
+  const a = repo.purpleAccounts().find((x) => x.id === id);
+  if (!a || !(await ask({ title: `${label(a)} 퍼플 계정을 지울까요?`, body: '저장된 아이디·비밀번호와 이 계정의 추천 목록을 지워요', ok: '지우기', danger: true }))) return false;
+  await removePurpleSecret(a.id).catch(() => {});
+  forgetAvatar(a.id);
+  repo.savePurpleAccounts(repo.purpleAccounts().filter((x) => x.id !== a.id));
+  repo.savePurpleWeeks(repo.purpleWeeks().filter((w) => w.accountId !== a.id));
+  hooks.changed();
+  ctx.render();
+  return true;
 }
 
 /** 로그인 유지가 꺼진 계정: 이번에만 쓸 비밀번호 */
@@ -271,7 +308,7 @@ function askPassword(a: PurpleAccount): Promise<string | null> {
   });
 }
 
-async function fetchBooks(id: string, passwordOnce?: string) {
+export async function fetchBooks(id: string, passwordOnce?: string) {
   const { repo } = ctx;
   const a = repo.purpleAccounts().find((x) => x.id === id);
   if (!a || busy.has(id)) return;
@@ -293,12 +330,13 @@ async function fetchBooks(id: string, passwordOnce?: string) {
       if (pw) void fetchBooks(id, pw);
       return;
     }
-    repo.updatePurpleAccount(id, { lastFetchedAt: now, lastError: (e as Error).message });
+    const n = purpleFailNotice((e as Error).message, '');
+    repo.updatePurpleAccount(id, { lastFetchedAt: now, lastError: n.text, loginIssue: n.issue });
     ctx.render();
-    return ctx.toast((e as Error).message);
+    return ctx.toast(n.issue ? `${label(a)}: 다시 로그인해 주세요 (${n.text})` : n.text);
   }
   busy.delete(id);
-  repo.updatePurpleAccount(id, { lastFetchedAt: now, lastError: null, lastCount: w.entries.length });
+  repo.updatePurpleAccount(id, { lastFetchedAt: now, lastError: null, loginIssue: null, lastCount: w.entries.length });
   ctx.render();
   ctx.toast(w.entries.length ? `추천 ${w.entries.length}권, 도서관에 ${ownedCount(w.entries)}권 있어요` : '이번 주 추천도서가 없어요');
 }

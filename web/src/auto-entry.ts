@@ -34,6 +34,7 @@ import { libraryById } from '../../src/core/libraries.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import { SessionExpired, readMyLibrary, takeLoginProblem, useHost, withSession } from './library.ts';
 import { loginProblemNotice, nextLoginProblem } from '../../src/core/login-failure.ts';
+import { purpleFailNotice } from '../../src/core/session.ts';
 import { LocalStorageStore, Repo } from './storage.ts';
 import { usePurpleHost } from './purple-client.ts';
 import { refreshPurple } from './purple-sync.ts';
@@ -194,7 +195,7 @@ async function main() {
         if (e instanceof SessionExpired) {
           // 비밀번호가 바뀌었거나 변경이 필요하면 그 계정에만 그 안내 (다시 시도하지 않음: 계정 잠김 방지)
           const problem = nextLoginProblem(a.loginProblem, 'expired', e.loginProblem ?? takeLoginProblem(a.id));
-          repo.updateAccount(a.id, { sessionState: 'expired', loginProblem: problem });
+          repo.updateAccount(a.id, { sessionState: 'expired', loginProblem: problem, loginFail: e.autoLoginFailed ?? null });
           if (problem) notes.push(loginProblemNotice(a, problem, day));
           else notes.push({ key: `login:${a.id}:${day}`, at: day, title: `${a.nickname} · 앱 열어 로그인해 주세요`, text: e.autoLoginFailed ?? '로그인이 풀렸어요', target: `login:${a.id}` });
         }
@@ -363,9 +364,10 @@ async function purpleWeekly(api: Api, pickupId: string, day: string) {
       repo.updatePurpleAccount(a.id, { lastFetchedAt: new Date().toISOString(), lastError: null, lastCount: w.entries.length });
       if (w.entries.length) notes.push({ key: `purple:${a.id}:${w.week}`, at: day, title: `${who}퍼플 이번 주 추천`, text: purpleNoticeText(w.entries), target: 'purple' });
     } catch (e) {
-      const msg = (e as Error).message === 'need-password' ? '비밀번호가 필요해요. 앱에서 가져와 주세요' : (e as Error).message;
-      repo.updatePurpleAccount(a.id, { lastFetchedAt: new Date().toISOString(), lastError: msg });
-      notes.push({ key: `purple-fail:${a.id}:${day}`, at: day, title: `${who}퍼플 추천도서를 못 가져왔어요`, text: msg, target: 'purple' });
+      // 도서관 계정과 같은 말로: 로그인 문제면 '앱 열어 로그인해 주세요' → 누르면 로그인 관리
+      const n = purpleFailNotice((e as Error).message, who);
+      repo.updatePurpleAccount(a.id, { lastFetchedAt: new Date().toISOString(), lastError: n.text, loginIssue: n.issue });
+      notes.push({ key: `purple-fail:${a.id}:${day}`, at: day, title: n.title, text: n.text, target: n.issue ? 'accounts' : 'purple' });
     }
   }
   post(notes);

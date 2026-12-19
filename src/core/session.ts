@@ -43,3 +43,69 @@ export function updateLoginNotice(checkedIds: string[], after: LibraryAccount[])
 export function trySilentFirst(account: Pick<LibraryAccount, 'autoLogin'>, credentialsSaved: boolean): boolean {
   return !!account.autoLogin && credentialsSaved;
 }
+
+// ---------- 로그인 상태 (로그인 관리 화면) ----------
+// 도서관 계정: sessionState(예전 그대로) + loginProblem(비밀번호 틀림·변경·보안문자, login-failure.ts) + loginFail·loginCheckedAt(새 칸).
+
+/** 화면에 보이는 로그인 상태 */
+export type LoginStatus = 'ok' | 'off' | 'expired' | 'needPassword' | 'checking' | 'none';
+/** 사람이 손대야 하는지: 비밀번호 확인(틀림·변경·저장 안 됨) / 그냥 풀림(앱이 다시 해 볼 수 있음) */
+export type LoginIssue = 'needPassword' | 'expired';
+
+export const LOGIN_STATUS_LABEL: Record<LoginStatus, string> = {
+  ok: '로그인 유지',
+  off: '로그인됨 · 유지 꺼짐',
+  expired: '로그인 풀림',
+  needPassword: '비밀번호 확인 필요',
+  checking: '확인 중',
+  none: '아직 로그인 안 함',
+};
+
+/** 도서관 계정 상태 */
+export function accountLoginStatus(a: Pick<LibraryAccount, 'sessionState' | 'autoLogin' | 'loginProblem'>, checking = false): LoginStatus {
+  if (checking) return 'checking';
+  // 로그인은 됐는데 '비밀번호 바꿀 때' 안내만 있으면 로그인 상태 그대로 (배너가 따로 알림)
+  if (a.sessionState === 'ok') return a.autoLogin ? 'ok' : 'off';
+  if (a.sessionState === 'expired') return a.loginProblem ? 'needPassword' : 'expired';
+  return 'none';
+}
+
+/** 퍼플 실패 글 → 로그인 문제인지 (아니면 null: 인터넷·서버 문제라 로그인과 상관없음) */
+export function purpleLoginIssue(message: string | null | undefined): LoginIssue | null {
+  if (!message) return null;
+  if (message === 'need-password' || /비밀번호가 (맞지 않아요|필요해요)|아이디(나 비밀번호)?를? 다시 넣어|아이디나 비밀번호/.test(message)) return 'needPassword';
+  if (/로그인이 풀렸어요/.test(message)) return 'expired';
+  return null;
+}
+
+/** 퍼플 실패를 도서관 계정과 같은 말로: 알림 제목·본문 + 저장할 글 */
+export function purpleFailNotice(message: string, who: string): { title: string; text: string; issue: LoginIssue | null } {
+  const issue = purpleLoginIssue(message);
+  if (issue === 'needPassword')
+    return { title: `${who}퍼플 · 앱 열어 로그인해 주세요`, text: message === 'need-password' ? '로그인 유지가 꺼져 있어 비밀번호가 필요해요' : message, issue };
+  if (issue === 'expired') return { title: `${who}퍼플 · 앱 열어 로그인해 주세요`, text: message, issue };
+  return { title: `${who}퍼플 추천도서를 못 가져왔어요`, text: message, issue: null };
+}
+
+/** 퍼플 계정 상태 */
+export function purpleLoginStatus(a: { autoLogin: boolean; lastFetchedAt?: string | null; lastError?: string | null }, checking = false): LoginStatus {
+  if (checking) return 'checking';
+  const issue = purpleLoginIssue(a.lastError);
+  if (issue) return issue;
+  if (!a.lastFetchedAt) return 'none';
+  return a.autoLogin ? 'ok' : 'off';
+}
+
+/** 마지막 확인 시각 → '오늘 14:03' / '어제 09:10' / '12/3 14:03' / '확인 전' */
+export function checkedText(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return '확인 전';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '확인 전';
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const day = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  if (day(d) === day(now)) return `오늘 ${hm}`;
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (day(d) === day(y)) return `어제 ${hm}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}

@@ -1,0 +1,38 @@
+/* 로그인 관리 (설정 > 로그인 관리). 사람마다 둥근 카드, 계정은 그 안 한 줄씩. 상태는 작은 칩. 버튼은 small 그대로 */
+.lb-top { margin: 4px 0 8px; }
+.lb-top .i.back, .lb-move .i.up, .lb-move .i.down { transition: none; }
+.i.back { transform: rotate(180deg); }
+.i.up { transform: rotate(-90deg); }
+.i.down { transform: rotate(90deg); }
+.lb-intro { margin: 0 0 12px; align-items: center; }
+.lb-title { font-family: var(--display); font-weight: 400; font-size: 1.5rem; margin: 0 0 2px; }
+.lb-person { padding-bottom: 8px; }
+.lb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lb-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; min-width: 0; }
+.lb-head h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-move { display: flex; gap: 2px; flex: none; }
+.lb-move .btn.small { min-width: 44px; padding: 0; justify-content: center; }
+.lb-move .btn[disabled] { opacity: 0.3; }
+.lb-items { list-style: none; margin: 8px 0 0; padding: 0; }
+.lb-item { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.lb-item > small { display: block; }
+.lb-item .warn-line { margin: 4px 0 0; }
+.lb-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.lb-name { font-weight: 600; }
+.lb-hint { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lb-kind { font-size: 0.75rem; font-weight: 600; padding: 3px 9px; border-radius: 12px; background: var(--mint-weak); color: var(--mint); }
+.lb-kind.k-uiwang { background: #e9f6fc; color: #1d5a78; }
+.lb-kind.k-purple { background: var(--lemon-weak); color: var(--lemon); }
+.lb-kind.k-academy { background: var(--coral-weak); color: var(--coral); }
+.lb-st { margin-left: auto; font-size: 0.75rem; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #eef0ef; color: var(--text-2); white-space: nowrap; }
+.lb-st.st-ok { background: var(--mint-weak); color: var(--mint); }
+.lb-st.st-off { background: var(--lemon-weak); color: var(--lemon); }
+.lb-st.st-expired { background: var(--busy-weak); color: var(--busy); }
+.lb-st.st-needPassword { background: var(--late-weak); color: var(--late); }
+.lb-dup { color: var(--busy); font-size: 0.8125rem; }
+.lb-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+.lb-acts .lb-del { color: var(--coral); }
+.lb-auto { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 0.8125rem; color: var(--text-2); }
+.lb-add-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.lb-add-row .btn.small { padding: 0 6px; justify-content: center; }
+.lb-card .warn-line { margin-bottom: 0; }

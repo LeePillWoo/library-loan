@@ -19,6 +19,10 @@ export interface LibraryAccount {
   site?: 'anyang' | 'uiwang';
   /** 자동 로그인이 비밀번호 틀림·정기 변경·보안문자로 막힘 (사람이 다시 로그인하면 지움). src/core/login-failure.ts */
   loginProblem?: LoginProblem | null;
+  /** 마지막 로그인 실패 한 줄 (비밀번호·아이디 없음) */
+  loginFail?: string | null;
+  /** 로그인 상태를 마지막으로 확인한 시각 (살아 있든 풀렸든) */
+  loginCheckedAt?: string | null;
 }
 
 export interface MyLibraryStatus {

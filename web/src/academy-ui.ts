@@ -27,7 +27,7 @@ import { titleKey } from '../../src/core/account.ts';
 import { academyGaps, gapNote, upcomingGaps, type AcademyGap } from '../../src/core/academy-gaps.ts';
 import { ensurePairs } from './academy-weeks.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
-import { fetchCurriculum, forgetStudentName, loadStudentNames, phoneDigits, rememberStudentName, removeStudentSecret, renameStudentSecret, saveStudentSecret, studentName } from './academy-client.ts';
+import { fetchCurriculum, forgetStudentName, loadStudentNames, phoneDigits, rememberStudentName, removeStudentSecret, renameStudentSecret, saveStudentSecret, studentLoginOf, studentName } from './academy-client.ts';
 import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
@@ -36,6 +36,7 @@ import { newId, type Student } from './storage.ts';
 
 let ctx: BatchCtx;
 const checking = new Set<string>();
+export const isChecking = (id: string) => checking.has(id);
 
 export function academyCtxReady(c: BatchCtx) {
   ctx = c;
@@ -87,7 +88,7 @@ export function academyHtml(): string {
       : `<div class="row-between"><p class="meta grow">MSC 커리큘럼 수업일에 맞춰 신청일을 정해요</p><button class="btn small" data-ac="add">${icon('plus')} 학생</button></div>
     ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">학생 이름과 부모님 전화번호로 학원 커리큘럼을 읽어 와 수업일에 맞춰 신청일을 정해요. 이름·번호는 이 폰 보관함에만 둬요</p>'}`;
   return `<section class="card academy">
-    <h2>학원</h2>
+    <div class="row-between"><h2>학원</h2><a class="link inline" href="#settings?view=accounts">로그인 관리 ${icon('chevron')}</a></div>
     <div class="seg inner" role="tablist" aria-label="학원">${seg('msc', 'MSC')}${seg('purple', '퍼플')}</div>
     <div id="ac-panel" role="tabpanel" aria-labelledby="ac-tab-${tab}">${body}</div>
   </section>`;
@@ -124,7 +125,9 @@ export function openAcademy(id: string) {
   if (ctx && ctx.repo.students().some((s) => s.id === id)) void check(id);
 }
 
-function studentSheet(id: string | null) {
+let savingStudent = false;
+/** 학생 추가·설정 시트 (로그인 관리 화면에서도 연다) */
+export function studentSheet(id: string | null) {
   const { esc, repo } = ctx;
   const s = id ? repo.students().find((x) => x.id === id) : null;
   const accs = repo.accounts();
@@ -145,33 +148,60 @@ function studentSheet(id: string | null) {
     const phone = phoneDigits(String(fd.get('phone') ?? ''));
     if (!name) return ctx.toast('학생 이름을 넣어 주세요');
     if ((phone || !s) && phone.length < 10) return ctx.toast('부모님 휴대폰 번호를 숫자만 넣어 주세요');
-    const sid = s?.id ?? newId();
-    const renamed = !!s && name !== (studentName(sid) ?? '');
+    // 두 번 눌러 학생이 둘 생기지 않게, 같은 이름+번호 학생이 있으면 그 학생을 고친다
+    if (savingStudent) return;
+    savingStudent = true;
     try {
-      if (phone) await saveStudentSecret(sid, name, phone);
-      else if (renamed && !(await renameStudentSecret(sid, name))) return ctx.toast('번호도 다시 넣어 주세요');
-    } catch {
-      return ctx.toast('보관함에 저장하지 못했어요');
+      const same = !s && phone ? await sameStudent(name, phone) : null;
+      if (same) ctx.toast(`같은 학생(${displayName(same)})이 있어 그 학생을 고쳤어요`);
+      const target = s ?? same;
+      const sid = target?.id ?? newId();
+      const renamed = !!target && name !== (studentName(sid) ?? '');
+      try {
+        if (phone) await saveStudentSecret(sid, name, phone);
+        else if (renamed && !(await renameStudentSecret(sid, name))) return ctx.toast('번호도 다시 넣어 주세요');
+      } catch {
+        return ctx.toast('보관함에 저장하지 못했어요');
+      }
+      rememberStudentName(sid, name);
+      const changed = !!phone || renamed;
+      const accountId = String(fd.get('account') ?? '') || null;
+      saveAvatar(fd,sid);
+      if (target) repo.updateStudent(sid, { nickname: '', accountId: s ? accountId : accountId ?? target.accountId, ...(changed ? { hash: null, lastError: null } : {}) });
+      else repo.saveStudents([...repo.students(), { id: sid, nickname: '', accountId, lastCheckedAt: null, hash: null }]);
+      ctx.closeSheet();
+      ctx.render();
+      if (!target || changed) void check(sid);
+    } finally {
+      savingStudent = false;
     }
-    rememberStudentName(sid, name);
-    const changed = !!phone || renamed;
-    const accountId = String(fd.get('account') ?? '') || null;
-    saveAvatar(fd,sid);
-    if (s) repo.updateStudent(sid, { nickname: '', accountId, ...(changed ? { hash: null, lastError: null } : {}) });
-    else repo.saveStudents([...repo.students(), { id: sid, nickname: '', accountId, lastCheckedAt: null, hash: null }]);
-    ctx.closeSheet();
-    ctx.render();
-    if (!s || changed) void check(sid);
   };
   f.querySelector<HTMLElement>('[data-st="delete"]')?.addEventListener('click', async () => {
-    if (!s || !(await ask({ title: `${displayName(s)} 학생을 지울까요?`, body: '읽을 목록의 책은 그대로 둬요', ok: '지우기', danger: true }))) return;
-    await removeStudentSecret(s.id).catch(() => {});
-    forgetStudentName(s.id);
-    forgetAvatar(s.id);
-    repo.saveStudents(repo.students().filter((x) => x.id !== s.id));
-    ctx.closeSheet();
-    ctx.render();
+    if (s && (await deleteStudent(s.id))) ctx.closeSheet();
   });
+}
+
+/** 같은 이름+번호로 이미 있는 학생 */
+async function sameStudent(name: string, phone: string): Promise<Student | null> {
+  const want = `${name.trim()} ${phoneDigits(phone)}`.toLowerCase();
+  for (const x of ctx.repo.students()) {
+    const v = await studentLoginOf(x.id).catch(() => null);
+    if (v && v.login.toLowerCase() === want) return x;
+  }
+  return null;
+}
+
+/** 학생 지우기 (묻고). 지웠으면 true */
+export async function deleteStudent(id: string): Promise<boolean> {
+  const { repo } = ctx;
+  const s = repo.students().find((x) => x.id === id);
+  if (!s || !(await ask({ title: `${displayName(s)} 학생을 지울까요?`, body: '읽을 목록의 책은 그대로 둬요', ok: '지우기', danger: true }))) return false;
+  await removeStudentSecret(s.id).catch(() => {});
+  forgetStudentName(s.id);
+  forgetAvatar(s.id);
+  repo.saveStudents(repo.students().filter((x) => x.id !== s.id));
+  ctx.render();
+  return true;
 }
 
 /** 이미 신청했거나 빌린 책인지 (신청 기록·내 서재) */
@@ -188,7 +218,7 @@ function appliedCheck(): (i: ReadingItem) => boolean {
   return (i) => !!i.done || keys.has(titleKey(i.title));
 }
 
-async function check(id: string) {
+export async function check(id: string) {
   const { repo } = ctx;
   const s = repo.students().find((x) => x.id === id);
   if (!s || checking.has(id)) return;

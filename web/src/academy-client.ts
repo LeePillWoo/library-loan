@@ -22,6 +22,17 @@ export async function saveStudentSecret(studentId: string, name: string, phone: 
 export async function hasStudentSecret(studentId: string): Promise<boolean> {
   return !!(await Vault.vaultGet({ key: key(studentId) })).value;
 }
+/** 같은 학생(이름+전화) 알아보기용. 비교만 하고 저장하지 않음 */
+export async function studentLoginOf(studentId: string): Promise<{ login: string } | null> {
+  const raw = (await Vault.vaultGet({ key: key(studentId) })).value;
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { name?: string; phone?: string };
+    return v.name && v.phone ? { login: `${v.name.trim()} ${phoneDigits(v.phone)}` } : null;
+  } catch {
+    return null;
+  }
+}
 /** 이름만 바꾸기 (번호는 그대로) */
 export async function renameStudentSecret(studentId: string, name: string): Promise<boolean> {
   const raw = (await Vault.vaultGet({ key: key(studentId) })).value;
