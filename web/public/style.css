@@ -580,3 +580,9 @@ html:has(.sheet[open]) { overflow: hidden; }
 .kongi p { margin: 0; }
 .kongi .mascot { flex: none; }
 .action-bar .btn.wide { flex-wrap: wrap; column-gap: 6px; overflow-wrap: normal; }
+
+/* 디버그 기록 */
+.debug-log { list-style: none; padding: 0; margin: 12px 0; font-size: 0.8125rem; }
+.debug-log li { border-top: 1px solid var(--line-strong); padding: 8px 0; }
+.debug-log p { margin: 2px 0; word-break: break-all; }
+pre.diag { white-space: pre-wrap; word-break: break-all; max-height: 50vh; overflow: auto; margin: 8px 0; }

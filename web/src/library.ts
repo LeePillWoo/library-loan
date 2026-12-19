@@ -7,6 +7,7 @@
 // 웹 브라우저에서는 이 기능을 못 쓴다(다른 사이트 쿠키를 못 다룸) → 홈페이지를 열어 주는 방식 그대로.
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { describePage, diagnosticText, type PageShape } from '../../src/sources/diagnose.ts';
+import { text } from '../../src/sources/html.ts';
 import { DefaultAndroidWebViewOptions, DefaultWebViewOptions, InAppBrowser } from '@capacitor/inappbrowser';
 import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
 import {
@@ -14,9 +15,14 @@ import {
   ANYANG_MYPAGE,
   RESERVATION_URL,
   interloanPopupUrl,
+  alerts,
+  describeForm,
+  formStructureText,
   isLoginRequired,
-  matchPickupOption,
+  maskNames,
+  maskValue,
   parseApplyForm,
+  pickupPlan,
   parseApplyResult,
   parseInterloans,
   parseLoans,
@@ -81,11 +87,69 @@ async function sessionInfo(accountId: string | null): Promise<string> {
   return lines.join('\n');
 }
 
-/** 문제 내용 복사용 글: 최근 요청들의 화면 구조 + 로그인 세션 상태(값 없음) + 앱 버전 */
+/** 문제 내용 복사용 글: 최근 요청들의 화면 구조 + 신청 팝업 폼 구조 + 로그인 세션 상태(값 없음) + 앱 버전 */
 export async function diagnosticReport(problem: string, appVersion: string | null, accountId: string | null = activeId): Promise<string> {
   const session = isNative() ? await sessionInfo(accountId).catch(() => '세션 정보를 읽지 못함') : '';
-  return `${diagnosticText({ appVersion, when: new Date().toISOString().slice(0, 16), problem, pages: recentPages.slice(-6) })}${session ? `\n[로그인 세션]\n${session}` : ''}`;
+  const forms = Object.values(lastForms);
+  return `${diagnosticText({ appVersion, when: new Date().toISOString().slice(0, 16), problem, pages: recentPages.slice(-6) })}${forms.length ? `\n${forms.join('\n\n')}` : ''}${session ? `\n[로그인 세션]\n${session}` : ''}`;
 }
+
+// ---------- 디버그 기록 (설정에서 켰을 때만 이 폰에 남김, 끄면 지움) ----------
+// 비밀번호·쿠키 값·회원번호·사람 이름은 넣지 않는다. 도서관 이름·코드, 책 정보, 주소 경로, 응답 코드·길이, 사이트 문구는 그대로.
+const DEBUG_KEY = 'll:v1:debug-log';
+const FORMS_KEY = 'll:v1:debug-forms';
+export interface DebugEntry {
+  at: string;
+  step: string;
+  path: string;
+  status: number | null;
+  kind: string;
+  length: number;
+  messages: string[];
+  /** 앱이 내린 판단 (예: 로그인 풀림, 수령처 못 맞춤 → 홈페이지 화면으로) */
+  decision?: string;
+}
+let debugOn = false;
+export function setDebug(on: boolean) {
+  debugOn = on;
+  if (!on) {
+    localStorage.removeItem(DEBUG_KEY);
+    localStorage.removeItem(FORMS_KEY);
+  }
+}
+export const debugEntries = (): DebugEntry[] => JSON.parse(localStorage.getItem(DEBUG_KEY) ?? '[]') as DebugEntry[];
+export const debugForms = (): Record<string, string> => JSON.parse(localStorage.getItem(FORMS_KEY) ?? '{}') as Record<string, string>;
+export function debugNote(e: Omit<DebugEntry, 'at'>) {
+  if (!debugOn) return;
+  const list = [...debugEntries(), { ...e, at: new Date().toISOString() }].slice(-50);
+  localStorage.setItem(DEBUG_KEY, JSON.stringify(list));
+}
+/** 마지막 기록에 앱의 판단을 붙인다 */
+export function debugDecision(text: string) {
+  if (!debugOn) return;
+  const list = debugEntries();
+  if (!list.length) return;
+  list[list.length - 1]!.decision = maskNames(text);
+  localStorage.setItem(DEBUG_KEY, JSON.stringify(list));
+}
+const lastForms: Record<string, string> = {};
+function keepForm(step: string, html: string) {
+  const t = formStructureText(step, describeForm(html));
+  lastForms[step] = t;
+  if (debugOn) localStorage.setItem(FORMS_KEY, JSON.stringify({ ...debugForms(), [step]: t }));
+}
+/** 주소 → 경로 + 쿼리(회원 정보 칸 값은 가림) */
+function safePath(url: string): string {
+  try {
+    const u = new URL(url);
+    const q = [...u.searchParams.entries()].map(([k, v]) => `${k}=${maskValue(k, v)}`).join('&');
+    return `${u.host}${u.pathname}${q ? `?${q}` : ''}`;
+  } catch {
+    return url.slice(0, 80);
+  }
+}
+const STEP_NAMES: Record<string, string> = { 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송' };
+const stepName = (s: string) => STEP_NAMES[s] ?? (s.startsWith('mypage:') ? `세션확인·내서재(${s.slice(7).replace(/\.do$/, '')})` : s);
 
 async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
   await politeGap();
@@ -94,10 +158,23 @@ async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<
   if (opts.referer) headers.Referer = opts.referer;
   if (opts.ajax) headers['X-Requested-With'] = 'XMLHttpRequest';
   if (opts.method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
-  const r = await CapacitorHttp.request({ url, method: opts.method ?? 'GET', headers, data: opts.data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  const step = opts.step ?? 'page';
+  let r;
+  try {
+    r = await CapacitorHttp.request({ url, method: opts.method ?? 'GET', headers, data: opts.data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  } catch (e) {
+    debugNote({ step: stepName(step), path: safePath(url), status: null, kind: 'error', length: 0, messages: [(e as Error).message] });
+    throw e;
+  }
   const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '');
-  recentPages.push(describePage(opts.step ?? 'page', r.url ?? url, r.status, body));
+  const shape = describePage(step, r.url ?? url, r.status, body);
+  recentPages.push(shape);
   if (recentPages.length > 12) recentPages.shift();
+  if (step === 'apply-popup' || step.startsWith('mypage:') || debugOn) keepForm(stepName(step), body);
+  let msgs = alerts(body).map(maskNames);
+  if (shape.kind === 'json') msgs = shape.messages;
+  else if (shape.kind === 'text' || (shape.kind === 'html' && body.length < 600 && !msgs.length)) msgs = [maskNames(text(body)).slice(0, 160)];
+  debugNote({ step: stepName(step), path: safePath(r.url ?? url), status: r.status, kind: shape.kind, length: body.length, messages: msgs.slice(0, 5) });
   return { status: r.status, url: r.url ?? url, body };
 }
 
@@ -245,6 +322,7 @@ export async function relogin(account: LibraryAccount): Promise<string | null> {
     await activate(account, true);
     const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
     const r = await AutoLogin.login({ accountId: account.id, startUrl: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}` });
+    debugNote({ step: '로그인', path: 'lib.anyang.go.kr/intro/memberLogin.do (자동)', status: null, kind: 'login', length: 0, messages: [r.ok ? '성공' : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`] });
     if (r.ok) {
       await saveSession(account.id, await captureCookies());
       activeId = account.id;
@@ -281,6 +359,7 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
     const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: `mypage:${new URL(url).pathname.split('/').pop()}` });
     if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) {
       lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: new URL(r.url).pathname, why: r.url.includes('memberLogin.do') ? '로그인 화면으로 넘어감' : '로그인 필요 안내' };
+      debugDecision(`로그인 풀림으로 판단 (${lastExpiry.why})`);
       throw new SessionExpired();
     }
     return r.body;
@@ -313,9 +392,14 @@ export interface ApplyPlan {
   referer: string;
   /** 사용자에게 보여줄 설명 (수령처 보기 이름 등) */
   notes: string[];
+  /** 가족회원 신청: 누구 이름으로 (보기 글자는 화면에만 보여 주고 기록하지 않는다) */
+  member: { field: string; options: Array<{ value: string; label: string; selected: boolean }> } | null;
+  /** 홈페이지 신청 화면 주소 (앱이 못 보낼 때 앱 안에서 열기) */
+  popupUrl: string | null;
 }
 
-export type PrepareResult = { ok: true; plan: ApplyPlan } | { ok: false; reason: string; popupUrl?: string };
+/** fallback: 앱이 확실히 채우지 못함 → 홈페이지 신청 화면을 앱 안에서 열어 사용자가 고르게 한다 */
+export type PrepareResult = { ok: true; plan: ApplyPlan } | { ok: false; reason: string; popupUrl?: string; fallback?: boolean };
 
 /**
  * 상호대차: 신청 팝업을 읽어(조회만, 신청 아님) 보낼 폼을 만든다.
@@ -330,7 +414,7 @@ export async function prepareApply(
   if (kind === 'reservation') {
     return {
       ok: true,
-      plan: { kind, url: RESERVATION_URL, method: 'POST', fields: { bookKey: copy.bookKey, regNo: copy.regNo }, referer: `${ANYANG_HOST}/intro/searchResultList.do`, notes: [] },
+      plan: { kind, url: RESERVATION_URL, method: 'POST', fields: { bookKey: copy.bookKey, regNo: copy.regNo }, referer: `${ANYANG_HOST}/intro/searchResultList.do`, notes: [], member: null, popupUrl: null },
     };
   }
   await activate(account);
@@ -338,31 +422,73 @@ export async function prepareApply(
   const r = await http(popupUrl, { referer: `${ANYANG_HOST}/intro/searchResultList.do`, step: 'apply-popup' });
   if (isLoginRequired(r.body)) {
     lastExpiry = { at: new Date().toISOString(), step: 'apply-popup', path: new URL(r.url).pathname, why: '로그인 필요 안내' };
+    debugDecision('로그인 풀림 → 다시 로그인');
     throw new SessionExpired();
   }
   const form = parseApplyForm(r.body);
   await saveSession(account.id, await captureCookies());
-  const blocking = form.messages.filter((m) => !/선택하|입력하|확인하/.test(m));
+  const blocking = form.messages.filter((m) => !/선택하|입력하|확인하|선택해/.test(m));
   // 폼 값은 안양시 도서관 주소로만 보낸다 (팝업 HTML 이 다른 곳을 가리켜도)
   if (form.submitUrl && !form.submitUrl.startsWith(`${ANYANG_HOST}/`)) form.submitUrl = null;
-  if (!form.submitUrl) return { ok: false, reason: blocking[0] ?? '신청 화면 구조를 읽지 못했어요. 홈페이지 화면에서 신청해 주세요.', popupUrl };
+  if (!form.submitUrl) {
+    const reason = blocking[0] ?? '신청 화면에서 보낼 주소를 찾지 못했어요';
+    debugDecision(`보낼 주소 없음 → 홈페이지 화면으로 (${reason})`);
+    return { ok: false, reason, popupUrl, fallback: !blocking.length };
+  }
+  if (blocking.length) {
+    debugDecision(`팝업 안내로 멈춤: ${blocking.join(' / ')}`);
+    return { ok: false, reason: blocking.join(' / '), popupUrl };
+  }
   const fields: Record<string, string> = { ...form.fields, bookKey: form.fields.bookKey ?? copy.bookKey, regNo: form.fields.regNo ?? copy.regNo };
   const notes: string[] = [];
-  if (form.pickupField) {
-    const opt = pickupName ? matchPickupOption(form.pickupOptions, pickupName) : null;
-    if (!opt) return { ok: false, reason: `신청 화면의 수령처 목록에 '${pickupName ?? ''}'이(가) 없어요. 홈페이지 화면에서 골라 주세요.`, popupUrl };
-    fields[form.pickupField] = opt.value;
-    notes.push(`수령처 보기: ${opt.label}`);
-  } else notes.push('신청 화면에 수령처 선택 칸이 없었어요 (도서관 기본값으로 신청됨)');
-  if (blocking.length) notes.push(`화면 안내: ${blocking.join(' / ')}`);
-  return { ok: true, plan: { kind, url: form.submitUrl, method: form.method, fields, referer: popupUrl, notes } };
+  // 수령처: 앱이 확실히 채울 수 있을 때만 보낸다. 아니면 홈페이지 신청 화면을 앱 안에서 연다
+  const pick = pickupPlan(form, pickupName ?? '');
+  if ('reason' in pick) {
+    debugDecision(`수령처 못 맞춤 → 홈페이지 화면으로 (${pick.reason})`);
+    return { ok: false, reason: pick.reason, popupUrl, fallback: true };
+  }
+  Object.assign(fields, pick.fields);
+  notes.push(`받을 도서관: ${pick.label}`);
+  const member = form.memberField && form.memberOptions.length > 1 ? { field: form.memberField, options: form.memberOptions } : null;
+  debugDecision(`보낼 준비 됨: 받을 도서관 ${pick.label}${member ? `, 가족회원 ${member.options.length}명 중 선택` : ''}`);
+  return { ok: true, plan: { kind, url: form.submitUrl, method: form.method, fields, referer: popupUrl, notes, member, popupUrl } };
 }
 
-/** 실제로 보낸다. 시험 모드에서는 부르지 않는다. */
-export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult> {
+/** 보내기 전 마지막 확인: 수령처 칸이 비어 있으면 보내지 않는다 */
+export function planProblem(plan: ApplyPlan): string | null {
+  if (plan.kind !== 'interloan') return null;
+  const empty = Object.entries(plan.fields).filter(([k, v]) => !v && /take|apl|recei|pickup/i.test(k) && !/give|send/i.test(k));
+  return empty.length ? `받을 도서관 값이 비어 있어요 (${empty.map(([k]) => k).join(', ')})` : null;
+}
+
+/** 실제로 보낸다. 시험 모드에서는 부르지 않는다. fallback: 수령처 때문에 거절됨 → 홈페이지 화면으로 */
+export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult & { fallback?: boolean }> {
   if (!plan.url.startsWith(`${ANYANG_HOST}/`)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
+  const problem = planProblem(plan);
+  if (problem) return { ok: false, message: problem, loginRequired: false, fallback: true };
   await activate(account);
-  const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true, step: 'apply-submit' });
-  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
-  return parseApplyResult(r.body);
+  const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true, step: plan.kind === 'interloan' ? 'apply-submit' : 'reservation' });
+  if (r.status >= 400) {
+    debugDecision(`서버 오류 ${r.status}`);
+    return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  }
+  const res = parseApplyResult(r.body);
+  const fallback = !res.ok && plan.kind === 'interloan' && /수령|받을\s*도서관/.test(res.message);
+  debugDecision(res.ok ? '신청 성공으로 판단' : fallback ? '수령처 거절 → 홈페이지 화면으로' : `실패로 판단: ${res.message}`);
+  return { ...res, fallback };
+}
+
+/** 홈페이지 신청 화면을 앱 안에서 열고, 닫힐 때까지 기다린다 */
+export async function openPopupAndWait(account: LibraryAccount, url: string): Promise<void> {
+  await activate(account, true);
+  const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
+  await InAppBrowser.openInWebView({
+    url,
+    options: { ...DefaultWebViewOptions, showURL: true, closeButtonText: '닫기', android: { ...DefaultAndroidWebViewOptions, isIsolated: false, hardwareBack: true } },
+  });
+  await closed;
+  InAppBrowser.removeAllListeners();
+  // 팝업에서 세션 쿠키가 바뀌었을 수 있다
+  await saveSession(account.id, await captureCookies());
+  debugNote({ step: '홈페이지 신청 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['사용자가 앱 안 화면을 닫음'] });
 }

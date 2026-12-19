@@ -1,6 +1,6 @@
 // 앱 껍데기만 캐시 (오프라인에서도 목록·기록 화면은 열림). /api 는 항상 네트워크.
-const CACHE = 'library-loan-v3';
-const SHELL = ['./', './index.html', './style.css', './app.js', './config.js', './manifest.webmanifest', './icon.svg'];
+const CACHE = 'library-loan-v4';
+const SHELL = ['./', './index.html', './style.css', './app.js', './config.js', './manifest.webmanifest', './icon.svg', './favicon.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });

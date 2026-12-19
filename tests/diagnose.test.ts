@@ -9,7 +9,14 @@ describe('진단 (구조만, 값 없음)', () => {
     const s = describePage('popup', 'https://lib.anyang.go.kr/mutual/mutualLoanApplyPop.do?bookKey=85012187&regNo=EM0000156205', 200, fx('apply-popup.html'));
     expect(s.path).toBe('lib.anyang.go.kr/mutual/mutualLoanApplyPop.do?bookKey&regNo');
     expect(s.kind).toBe('html');
-    expect(s.selects[0]!.options).toContain('귀인동꿈드림작은도서관');
+    expect(s.selects[0]!.options).toContain('SL56=귀인동꿈드림작은도서관');
+  });
+  it('가족회원 보기는 사람 이름·회원번호 대신 가족회원 n', () => {
+    const s = describePage('popup', 'https://lib.anyang.go.kr/mutual/mutualLoanApplyPop.do', 200, fx('apply-popup-anyang.html'));
+    const all = JSON.stringify(s);
+    expect(s.selects.find((x) => x.name === 'searchUserNo')!.options).toEqual(['가족회원 1', '가족회원 2', '가족회원 3']);
+    expect(all).toContain('SA56=귀인동(꿈드림) 작은도서관');
+    expect(all).not.toMatch(/홍길동|홍길순|홍동이|900001/);
     expect(JSON.stringify(s)).not.toContain('85012187');
     expect(JSON.stringify(s)).not.toContain('EM0000156205');
   });

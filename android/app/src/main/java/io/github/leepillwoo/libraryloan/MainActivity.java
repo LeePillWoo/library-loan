@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SessionCookiesPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(AutoLoginPlugin.class);
+        registerPlugin(SharePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // 폰의 글자 크기 설정을 따른다 (WebView 는 기본으로 100% 고정)
