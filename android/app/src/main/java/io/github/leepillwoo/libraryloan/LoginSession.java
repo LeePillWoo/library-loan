@@ -23,12 +23,14 @@ import org.json.JSONObject;
  * 한 번의 자동 로그인 시도. AutoLoginPlugin(앱 화면)과 AutoHost(백그라운드)가 같이 쓴다.
  * - activity 가 있으면 앱 안 창(Dialog)으로 보여 주고, 없으면 창 없이(화면에 붙이지 않은 WebView) 돌린다.
  * - 아이디·비밀번호는 여기서 Vault 의 cred:<계정> 으로만 읽는다. 밖으로 돌려주지 않고 로그에도 안 남긴다.
- * - 안양시 주소(https, *.anyang.go.kr) 밖으로는 이동하지 않는다. 웹 페이지에 JS 브리지를 열지 않는다.
+ * - 안양: 도서관 → 안양시 통합로그인(SSO). 의왕: 의왕시 도서관 자체 회원 로그인(www.uwlib.or.kr, userId/password).
+ *   시작 주소로 어느 쪽인지 정하고, 그 사이트 주소(https) 밖으로는 이동하지 않는다. 웹 페이지에 JS 브리지를 열지 않는다.
  * - 비밀번호가 틀렸거나(알림창), 화면 구조가 다르거나, 30초 안에 끝나지 않으면 실패로 돌려준다.
  * start() 는 메인 스레드에서 불러야 한다. 결과(Callback)도 메인 스레드에서 한 번만 온다.
  */
 final class LoginSession {
     static final String LIB_HOST = "https://lib.anyang.go.kr/";
+    static final String UW_HOST = "https://www.uwlib.or.kr/";
     private static final String SSO_LOGIN_VIEW = "https://newsso.anyang.go.kr/sso/usr/login/view";
 
     interface Callback {
@@ -48,6 +50,7 @@ final class LoginSession {
     private int attempts = 0;
     private boolean ssoStarted = false;
     private boolean done = false;
+    private boolean uiwang = false;
 
     LoginSession(Context ctx, @Nullable Activity activity, String accountId, String startUrl, Callback cb) {
         this.ctx = ctx;
@@ -65,11 +68,17 @@ final class LoginSession {
         return "cred:" + accountId;
     }
 
+    /** 자동 로그인을 시작해도 되는 주소: 안양시 도서관 또는 의왕시 도서관 */
+    static boolean validStart(String url) {
+        return url != null && (url.startsWith(LIB_HOST) || url.startsWith(UW_HOST));
+    }
+
     void start() {
-        if (!validId(accountId) || startUrl == null || !startUrl.startsWith(LIB_HOST)) {
+        if (!validId(accountId) || !validStart(startUrl)) {
             report(false, "invalid", null);
             return;
         }
+        uiwang = startUrl.startsWith(UW_HOST);
         // 저장된 정보가 없으면 '통합로그인 세션만으로' 다시 들어가 본다 (비밀번호 화면이 나오면 실패)
         String raw = Vault.get(ctx, credKey(accountId));
         if (raw != null) {
@@ -119,6 +128,10 @@ final class LoginSession {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (done || url == null) return;
+                if (uiwang) {
+                    onUiwangPage(view, url);
+                    return;
+                }
                 if (url.startsWith(LIB_HOST + "intro/memberLogin.do")) {
                     // 도서관 로그인 안내 화면 → 안양시 통합 로그인으로 넘어가는 버튼과 같은 동작
                     if (!ssoStarted) {
@@ -132,16 +145,7 @@ final class LoginSession {
                 } else if (url.startsWith(LIB_HOST) && (url.contains("/mypage/myInfo.do") || attempts > 0)) {
                     // 로그인 뒤 도서관으로 돌아옴. 화면에 로그아웃 표시가 있을 때만 성공으로 본다
                     // (앱도 내 서재를 읽어 한 번 더 확인한다)
-                    view.evaluateJavascript(
-                        "(function(){var h=document.documentElement?document.documentElement.innerHTML:'';" +
-                        "if(/로그아웃|memberLogout|logout\\.do/i.test(h))return 'in';" +
-                        "if(/로그인\\s*후\\s*이용|로그인이\\s*필요|redirectForm/.test(h))return 'out';return 'unknown';})()",
-                        r -> {
-                            if ("\"in\"".equals(r)) finish(true, "ok", null);
-                            else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
-                            // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
-                            else finish(true, "ok", "unverified");
-                        });
+                    checkLoggedIn(view);
                 } else if (url.startsWith(SSO_LOGIN_VIEW)) {
                     if (loginId == null) {
                         finish(false, "need_password", null);
@@ -168,9 +172,47 @@ final class LoginSession {
         web.loadUrl(startUrl);
     }
 
-    private static boolean allowed(Uri u) {
+    /** 로그인 뒤 돌아온 화면에 로그아웃 표시가 있으면 성공 */
+    private void checkLoggedIn(WebView view) {
+        view.evaluateJavascript(
+            "(function(){var h=document.documentElement?document.documentElement.innerHTML:'';" +
+            "if(/로그아웃|memberLogout|logout\\.do/i.test(h))return 'in';" +
+            "if(/로그인\\s*후\\s*이용|로그인이\\s*필요|redirectForm/.test(h))return 'out';return 'unknown';})()",
+            r -> {
+                if ("\"in\"".equals(r)) finish(true, "ok", null);
+                else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
+                // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
+                else finish(true, "ok", "unverified");
+            });
+    }
+
+    /** 의왕: 로그인 화면(memberLogin.do)에서 아이디·비밀번호를 넣고 홈페이지의 fnLoginProc() 를 부른다 */
+    private void onUiwangPage(WebView view, String url) {
+        if (!url.startsWith(UW_HOST)) return;
+        if (url.contains("memberLogin.do")) {
+            if (loginId == null) finish(false, "need_password", null);
+            else if (attempts == 0) {
+                attempts++;
+                String js =
+                    "(function(){var f=document.loginForm||document.getElementById('loginForm');var i=document.getElementById('userId'),p=document.getElementById('password');" +
+                    "if(!f||!i||!p)return 'nofield';i.value=" + JSONObject.quote(loginId) + ";p.value=" + JSONObject.quote(password) + ";" +
+                    "if(typeof fnLoginProc==='function'){fnLoginProc();return 'ok';}return 'nofn';})()";
+                view.evaluateJavascript(js, r -> {
+                    if (r != null && !r.contains("ok")) finish(false, "structure", r);
+                });
+            } else finish(false, "login_failed", null);
+        } else if (url.contains("memberLoginProc.do")) {
+            // 로그인 처리 중 (다음 화면을 기다림)
+        } else if (url.contains("/mypage/") || attempts > 0) {
+            checkLoggedIn(view);
+        }
+    }
+
+    private boolean allowed(Uri u) {
         String host = u.getHost();
-        return "https".equals(u.getScheme()) && host != null && (host.equals("anyang.go.kr") || host.endsWith(".anyang.go.kr"));
+        if (!"https".equals(u.getScheme()) || host == null) return false;
+        if (uiwang) return host.equals("www.uwlib.or.kr") || host.equals("uwlib.or.kr");
+        return host.equals("anyang.go.kr") || host.endsWith(".anyang.go.kr");
     }
 
     private void fill(WebView view) {
