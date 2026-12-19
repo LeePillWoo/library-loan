@@ -90,8 +90,20 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
       continue;
     }
     try {
-      const av = await once(() => availability({ isbn: b.isbn13!, title: b.title, pickup: input.pickupId, savedPickup: input.savedPickupId }));
-      inputs.push({ itemId: b.id, title: b.title, isbn13: b.isbn13, needsChoice: b.needsChoice ?? null, advice: av.advice, holdings: av.holdings });
+      let av = await once(() => availability({ isbn: b.isbn13!, title: b.title, pickup: input.pickupId, savedPickup: input.savedPickupId }));
+      let isbn = b.isbn13;
+      // 판 상관없음: 이 판을 바로 못 받으면 다른 판(옛 판)을 차례로 본다
+      if (b.anyEdition && b.alternates?.length && av.advice.kind !== 'interloan' && av.advice.kind !== 'walkIn') {
+        for (const alt of b.alternates) {
+          const other = await once(() => availability({ isbn: alt, title: b.title, pickup: input.pickupId, savedPickup: input.savedPickupId })).catch(() => null);
+          if (other && (other.advice.kind === 'interloan' || other.advice.kind === 'walkIn')) {
+            av = other;
+            isbn = alt;
+            break;
+          }
+        }
+      }
+      inputs.push({ itemId: b.id, title: b.title, isbn13: isbn, needsChoice: b.needsChoice ?? null, advice: av.advice, holdings: av.holdings });
     } catch (e) {
       result.rows.push({ itemId: b.id, title: b.title, isbn13: b.isbn13, done: 'failed', note: `소장 확인 실패: ${(e as Error).message}` });
     }

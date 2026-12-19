@@ -590,4 +590,3 @@ pre.diag { white-space: pre-wrap; word-break: break-all; max-height: 50vh; overf
 .lib-row .lib-act { grid-column: 1 / -1; justify-self: start; min-height: 44px; padding: 0 2px; }
 .notice-list li { padding: 12px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
 .notice-list li.unread b { color: var(--mint-ink, #0d7a63); }
-.nav-badge { position: absolute; top: 6px; right: calc(50% - 20px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #e8705a; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }

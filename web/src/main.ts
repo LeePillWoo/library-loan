@@ -10,10 +10,12 @@ import { RULES, computeQuota, recordDates, type LoanRecord, type RecordKind, typ
 import { groupByWeek, moveItem, nextOrder, renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
-import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
+import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
+import type { Notice, WatchItem } from '../../src/core/notify.ts';
+import { runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { assignWeeks, editionByAvailability, parseBookList, pickEdition, type ListEntry } from '../../src/core/batch.ts';
@@ -141,7 +143,13 @@ function currentTab(): Tab {
 function renderNav() {
   const tab = currentTab();
   $('#tabs').innerHTML = TABS.map(([k, label, ic]) => {
-    const dot = k === 'settings' && hasUpdate() ? '<i class="badge-dot" aria-label="새 버전 있음"></i>' : '';
+    const unread = k === 'records' ? repo.notices().filter((n) => !n.read).length : 0;
+    const dot =
+      k === 'settings' && hasUpdate()
+        ? '<i class="badge-dot" aria-label="새 버전 있음"></i>'
+        : unread
+          ? `<i class="badge-dot" aria-label="새 알림 ${unread}개"></i>`
+          : '';
     return `<a href="#${k}" class="tab ${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${icon(ic)}${dot}<span>${label}</span></a>`;
   }).join('');
 }
@@ -292,6 +300,7 @@ function renderSearch(view: HTMLElement) {
       </form>
     </header>
     ${s.error ? `<p class="note error">${esc(s.error)}</p>` : ''}
+    ${linkOpened && !isNative() ? `<p class="note">가족이 보낸 책이에요. 앱이 있으면 <a class="link inline" href="${esc(appIntentUrl(linkOpened.isbn13, linkOpened.title, location.href))}">앱에서 열기</a></p>` : ''}
     ${s.loading ? `<div class="loading">${mascot('read', 88)}<p>도서관 서가를 살펴보는 중이에요</p></div>` : ''}
     ${result ? availabilityHtml(s.chosen!, s.availability!) : ''}
     ${!s.loading && !s.availability && s.candidates ? candidatesHtml(s.candidates) : ''}
@@ -597,7 +606,11 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     <section class="group">
       <label class="field inline"><span>받는 곳</span>${pickupSelect('pickup', pickupId)}</label>
       ${a.pickupDecision.warnings.map((w) => `<p class="meta">${esc(w)}</p>`).join('')}
-      <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
+      <div class="row wrap">
+        <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
+        ${book.isbn13 && !anyangAvailable(a) ? `<button class="link" data-act="watch">${repo.watch().some((w) => w.isbn13 === book.isbn13 && !w.notifiedAt) ? '반납되면 알려 드려요' : '반납되면 알려줘'}</button>` : ''}
+        <button class="link" data-act="share-book">가족에게 보내기</button>
+      </div>
     </section>
     <ul class="caveats">${a.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}<li>${esc(new Date(a.checkedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인</li></ul>`;
 }
@@ -703,6 +716,28 @@ function bindAvailability(view: HTMLElement) {
     sel.onchange = () => {
       search.pickupOverride = sel.value;
       void choose(search.chosen!);
+    };
+  const watch = view.querySelector<HTMLElement>('[data-act="watch"]');
+  if (watch)
+    watch.onclick = () => {
+      const b = search.chosen!;
+      const list = repo.watch().filter((w) => w.isbn13 !== b.isbn13 || !w.notifiedAt);
+      if (list.some((w) => w.isbn13 === b.isbn13)) {
+        repo.saveWatch(list.filter((w) => w.isbn13 !== b.isbn13));
+        toast('알림을 껐어요');
+      } else {
+        repo.saveWatch([...list, { isbn13: b.isbn13!, title: b.title, addedAt: today() } satisfies WatchItem]);
+        toast(isNative() ? '내 도서관에서 대출가능해지면 알려 드려요 (하루 두 번 확인)' : '알림은 안드로이드 앱에서 와요. 목록에는 넣어 뒀어요');
+        if (isNative()) void askNotifications();
+      }
+      render();
+    };
+  const share = view.querySelector<HTMLElement>('[data-act="share-book"]');
+  if (share)
+    share.onclick = () => {
+      const b = search.chosen!;
+      const url = bookShareUrl(webBase(), b.isbn13, b.title);
+      void shareText(`${b.title}\n${url}`, '책 보내기');
     };
   const add = view.querySelector<HTMLElement>('[data-act="add-reading"]');
   if (add)
@@ -1390,7 +1425,7 @@ function saveBatch() {
   const add: ReadingItem[] = [];
   for (const r of batch.rows) {
     const base = { id: newId(), order: 0 } as ReadingItem;
-    if (r.status === 'ok') add.push({ ...base, title: r.book!.title, authors: r.book!.authors, isbn13: r.book!.isbn13, alternates: r.alternates.length ? r.alternates : undefined });
+    if (r.status === 'ok') add.push({ ...base, title: r.book!.title, authors: r.book!.authors, isbn13: r.book!.isbn13, alternates: r.alternates.length ? r.alternates : undefined, anyEdition: r.anyEdition || undefined });
     else if (r.status === 'choose') {
       const chosen = r.options.find((o) => o.isbn13 === r.pick);
       if (chosen) add.push({ ...base, title: chosen.title, authors: chosen.authors, isbn13: chosen.isbn13 });
@@ -1619,12 +1654,112 @@ async function refreshAccount(id: string, quiet = false) {
 
 function renderRecords(view: HTMLElement) {
   document.body.classList.remove('has-action');
+  const notices = repo.notices();
   view.innerHTML = `<header class="page-head"><h1>내 서재</h1></header>
+    ${missedRunHtml()}
+    ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
     ${applyLogHtml()}
     ${manualRecordsHtml()}`;
   bindAccounts(view);
   bindManualRecords(view);
+  bindNotices(view);
+  // 본 알림은 읽음으로 (이번 화면에선 새 알림 표시를 그대로 둔다)
+  if (notices.some((n) => !n.read)) {
+    repo.markNoticesRead();
+    renderNav();
+  }
+}
+
+// ---------- 알림함·놓친 자동 신청 ----------
+const NOTICE_TARGET_LABEL: Record<string, string> = { reading: '읽을 목록 보기', library: '내 서재', choices: '판 고르기', search: '책 보기', login: '로그인' };
+
+function noticesHtml(list: Notice[]): string {
+  if (!list.length) return '';
+  const rows = list.slice(0, 8).map((n, i) => {
+    const t = n.target.split(':')[0]!;
+    const go = t !== 'library' && NOTICE_TARGET_LABEL[t] ? `<button class="link inline" data-notice="${i}">${NOTICE_TARGET_LABEL[t]}</button>` : '';
+    return `<li class="${n.read ? '' : 'unread'}"><b>${esc(n.title)}</b><p class="meta">${esc(md(n.at))} · ${esc(n.text)}</p>${go}</li>`;
+  });
+  return `<section class="group"><div class="group-head"><h3>알림</h3><span class="meta num">${list.filter((n) => !n.read).length ? `새 알림 ${list.filter((n) => !n.read).length}` : ''}</span></div>
+    <ul class="notice-list">${rows.join('')}</ul></section>`;
+}
+
+function bindNotices(view: HTMLElement) {
+  const list = repo.notices();
+  view.querySelectorAll<HTMLElement>('[data-notice]').forEach((b) => {
+    b.onclick = () => openTarget(list[Number(b.dataset.notice)]?.target ?? '');
+  });
+  const run = view.querySelector<HTMLElement>('[data-act="run-weekly"]');
+  if (run) run.onclick = () => void runWeeklyNow();
+}
+
+let weeklyRunning = false;
+function missedRunHtml(): string {
+  if (!isNative() || !weeklyMissed(repo, today(), routineWeekday())) return '';
+  return `<section class="card routine-card"><p><b>이번 주 자동 신청이 아직 안 됐어요</b></p>
+    <p class="meta">폰이 꺼져 있었거나 절전 때문에 못 돌았을 수 있어요</p>
+    <button class="btn primary" data-act="run-weekly" ${weeklyRunning ? 'disabled' : ''}>${weeklyRunning ? '신청하는 중' : '지금 신청하기'}</button></section>`;
+}
+
+/** 놓친 주간 자동 신청을 앱 화면에서 바로 (켠 계정만, 시험 모드면 보내기 직전에 멈춤) */
+async function runWeeklyNow() {
+  if (weeklyRunning) return;
+  if (!confirm('이번 주 책을 자동 신청 켠 계정으로 지금 신청할까요?')) return;
+  weeklyRunning = true;
+  render();
+  try {
+    const base = repo.settings().apiBase || ((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '');
+    const result = await runWeekly(weeklyInputFrom(repo, today(), base), (q) => api.availability(q));
+    saveAutoRun(repo, result);
+    repo.addNotices([{ key: `auto:${result.week}:${result.test ? 't' : 'r'}:app`, at: today(), title: '이번 주 자동 신청', text: result.summary, target: 'library', read: true }]);
+    alert(result.summary);
+  } catch (e) {
+    toast(`자동 신청 중 문제가 생겼어요: ${(e as Error).message}`);
+  } finally {
+    weeklyRunning = false;
+    render();
+  }
+}
+
+/** 알림·링크가 가리키는 화면으로 */
+function openTarget(target: string) {
+  const [kind, arg] = [target.split(':')[0], target.slice(target.indexOf(':') + 1)];
+  if (kind === 'reading' || kind === 'choices') location.hash = '#reading';
+  else if (kind === 'library') location.hash = '#records';
+  else if (kind === 'login') {
+    location.hash = '#records';
+    if (accounts().some((a) => a.id === arg)) void loginAccount(arg);
+  } else if (kind === 'search' && arg) {
+    const w = repo.watch().find((x) => x.isbn13 === arg);
+    searchFor({ title: w?.title ?? arg, isbn13: arg });
+  }
+}
+
+/** 가족 링크가 열 주소 (웹앱 주소. 앱에서는 서버 주소) */
+function webBase(): string {
+  if (!isNative()) return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}`;
+  return repo.settings().apiBase || ((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? 'https://library-loan.deciduous-carver.workers.dev');
+}
+
+let linkOpened: { isbn13: string | null; title: string } | null = null;
+function openBookLink(href: string) {
+  const link = parseBookLink(href);
+  if (!link) return;
+  linkOpened = link;
+  searchFor({ title: link.title || link.isbn13 || '', isbn13: link.isbn13 });
+}
+
+/** 앱(APK): 알림을 눌러 열었거나 가족 링크(libraryloan://book)로 열린 경우 */
+async function takeLaunch() {
+  if (!isNative()) return;
+  try {
+    const l = await Background.takeLaunch();
+    if (l.link) openBookLink(l.link);
+    else if (l.notice) openTarget(l.notice);
+  } catch {
+    /* 이전 버전 플러그인 */
+  }
 }
 
 function accountsHtml(): string {
@@ -2407,6 +2542,19 @@ window.addEventListener('hashchange', () => {
 ensureDefaults();
 setDebug(repo.settings().debug);
 render();
+// 가족이 보낸 책 링크(웹: ?isbn=&t=)로 열렸으면 그 책을 바로 찾는다
+if (!isNative() && /[?&](isbn|t)=/.test(location.search)) openBookLink(location.search);
+if (isNative()) {
+  void takeLaunch();
+  resyncSchedule();
+  // 앱으로 돌아올 때: 알림·링크로 열렸는지 보고, 백그라운드 작업이 쿠키를 바꿨을 수 있으니 계정 쿠키를 다시 올리게 한다
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    resetActive();
+    void takeLaunch();
+    render();
+  });
+}
 void loadConfig().then(() => {
   // 신청 요일에 처음 열면 이번 주 책을 자동으로 한 번 확인 (하루 한 번, 요청 최소화)
   const day = today();
