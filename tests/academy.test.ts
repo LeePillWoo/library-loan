@@ -54,3 +54,25 @@ describe('학원 커리큘럼 사이트 응답', () => {
     ]);
   });
 });
+
+describe('시즌 알림', () => {
+  it('다음 시즌 시작일: 응답 값이 있으면 그것, 없으면 마지막 수업 다음 토요일', async () => {
+    const { nextSeasonStart } = await import('../src/core/academy.ts');
+    expect(nextSeasonStart('2027-02-20', { nextYear: '2027', nextStartDate: '0306' })).toBe('2027-03-06');
+    expect(nextSeasonStart('2027-02-20', { nextYear: '2027', nextStartDate: '0102' })).toBe('2027-02-27');
+    expect(nextSeasonStart('2027-02-20', null)).toBe('2027-02-27');
+    expect(nextSeasonStart('2027-02-18', null)).toBe('2027-02-20');
+  });
+  it('14일 전 첫 알림, 11일 전 한 번 더, 7일 전 마지막', async () => {
+    const { seasonAlertDue } = await import('../src/core/academy.ts');
+    const s = '2027-03-06';
+    expect(seasonAlertDue(s, '2027-02-19', [])).toBe(null);
+    expect(seasonAlertDue(s, '2027-02-20', [])).toBe('first');
+    expect(seasonAlertDue(s, '2027-02-21', ['first'])).toBe(null);
+    expect(seasonAlertDue(s, '2027-02-23', ['first'])).toBe('again');
+    expect(seasonAlertDue(s, '2027-02-24', ['first', 'again'])).toBe(null);
+    expect(seasonAlertDue(s, '2027-02-27', ['first', 'again'])).toBe('last');
+    expect(seasonAlertDue(s, '2027-02-28', ['first', 'again', 'last'])).toBe(null);
+    expect(seasonAlertDue(s, '2027-03-06', [])).toBe(null);
+  });
+});

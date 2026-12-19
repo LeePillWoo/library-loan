@@ -22,7 +22,10 @@ export class Api {
     for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
     const base = this.base().replace(/\/$/, '');
     const url = `${base}${path}${qs.size ? `?${qs}` : ''}`;
-    const res = await fetch(url);
+    // 느린 망에서 화면이 기다리지 않게 8초에서 끊는다 (실패하면 화면은 이전 데이터 그대로)
+    const res = await fetch(url, { signal: AbortSignal.timeout(path === '/api/availability' ? 20000 : 8000) }).catch((e: Error) => {
+      throw new Error(e.name === 'TimeoutError' ? '서버 응답이 늦어요' : '인터넷 연결을 확인해 주세요');
+    });
     const body = (await res.json().catch(() => ({}))) as T & { error?: string };
     if (!res.ok) throw new Error(body.error ?? `서버 오류 (${res.status})`);
     return body;

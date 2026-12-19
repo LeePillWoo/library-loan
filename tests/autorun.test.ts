@@ -43,4 +43,16 @@ describe('실행 결과 저장', () => {
     saveAutoRun(repo, run({ rows: [{ itemId: 'r1', title: '가짜 책', isbn13: '9780000000001', done: 'applied', note: '신청함', accountId: 'a1', libraryName: '석수도서관' }] }));
     expect(repo.applyLog()[0]).toMatchObject({ accountName: '엄마', ok: true, kind: 'interloan' });
   });
+  it('안 된 책은 다음 신청일 주로 넘겨 다시 시도 (설정으로 끌 수 있음)', () => {
+    const repo = setup();
+    const r = run({ rows: [{ itemId: 'r1', title: '가짜 책', isbn13: '9780000000001', done: 'failed', note: '로그인이 풀렸어요', accountId: 'a1' }] });
+    saveAutoRun(repo, r);
+    expect(r.rows[0]!.retryTo).toBe(repo.readingList()[0]!.week);
+    expect(repo.readingList()[0]!.week! > r.week).toBe(true);
+    const repo2 = setup();
+    repo2.saveSettings({ retryFailed: false });
+    const before = repo2.readingList()[0]!.week;
+    saveAutoRun(repo2, run({ rows: [{ itemId: 'r1', title: '가짜 책', isbn13: null, done: 'failed', note: 'x', accountId: 'a1' }] }));
+    expect(repo2.readingList()[0]!.week).toBe(before);
+  });
 });

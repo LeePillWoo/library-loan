@@ -165,6 +165,34 @@ export function diffSummary(d: AcademyDiff): string {
   return parts.join(', ') || '바뀐 것 없음';
 }
 
+// ---------- 시즌 알림 ----------
+// 다음 시즌 커리큘럼은 시작 1~2주 전에 나온다. 매일 사이트를 조회하지 않고, 시작일만 계산해 알림을 띄운다.
+
+/** 다음 시즌 시작일: 응답의 nextYear+nextStartDate 가 지금 커리큘럼 마지막 수업 뒤면 그것, 아니면 마지막 수업 다음 토요일 */
+export function nextSeasonStart(lastClassDate: string | null, next: { nextYear?: string | number | null; nextStartDate?: string | null } | null): string | null {
+  const given = next?.nextYear && next.nextStartDate && /^\d{4}$/.test(next.nextStartDate) ? `${next.nextYear}-${next.nextStartDate.slice(0, 2)}-${next.nextStartDate.slice(2, 4)}` : null;
+  if (given && (!lastClassDate || given > lastClassDate)) return given;
+  if (!lastClassDate) return null;
+  const [y, m, d] = lastClassDate.split('-').map(Number);
+  const dow = new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay();
+  return addDays(lastClassDate, ((6 - dow + 7) % 7) || 7);
+}
+
+export type SeasonAlert = 'first' | 'again' | 'last';
+
+/**
+ * 오늘 띄울 시즌 알림. 시작 14일 전 첫 알림, 확인했는데 새 커리큘럼이 아니면 3일 뒤(11일 전) 한 번 더, 7일 전 마지막.
+ * sent: 이 시즌에 이미 보낸 것. 새 커리큘럼을 가져오면 시작일이 바뀌어 sent 가 비워진다(부르는 쪽).
+ */
+export function seasonAlertDue(start: string | null, today: string, sent: SeasonAlert[]): SeasonAlert | null {
+  if (!start || today >= start) return null;
+  const days = Math.round((Date.parse(`${start}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+  if (days <= 7) return sent.includes('last') ? null : 'last';
+  if (days <= 11 && sent.includes('first')) return sent.includes('again') ? null : 'again';
+  if (days <= 14 && !sent.includes('first')) return 'first';
+  return null;
+}
+
 // ---------- 읽을 목록에 반영 ----------
 
 export interface ListItemLike {

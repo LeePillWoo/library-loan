@@ -10,7 +10,7 @@ export { APK_NAME, LATEST_APK_URL, compareVersions, type LatestRelease };
 
 
 export async function fetchLatestRelease(): Promise<LatestRelease> {
-  const res = await fetch(LATEST_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+  const res = await fetch(LATEST_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const r = parseLatestRelease(await res.json());
   if (!r) throw new Error('릴리스 정보를 읽지 못했어요');
