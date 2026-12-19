@@ -10,6 +10,8 @@ export interface LibraryAccount {
   /** 마지막으로 세션이 살아 있음을 확인한 시각 */
   sessionCheckedAt?: string | null;
   sessionState?: 'none' | 'ok' | 'expired';
+  /** 이 폰에 로그인 정보를 암호화해 두고 세션이 끊기면 자동으로 다시 로그인 (사용자가 켰을 때만. 값 자체는 여기 없음) */
+  autoLogin?: boolean;
   /** 마지막으로 읽은 내 서재 */
   status?: MyLibraryStatus | null;
 }

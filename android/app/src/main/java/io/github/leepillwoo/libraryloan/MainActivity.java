@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(SessionCookiesPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(AutoLoginPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

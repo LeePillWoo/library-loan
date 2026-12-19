@@ -141,8 +141,62 @@ export async function openPopupInApp(account: LibraryAccount, url: string) {
 }
 
 export class SessionExpired extends Error {
+  /** 자동 로그인을 해 봤는데 안 됐을 때 그 이유 */
+  autoLoginFailed: string | null = null;
   constructor() {
     super('도서관 로그인이 끊겼어요. 다시 로그인해 주세요.');
+  }
+}
+
+// ---------- 자동 로그인 (계정별 선택) ----------
+// 아이디·비밀번호는 네이티브 AutoLoginPlugin 이 안드로이드 키스토어로 암호화해 이 폰에만 둔다.
+// JS 는 저장할 때 한 번 넘길 뿐 다시 꺼내지 못한다. 서버·진단 복사·내보내기에 들어가지 않는다.
+interface AutoLoginPlugin {
+  saveCredentials(o: { accountId: string; loginId: string; password: string }): Promise<void>;
+  hasCredentials(o: { accountId: string }): Promise<{ saved: boolean }>;
+  removeCredentials(o: { accountId: string }): Promise<void>;
+  login(o: { accountId: string; startUrl: string }): Promise<{ ok: boolean; reason: string; message?: string }>;
+}
+const AutoLogin = registerPlugin<AutoLoginPlugin>('AutoLogin');
+
+export const saveAutoLogin = (accountId: string, loginId: string, password: string) => AutoLogin.saveCredentials({ accountId, loginId, password });
+export const removeAutoLogin = (accountId: string) => AutoLogin.removeCredentials({ accountId });
+export const hasAutoLogin = async (accountId: string) => (await AutoLogin.hasCredentials({ accountId })).saved;
+
+export const AUTO_LOGIN_REASON: Record<string, string> = {
+  no_credentials: '저장된 로그인 정보가 없어요',
+  login_failed: '로그인 화면에서 넘어가지 못했어요 (보안문자나 비밀번호 변경일 수 있어요)',
+  alert: '도서관이 로그인을 거절했어요',
+  structure: '로그인 화면 모양이 예상과 달라요',
+  timeout: '30초 안에 끝나지 않았어요',
+  cancelled: '취소했어요',
+};
+
+/** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */
+export async function autoLogin(accountId: string): Promise<string | null> {
+  await SessionCookies.clear();
+  activeId = null;
+  const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
+  const r = await AutoLogin.login({ accountId, startUrl: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}` });
+  if (!r.ok) return [AUTO_LOGIN_REASON[r.reason] ?? r.reason, r.message].filter(Boolean).join(': ');
+  await saveSession(accountId, await captureCookies());
+  activeId = accountId;
+  return null;
+}
+
+/** 세션이 끊겼으면(자동 로그인을 켠 계정만) 한 번 자동 로그인하고 다시 해 본다 */
+export async function withSession<T>(account: LibraryAccount, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (!(e instanceof SessionExpired) || !account.autoLogin) throw e;
+    const fail = await autoLogin(account.id);
+    if (fail) {
+      const err = new SessionExpired();
+      err.autoLoginFailed = fail;
+      throw err;
+    }
+    return fn();
   }
 }
 

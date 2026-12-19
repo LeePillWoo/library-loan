@@ -381,3 +381,9 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + en
 
 /* 반납예정일 참고 문구 */
 .due-note { margin: 4px 4px 12px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+/* 자동 로그인 줄 */
+.auto-login { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.auto-login span { display: grid; gap: 2px; font-weight: 500; }
+.steps-list.plain { list-style: disc; }
+.stack { display: grid; gap: 12px; margin-top: 12px; }

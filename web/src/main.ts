@@ -12,7 +12,7 @@ import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } fr
 import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { SessionExpired, forgetSession, isNative, loginInApp, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
+import { SessionExpired, autoLogin, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
@@ -828,7 +828,7 @@ async function sendApply() {
   c.error = null;
   renderConfirm();
   try {
-    const prep = await prepareApply(acc, c.kind, copy, c.kind === 'interloan' ? libName(a.pickupId) : null);
+    const prep = await withSession(acc, () => prepareApply(acc, c.kind, copy, c.kind === 'interloan' ? libName(a.pickupId) : null));
     if (!prep.ok) {
       c.error = prep.reason;
       c.popupUrl = prep.popupUrl ?? (c.kind === 'interloan' ? interloanPopupUrl(copy.bookKey, copy.regNo) : null);
@@ -860,6 +860,7 @@ async function sendApply() {
   } catch (e) {
     if (e instanceof SessionExpired) {
       c.expired = true;
+      if (e.autoLoginFailed) c.error = `자동 로그인이 안 됐어요 (${e.autoLoginFailed}). 직접 로그인해 주세요`;
       repo.updateAccount(acc.id, { sessionState: 'expired' });
       void forgetSession(acc.id);
     } else c.error = `연결 오류: ${(e as Error).message}`;
@@ -1005,6 +1006,54 @@ const STATUS_LABEL: Record<RecordStatus, string> = { requested: '신청함', arr
 const refreshing = new Set<string>();
 
 /** 로그인 전에 무엇이 열리는지 알려 주고, 끝나면 결과를 보여 준다 */
+/** 자동 로그인 켜기: 아이디·비밀번호를 받아 폰의 암호화 보관함에 넣고 바로 한 번 해 본다 */
+function autoLoginSheet(id: string) {
+  const acc = accounts().find((a) => a.id === id);
+  if (!acc) return;
+  openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인 켜기</h2></div></div>
+    <p class="note">도서관 로그인이 끊기면(보통 30분쯤) 앱이 이 정보로 다시 로그인해요. 수요일마다 로그인하지 않아도 돼요.</p>
+    <ul class="steps-list plain">
+      <li>이 폰 안에서만 암호화해 둬요 (안드로이드 키스토어). 서버로 보내지 않고, 내보내기·문제 내용 복사에도 들어가지 않아요.</li>
+      <li>끄거나 계정을 지우면 바로 지워져요.</li>
+      <li>보안문자 등으로 자동 로그인이 안 되면 로그인 화면을 열어 드려요.</li>
+    </ul>
+    <form id="auto-form" class="stack">
+      <label class="field"><span>안양시 통합회원 아이디</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" required /></label>
+      <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" required /></label>
+      <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">취소</button><button class="btn primary">저장하고 로그인</button></div>
+    </form>`);
+  const f = $<HTMLFormElement>('#auto-form', $('#sheet'));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const loginId = String(fd.get('loginId') ?? '').trim();
+    const password = String(fd.get('password') ?? '');
+    f.reset();
+    if (!loginId || !password) return;
+    closeSheet();
+    try {
+      await saveAutoLogin(id, loginId, password);
+      repo.updateAccount(id, { autoLogin: true });
+      toast('로그인하는 중이에요');
+      const fail = await autoLogin(id);
+      if (fail) {
+        repo.updateAccount(id, { sessionState: 'expired' });
+        openSheet(`<div class="sheet-head">${mascot('sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인이 안 됐어요</h2></div></div>
+          <p class="note">${esc(fail)}. 아이디·비밀번호를 확인하고 다시 켜거나, 직접 로그인해 주세요. 저장한 정보는 그대로 있어요.</p>
+          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-login="manual">직접 로그인</button></div>`);
+        $('#sheet').querySelector<HTMLElement>('[data-login="manual"]')?.addEventListener('click', () => void loginAccount(id));
+      } else {
+        repo.updateAccount(id, { sessionState: 'ok' });
+        await refreshAccount(id, true);
+        toast(`${acc.nickname}: 자동 로그인을 켰어요`);
+      }
+    } catch (err) {
+      toast(`저장하지 못했어요: ${(err as Error).message}`);
+    }
+    render();
+  };
+}
+
 function loginAccount(id: string): Promise<void> {
   const acc = accounts().find((a) => a.id === id);
   if (!acc) return Promise.resolve();
@@ -1012,7 +1061,7 @@ function loginAccount(id: string): Promise<void> {
     openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
       <ol class="steps-list">
         <li>안양시 도서관 로그인 화면이 열려요 (안양시 통합회원).</li>
-        <li>도서관 아이디와 비밀번호를 넣고 로그인하세요. 앱은 비밀번호를 보지도 저장하지도 않아요.</li>
+        <li>도서관 아이디와 비밀번호를 넣고 로그인하세요. 여기서 넣은 비밀번호는 앱이 보지도 저장하지도 않아요.</li>
         <li>로그인이 끝나면 저절로 돌아와요. 안 돌아오면 위쪽 <b>닫기</b>를 누르세요.</li>
       </ol>
       <div class="sheet-actions"><button class="btn" data-sheet="close">나중에</button><button class="btn primary" data-login="go">로그인 화면 열기</button></div>`);
@@ -1045,14 +1094,14 @@ async function refreshAccount(id: string, quiet = false) {
   refreshing.add(id);
   render();
   try {
-    const r = await readMyLibrary(acc, today());
+    const r = await withSession(acc, () => readMyLibrary(acc, today()));
     repo.updateAccount(id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
     if (!quiet) toast(`${acc.nickname} 내 서재를 읽었어요`);
   } catch (e) {
     if (e instanceof SessionExpired) {
       repo.updateAccount(id, { sessionState: 'expired' });
       void forgetSession(id);
-      toast(`${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
+      toast(e.autoLoginFailed ? `${acc.nickname}: 자동 로그인이 안 됐어요. 직접 로그인해 주세요` : `${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
     } else toast(`읽지 못했어요: ${(e as Error).message}`);
   }
   refreshing.delete(id);
@@ -1103,6 +1152,10 @@ function accountsHtml(): string {
       }
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
+      </div>
+      <div class="auto-login">
+        <span>${acc.autoLogin ? '자동 로그인 켜짐' : '자동 로그인 꺼짐'}<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
+        <button class="btn small ${acc.autoLogin ? 'ghost' : ''}" data-acc="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}">${acc.autoLogin ? '끄기' : '켜기'}</button>
       </div>
     </section>
     ${st ? myLibraryListsHtml(st) : ''}
@@ -1160,11 +1213,21 @@ function bindAccounts(view: HTMLElement) {
       }
       if (act === 'refresh') void refreshAccount(id);
       if (act === 'login') void loginAccount(id);
+      if (act === 'auto-on') autoLoginSheet(id);
+      if (act === 'auto-off') {
+        void removeAutoLogin(id);
+        repo.updateAccount(id, { autoLogin: false });
+        toast('자동 로그인을 끄고 저장된 로그인 정보를 지웠어요');
+        render();
+      }
       if (act === 'remove') {
         const a = accounts().find((x) => x.id === id);
         if (!a || !confirm(`${a.nickname} 계정을 이 폰에서 지울까요? (도서관 회원 탈퇴가 아니에요)`)) return;
         repo.saveAccounts(accounts().filter((x) => x.id !== id));
-        if (isNative()) void forgetSession(id);
+        if (isNative()) {
+          void forgetSession(id);
+          void removeAutoLogin(id);
+        }
         render();
       }
     };
