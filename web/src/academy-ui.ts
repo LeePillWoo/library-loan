@@ -119,7 +119,7 @@ const STAGE_TONE: Record<string, string> = { 신청됨: 'accent', 도착: 'accen
 function mscWeekHtml(w: MscWeek): string {
   const { esc } = ctx;
   const cards = w.books.map((b) =>
-    bookCardHtml({ cover: b.cover, title: b.title, author: b.author, chips: mscChips(b).map((x) => [x, STAGE_TONE[x] ?? (x.startsWith('수업') ? 'when' : 'neutral')]), body: b.place ? `<small class="meta">${esc(b.place)}</small>` : '' }, esc),
+    bookCardHtml({ cover: b.cover, title: b.title, author: b.author, chips: mscChips(b).map((x) => [x, STAGE_TONE[x] ?? (x.startsWith('수업') ? 'when' : 'neutral')]), body: b.place ? `<small class="meta">${esc(b.place)}</small>` : '', ref: { title: b.title, isbn13: b.isbn13, authors: b.author ? [b.author] : [], cover: b.cover } }, esc),
   );
   const gaps = w.gaps.map((g) => `<li class="pgap"><b>책 없는 주${g.label !== '책 없음' ? ` · ${esc(g.label)}` : ''}</b><small class="meta">${esc(g.reason)}</small></li>`);
   return `<div class="pweek-head"><b>${esc(w.label)}${w.current ? ' <span class="tag accent">이번 주</span>' : ''}</b><small class="meta">${w.books.length ? `${w.books.length}권` : '책 없음'}</small></div>

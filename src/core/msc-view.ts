@@ -12,6 +12,7 @@ const mdw = (iso: string) => `${md(iso)}(${weekdayName(new Date(`${iso}T12:00:00
 
 export interface MscBook {
   title: string;
+  isbn13: string | null;
   author: string | null;
   cover: string | null;
   classDate: string | null;
@@ -69,6 +70,7 @@ export function mscWeeks(items: ReadingItem[], gaps: AcademyGap[], src: StageSou
     for (const b of pw.books)
       w.books.push({
         title: b.item.title,
+        isbn13: b.item.isbn13 ?? null,
         author: b.item.authors?.length ? b.item.authors.join(', ') : null,
         cover: b.item.cover ?? null,
         classDate: b.classDate,
