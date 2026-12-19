@@ -1,3 +1,4 @@
+import { bindShelfFallback, emptyShelf, shelfCovers } from './shelf.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
 // 웹앱 진입점. 화면 5개(찾기·읽을 목록·내 서재·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
@@ -56,6 +57,7 @@ import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
 import { seedLoanHistory } from '../../src/core/history.ts';
 
 bindAvatars();
+bindShelfFallback();
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
 const nativeUi = () => isNative() || localStorage.getItem('ll:v1:ui-preview') === 'true';
@@ -544,7 +546,7 @@ async function checkRoutine() {
 const hasUiwang = () => repo.settings().myLibraryIds.some((id) => lib(id)?.city === 'uiwang');
 
 function candidatesHtml(cands: BookCandidate[]) {
-  if (!cands.length) return '<p class="note empty">찾은 책이 없어요. 다른 검색어로 해 보세요.</p>';
+  if (!cands.length) return emptyShelf('다른 제목이나 지은이로 찾아보세요');
   return `<p class="note">${cands.length > 1 ? `${cands.length}권 찾았어요. 어떤 책인가요?` : '이 책이 맞나요?'}</p>
     <ul class="rows">${cands
       .map(
@@ -561,7 +563,7 @@ function candidatesHtml(cands: BookCandidate[]) {
 function cover(b: BookCandidate, cls = '') {
   return b.thumbnail
     ? `<img class="cover ${cls}" src="${esc(b.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-    : `<span class="cover blank ${cls}" aria-hidden="true">${esc(b.title.slice(0, 1))}</span>`;
+    : `<span class="cover blank ${cls}" aria-hidden="true">${mascot('read', 42)}</span>`;
 }
 
 const STATE_LABEL: Record<HoldingState, [string, string]> = {
@@ -2123,6 +2125,7 @@ function bindNotices(view: HTMLElement) {
 let weeklyRunning = false;
 /** 자동 신청 결과: 책마다 됐는지, 안 됐으면 이유와 직접 가서 빌릴 곳 */
 function autorunResultSheet(week: string) {
+  const thumb = shelfCovers(repo, esc);
   const run = repo.autoRuns<AutoRunResult>().find((r) => r.week === week && !r.test) ?? repo.autoRuns<AutoRunResult>()[0];
   if (!run) return toast('자동 신청 기록이 없어요');
   const ok = run.rows.filter((r) => r.done === 'applied' || r.done === 'reserved');
@@ -2131,17 +2134,18 @@ function autorunResultSheet(week: string) {
   const DONE: Record<string, string> = { failed: '안 됐어요', deferred: '다음 주로', walkIn: '직접 가서 빌리기', notice: '확인 필요', skipped: '건너뜀' };
   openSheet(`<h2>${md(run.week)} 주 자동 신청 결과</h2>
     <p class="meta">${esc(run.summary)}</p>
-    ${ok.length ? `<h3>신청됨 ${ok.length}권</h3><ul class="plain-list">${ok.map((r) => `<li><b>${esc(r.title)}</b><small class="meta">${r.done === 'reserved' ? '예약' : '상호대차'} · ${avatar(r.accountId,accName(r.accountId))}${esc(accName(r.accountId))}${r.libraryName ? ` · ${esc(r.libraryName)}` : ''}</small></li>`).join('')}</ul>` : ''}
+    ${!run.rows.length ? emptyShelf('이번 주 신청할 책이 없어요') : ''}
+    ${ok.length ? `<h3>신청됨 ${ok.length}권</h3><ul class="plain-list">${ok.map((r) => `<li class="result-book">${thumb(r.title, r.itemId)}<div><b>${esc(r.title)}</b><small class="meta">${r.done === 'reserved' ? '예약' : '상호대차'} · ${avatar(r.accountId,accName(r.accountId))}${esc(accName(r.accountId))}${r.libraryName ? ` · ${esc(r.libraryName)}` : ''}</small></div></li>`).join('')}</ul>` : ''}
     ${
       rest.length
         ? `<h3>안 된 책 ${rest.length}권</h3><ul class="plain-list result-fail">${rest
             .map((r) => {
               const item = repo.readingList().find((i) => i.id === r.itemId);
-              return `<li><b>${esc(r.title)}</b> <span class="tag">${DONE[r.done] ?? ''}</span>
+              return `<li class="result-book">${thumb(r.title, r.itemId)}<div><b>${esc(r.title)}</b> <span class="tag">${DONE[r.done] ?? ''}</span>
                 <small class="meta">${esc(r.reason ?? r.note)}</small>
                 ${r.guide ? `<p class="guide"><b>${esc(r.guide.text)}</b>${r.guide.detail ? `<small class="meta">${esc(r.guide.detail)}</small>` : ''}</p>` : ''}
                 ${r.retryTo ? `<small class="meta">다음 신청일(${md(r.retryTo)} 주)에 다시 시도해요</small>` : ''}
-                <div class="row wrap">${item ? `<button class="btn small" data-rr="retry" data-id="${esc(r.itemId)}">지금 다시 신청</button>` : ''}<a class="link inline" href="${esc(anyangSearchUrl(r.isbn13 ?? r.title))}" target="_blank" rel="noopener">홈페이지에서 보기 ${siteIcon()}</a></div></li>`;
+                <div class="row wrap">${item ? `<button class="btn small" data-rr="retry" data-id="${esc(r.itemId)}">지금 다시 신청</button>` : ''}<a class="link inline" href="${esc(anyangSearchUrl(r.isbn13 ?? r.title))}" target="_blank" rel="noopener">홈페이지에서 보기 ${siteIcon()}</a></div></div></li>`;
             })
             .join('')}</ul>`
         : ''
@@ -2278,7 +2282,7 @@ function accountsHtml(): string {
     .join('');
   const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" />
     <select name="site" aria-label="어느 도서관 회원"><option value="anyang">안양</option><option value="uiwang" ${addSiteDefault === 'uiwang' ? 'selected' : ''}>의왕</option></select><button class="btn">${icon('plus')} 계정</button>${avatarPicker()}</form>`;
-  if (!acc) return `<section class="group"><p class="note">가족이 각자 도서관 계정을 추가해 두면 계정마다 남은 권수를 보고 바로 신청할 수 있어요. 로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
+  if (!acc) return `<section class="group">${emptyShelf('도서관 계정을 추가하면 빌린 책이 보여요')}<p class="note">로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
   const st = acc.status;
   const q = st ? accountQuota(st, today(), config.rules) : null;
   const r = config.rules;
@@ -2386,6 +2390,7 @@ function setAutoApply(id: string, patch: Partial<AutoApplySettings>) {
 }
 
 function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
+  const thumb = shelfCovers(repo, esc);
   const t = today();
   if (siteOf(acc) === 'uiwang') return uwListsHtml(st, acc);
   // 홈페이지 버튼과 같은 동작 (앱에서만, 로그인됐을 때만). 누르면 한 번 묻고 보낸다
@@ -2399,7 +2404,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
       ? `<section class="group"><div class="group-head"><h3>${title}</h3></div>
           <ul class="lib-list"><li class="lib-row empty">목록을 읽지 못했어요 <button class="link inline" data-acc="${pages[key]}" data-id="${acc.id}">홈페이지에서 보기 ${siteIcon()}</button></li></ul></section>`
       : `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
-          <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${empty}</li>`}</ul></section>`;
+          <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${emptyShelf(empty)}</li>`}</ul></section>`;
   // 앱에서 방금 신청했는데 홈페이지 목록에 아직 없는 책 (최근 7일)
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
   const listed = new Set([...st.interloans.map((i) => titleKey(i.title)), ...st.reservations.map((r) => titleKey(r.title))]);
@@ -2410,27 +2415,27 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   const pendingRow = (kind: 'interloan' | 'reservation') =>
     pending
       .filter((e) => e.kind === kind)
-      .map((e) => `<li class="lib-row"><span class="lib-name">${esc(e.title)}</span><span class="lib-state none">앱에서 신청함</span><span class="lib-sub">${md(e.at.slice(0, 10))} · 홈페이지 목록에는 아직 안 보여요</span></li>`);
+      .map((e) => `<li class="lib-row shelf-row">${thumb(e.title)}<span class="lib-name">${esc(e.title)}</span><span class="lib-state none">앱에서 신청함</span><span class="lib-sub">${md(e.at.slice(0, 10))} · 홈페이지 목록에는 아직 안 보여요</span></li>`);
   return [
     sec(
       'loans',
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
+        return `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
       }),
       '빌린 책이 없어요',
     ),
     sec(
       'interloans',
       '상호대차',
-      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row">${bookTitleBtn(i.title)}<span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}${tags(i)}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
+      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row shelf-row">${thumb(i.title)}${bookTitleBtn(i.title)}<span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}${tags(i)}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
       '진행 중인 상호대차가 없어요',
     ),
     sec(
       'reservations',
       '예약',
-      [...pendingRow('reservation'), ...st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`)],
+      [...pendingRow('reservation'), ...st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`)],
       '예약한 책이 없어요',
     ),
   ].join('');
@@ -2438,6 +2443,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
 
 /** 의왕 계정 내 서재: 대출 중, 무인예약(기기에 들어감·보관 기한), 예약. 취소는 홈페이지 화면(앱 안, 로그인 유지)에서 */
 function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
+  const thumb = shelfCovers(repo, esc);
   const t = today();
   const un = st.reservations.filter((r) => r.active && r.unmanned);
   const tags = sourceTagger(repo);
@@ -2445,17 +2451,17 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
   const site = (act: string, label: string) => (nativeUi() && acc.sessionState === 'ok' ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
   const sec = (title: string, items: string[], empty: string, unread = false) =>
     `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
-      <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${unread ? `목록을 읽지 못했어요 ${site('site-reservations', '홈페이지에서 보기')}` : empty}</li>`}</ul></section>`;
+      <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${unread ? `목록을 읽지 못했어요 ${site('site-reservations', '홈페이지에서 보기')}` : emptyShelf(empty)}</li>`}</ul></section>`;
   const unRow = (r: (typeof un)[number]) => {
     const state = unmannedState(r.status);
     const until = r.pickupBy ?? (state === 'loaded' ? unmannedPickupUntil(r.reservedAt && r.reservedAt > t ? r.reservedAt : t) : null);
-    return `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state ${state === 'loaded' ? 'ok' : 'busy'}">${state === 'loaded' ? '기기에 있어요' : esc(r.status ?? '신청함')}</span>
+    return `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state ${state === 'loaded' ? 'ok' : 'busy'}">${state === 'loaded' ? '기기에 있어요' : esc(r.status ?? '신청함')}</span>
       <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? site('site-reservations', '취소') : ''}</li>`;
   };
   return [
-    sec('대출 중', st.loans.map((l) => `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span></li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
+    sec('대출 중', st.loans.map((l) => `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span></li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
     sec('무인예약', un.map(unRow), '무인예약한 책이 없어요'),
-    sec('예약', rv.map((r) => `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
+    sec('예약', rv.map((r) => `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
   ].join('');
 }
 
@@ -2598,13 +2604,14 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
  * 다른 책은 '반납되면 알려줘'로 손수 넣은 것 (대출가능해지면 알림만).
  */
 function waitingHtml(): string {
+  const thumb = shelfCovers(repo, esc);
   const t = today();
   const auto = repo.readingList().filter((i) => !i.done && i.recheck && i.recheck.state !== 'available');
   const manual = repo.watch().filter((w) => !w.notifiedAt && !auto.some((i) => i.isbn13 === w.isbn13));
   if (!auto.length && !manual.length) return '';
   const rows = [
-    ...auto.map((i) => `<li class="lib-row">${bookTitleBtn(i.title)}<span class="lib-state ok">자동</span><span class="lib-sub">${esc(recheckLine(i.recheck, t) ?? '')}${i.needBy ? ` · 수업 ${md(i.needBy)}` : ''}</span></li>`),
-    ...manual.map((w) => `<li class="lib-row"><span class="lib-name">${esc(w.title)}</span><span class="lib-state none">알림만</span><span class="lib-sub">대출가능해지면 알려 드려요 · ${md(w.addedAt.slice(0, 10))} 넣음</span>
+    ...auto.map((i) => `<li class="lib-row shelf-row">${thumb(i.title)}${bookTitleBtn(i.title)}<span class="lib-state ok">자동</span><span class="lib-sub">${esc(recheckLine(i.recheck, t) ?? '')}${i.needBy ? ` · 수업 ${md(i.needBy)}` : ''}</span></li>`),
+    ...manual.map((w) => `<li class="lib-row shelf-row">${thumb(w.title)}<span class="lib-name">${esc(w.title)}</span><span class="lib-state none">알림만</span><span class="lib-sub">대출가능해지면 알려 드려요 · ${md(w.addedAt.slice(0, 10))} 넣음</span>
       <span class="row"><button class="link inline lib-act" data-wfind="${esc(w.isbn13)}" data-title="${esc(w.title)}">지금 보기</button><button class="link inline lib-act" data-unwatch="${esc(w.isbn13)}">그만 기다리기</button></span></li>`),
   ];
   return `<section class="group"><div class="group-head"><h3>반납 기다리는 책</h3><span class="meta num">${rows.length}</span></div>
