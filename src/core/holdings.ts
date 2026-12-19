@@ -5,6 +5,8 @@ export interface Copy {
   library: string;
   state: 'available' | 'onLoan' | 'unavailable';
   dueDate: string | null;
+  /** 그 권의 예약 대기 인원 (홈페이지에 "예약:N명"이 있을 때만) */
+  reservations?: number | null;
   /** 안양: 권 식별자·버튼 (앱 안 신청에 씀) */
   bookKey?: string | null;
   regNo?: string | null;
@@ -40,6 +42,10 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
   const state = available ? 'available' : cs.some((c) => c.state === 'onLoan') ? 'onLoan' : 'unavailable';
   // 이미 지난(연체) 반납예정일보다 앞으로 올 날짜를 먼저 보여준다. 모두 지났으면 가장 이른 날짜(연체)
   const upcoming = dues.find((d) => d >= todayIso);
+  const earliestDue = upcoming ?? dues[0] ?? null;
+  // 그 반납예정일 권의 예약 대기 인원 (사이트에 없으면 null)
+  const dueCopy = earliestDue ? cs.find((c) => c.state === 'onLoan' && c.dueDate === earliestDue) : undefined;
+  const waiting = typeof dueCopy?.reservations === 'number' ? dueCopy.reservations : null;
   const items: CopyRef[] = cs
     .filter((c) => c.bookKey && c.regNo)
     .map((c) => ({
@@ -47,6 +53,7 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
       regNo: c.regNo!,
       state: c.state,
       dueDate: c.dueDate,
+      reservations: typeof c.reservations === 'number' ? c.reservations : null,
       callNo: c.callNo ?? null,
       interloan: !!c.interloanButton,
       reserve: !!c.reserveButton,
@@ -56,7 +63,8 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
     state,
     copies: cs.length,
     availableCopies: available,
-    earliestDue: upcoming ?? dues[0] ?? null,
+    earliestDue,
+    ...(state === 'onLoan' && waiting !== null ? { waiting } : {}),
     ...(items.length ? { items } : {}),
   };
 }

@@ -12,7 +12,8 @@ import org.json.JSONException;
 /**
  * 도서관 로그인 세션 쿠키를 계정별로 저장·교체하기 위한 아주 작은 플러그인.
  * CapacitorCookies.getCookies 는 document.cookie 를 읽어서 HttpOnly 세션 쿠키(JSESSIONID)를 못 본다.
- * 비밀번호는 다루지 않는다. 쿠키 문자열만 읽고 쓴다.
+ * 비밀번호는 다루지 않는다(자동 로그인은 AutoLoginPlugin). 쿠키 문자열만 읽고 쓴다.
+ * 계정별로 보관하는 쿠키는 vault* 로 안드로이드 키스토어(AES-GCM, 키는 기기 밖으로 못 나감)로 암호화해 앱 전용 저장소에 둔다.
  */
 @CapacitorPlugin(name = "SessionCookies")
 public class SessionCookiesPlugin extends Plugin {
@@ -61,5 +62,41 @@ public class SessionCookiesPlugin extends Plugin {
             cm.flush();
             call.resolve();
         });
+    }
+
+    // ---------- 암호화 보관함 (계정별 세션 쿠키). 자동 로그인 정보(cred:*)는 JS 로 꺼낼 수 없다 ----------
+    private static boolean allowedKey(String key) {
+        return key != null && key.startsWith("cookies:");
+    }
+
+    @PluginMethod
+    public void vaultSet(PluginCall call) {
+        String key = call.getString("key");
+        String value = call.getString("value");
+        if (!allowedKey(key) || value == null) {
+            call.reject("key, value 필요");
+            return;
+        }
+        try {
+            Vault.put(getContext(), key, value);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("보관하지 못했어요");
+        }
+    }
+
+    @PluginMethod
+    public void vaultGet(PluginCall call) {
+        String key = call.getString("key");
+        JSObject ret = new JSObject();
+        ret.put("value", allowedKey(key) ? Vault.get(getContext(), key) : null);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void vaultRemove(PluginCall call) {
+        String key = call.getString("key");
+        if (allowedKey(key)) Vault.remove(getContext(), key);
+        call.resolve();
     }
 }

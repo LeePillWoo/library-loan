@@ -49,6 +49,8 @@ export interface CopyRef {
   regNo: string;
   state: 'available' | 'onLoan' | 'unavailable';
   dueDate: string | null;
+  /** 예약 대기 인원 (모르면 null) */
+  reservations?: number | null;
   callNo: string | null;
   /** 홈페이지에 상호대차 / 예약 버튼이 있었는지 */
   interloan: boolean;
@@ -71,6 +73,8 @@ export interface LibraryHolding {
   availableCopies?: number;
   /** 대출중인 권 중 가장 빠른 반납예정일 (YYYY-MM-DD) */
   earliestDue?: string | null;
+  /** 그 반납예정일 권에 먼저 예약한 사람 수 (홈페이지에 있을 때만) */
+  waiting?: number;
   note?: string;
   /** 안양: 권별 식별자 */
   items?: CopyRef[];

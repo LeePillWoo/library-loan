@@ -70,7 +70,7 @@ async function seed(page: Page) {
   })()`);
 }
 
-for (const size of SIZES) {
+for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.env.ONLY)) {
   const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/#search`);
@@ -80,13 +80,14 @@ for (const size of SIZES) {
   // 주간 신청 카드: 이번 주 책 확인 (실제 도서관 조회)
   await page.click('[data-act="routine-check"]');
   await page.waitForSelector('.rline.go, .rline.wait, .rline.none, .rline.error', { timeout: 60000 });
+  await page.waitForTimeout(500);
   await page.waitForFunction('!document.querySelector(\'[data-act="routine-check"][disabled]\')', null, { timeout: 60000 });
   await page.screenshot({ path: `${OUT}/${size.name}-1-home.png`, fullPage: true });
 
   await page.fill('input[name=q]', '소년이 온다');
   await page.click('button[type=submit]');
-  await page.waitForSelector('[data-pick]', { timeout: 30000 });
-  await page.screenshot({ path: `${OUT}/${size.name}-2-candidates.png` });
+  // 샘플(MOCK) 모드에선 제목 검색 후보가 없을 수 있다
+  if (await page.waitForSelector('[data-pick]', { timeout: 15000 }).catch(() => null)) await page.screenshot({ path: `${OUT}/${size.name}-2-candidates.png` });
 
   await page.fill('input[name=q]', '9788936434120');
   await page.click('button[type=submit]');
@@ -109,6 +110,22 @@ for (const size of SIZES) {
     await page.click(`a[href="#${tab}"]`);
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}/${size.name}-${n}-${tab}.png`, fullPage: true });
+    if (tab === 'records') {
+      // 로그인 안내·자동 로그인 시트 (가짜 계정 '아빠', 로그인 필요 상태)
+      await page.click('[data-acc="pick"][data-id="a3"]');
+      await page.waitForTimeout(200);
+      await page.click('[data-acc="login"]');
+      await page.waitForSelector('#sheet[open]');
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${OUT}/${size.name}-5b-login.png` });
+      await page.keyboard.press('Escape');
+      await page.click('[data-acc="auto-on"]');
+      await page.waitForSelector('#sheet[open]');
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${OUT}/${size.name}-5c-auto-login.png` });
+      await page.keyboard.press('Escape');
+      await page.click('[data-acc="pick"][data-id="a1"]');
+    }
   }
   await ctx.close();
 }

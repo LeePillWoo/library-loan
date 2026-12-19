@@ -5,3 +5,4 @@ node_modules/
 web/dist/
 .env.*
 !.env.example
+.design-refs/

@@ -12,7 +12,9 @@ import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } fr
 import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { SessionExpired, isNative, loginInApp, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
+import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
+import { mascot } from './mascot.ts';
+import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 
 const repo = new Repo(new LocalStorageStore());
@@ -62,6 +64,7 @@ const ICONS: Record<string, string> = {
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  copy: 'M9 9h10v11H9zM5 15V4h10',
 };
 const icon = (name: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -123,10 +126,102 @@ function currentTab(): Tab {
 
 function renderNav() {
   const tab = currentTab();
-  $('#tabs').innerHTML = TABS.map(
-    ([k, label, ic]) =>
-      `<a href="#${k}" class="tab ${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`,
-  ).join('');
+  $('#tabs').innerHTML = TABS.map(([k, label, ic]) => {
+    const dot = k === 'settings' && hasUpdate() ? '<i class="badge-dot" aria-label="새 버전 있음"></i>' : '';
+    return `<a href="#${k}" class="tab ${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${icon(ic)}${dot}<span>${label}</span></a>`;
+  }).join('');
+}
+
+// ---------- 앱 업데이트 (APK) ----------
+interface UpdateState {
+  current: string | null;
+  latest: LatestRelease | null;
+  checking: boolean;
+  /** 내려받는 중 % (null 이면 안 받는 중) */
+  percent: number | null;
+  message: string | null;
+  needPermission: boolean;
+}
+const upd: UpdateState = { current: null, latest: null, checking: false, percent: null, message: null, needPermission: false };
+const hasUpdate = () => !!(upd.current && upd.latest && compareVersions(upd.latest.version, upd.current) > 0);
+
+async function checkUpdate(quiet: boolean) {
+  if (!isNative() || upd.checking) return;
+  upd.checking = true;
+  if (!quiet) upd.message = null;
+  if (currentTab() === 'settings') render();
+  try {
+    upd.current ??= await currentVersion();
+    upd.latest = await fetchLatestRelease();
+    repo.setDayCache('update', today(), upd.latest);
+    if (!quiet) upd.message = hasUpdate() ? null : '지금 최신 버전이에요';
+  } catch (e) {
+    if (!quiet) upd.message = `확인하지 못했어요 (${(e as Error).message}). 인터넷 연결을 확인해 주세요`;
+  }
+  upd.checking = false;
+  render();
+}
+
+async function installUpdate() {
+  if (!upd.latest || upd.percent !== null) return;
+  upd.message = null;
+  upd.needPermission = false;
+  try {
+    if (!(await canInstall())) upd.needPermission = true;
+    upd.percent = 0;
+    render();
+    await downloadAndInstall(upd.latest.apkUrl, (p) => {
+      upd.percent = p;
+      const el = document.querySelector('[data-upd-progress]');
+      if (el) el.textContent = `내려받는 중 ${p}%`;
+    });
+    upd.needPermission = false;
+    upd.message = '설치 화면이 열렸어요. "업데이트"(또는 "설치")를 누르면 끝나요';
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    if (err.code === NEED_PERMISSION) {
+      upd.needPermission = true;
+      upd.message = null;
+    } else upd.message = err.message ?? '업데이트를 내려받지 못했어요';
+  }
+  upd.percent = null;
+  render();
+}
+
+function updateCardHtml(): string {
+  if (!isNative()) {
+    return `<section class="card"><h2>안드로이드 앱</h2>
+      <p class="meta">갤럭시에서 앱으로 쓰면 가족 계정으로 바로 신청할 수 있어요. 처음 한 번만 내려받으면, 그다음부터는 앱 설정의 "업데이트 확인"으로 새 버전을 받아요.</p>
+      <a class="btn small" href="${LATEST_APK_URL}" rel="noopener">앱(APK) 내려받기</a></section>`;
+  }
+  const newer = hasUpdate();
+  const busy = upd.percent !== null;
+  const status = upd.checking
+    ? '확인하는 중…'
+    : newer
+      ? `<b class="upd-new">새 버전 ${esc(upd.latest!.version)}이 나왔어요</b>`
+      : upd.latest
+        ? '최신 버전이에요'
+        : '';
+  return `<section class="card update-card${newer ? ' has-new' : ''}" id="update">
+      <h2>앱 버전</h2>
+      <p class="meta">지금 ${esc(upd.current ?? '확인 중')}${status ? ` · ${status}` : ''}</p>
+      ${newer && upd.latest!.notes ? `<p class="upd-notes">${esc(upd.latest!.notes).replace(/\n/g, '<br>')}</p>` : ''}
+      ${
+        upd.needPermission
+          ? `<div class="notice lemon"><b>설치 권한을 한 번 켜 주세요</b>
+              <ol class="steps-list"><li>방금 열린 화면에서 "이 출처 허용"(출처를 알 수 없는 앱)을 켜요</li><li>뒤로 가기로 앱에 돌아와요</li><li>"새 버전 받기"를 다시 눌러요</li></ol>
+              <p class="meta">이 앱의 업데이트 파일만 받아요 (github.com/LeePillWoo/library-loan 릴리스).</p></div>`
+          : ''
+      }
+      ${busy ? `<p class="meta" data-upd-progress aria-live="polite">내려받는 중 ${upd.percent}%</p>` : ''}
+      ${upd.message ? `<p class="meta" aria-live="polite">${esc(upd.message)}</p>` : ''}
+      <div class="row wrap">${
+        newer
+          ? `<button class="btn primary" data-upd="install" ${busy ? 'disabled' : ''}>${busy ? '내려받는 중' : '새 버전 받기'}</button>`
+          : `<button class="btn" data-upd="check" ${upd.checking ? 'disabled' : ''}>업데이트 확인</button>`
+      }</div>
+    </section>`;
 }
 
 function render() {
@@ -169,17 +264,22 @@ const search: SearchState = {
 function renderSearch(view: HTMLElement) {
   const s = search;
   const result = !s.loading && s.availability && s.chosen;
+  const home = !s.loading && !s.candidates && !s.availability;
   view.innerHTML = `
-    <header class="page-head"><h1>책 찾기</h1>${sourceBadge()}</header>
-    <form id="search-form" class="search-bar" role="search">
-      <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
-      <button class="btn primary" type="submit" aria-label="찾기">${icon('search')}</button>
-    </form>
+    <header class="hero ${home ? 'home' : 'compact'}">
+      <div class="hero-top"><span class="brand">콩이의 도서관</span>${sourceBadge()}</div>
+      ${home ? `<div class="hero-greet"><p class="hero-title">${esc(greeting())}</p><p class="hero-sub">${esc(libName(currentPickupId()))}에서 받아요</p></div>${mascot('read', 112)}` : ''}
+      <form id="search-form" class="search-bar" role="search">
+        ${icon('search', 'search-i')}
+        <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="책 제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
+        <button class="btn primary" type="submit">찾기</button>
+      </form>
+    </header>
     ${s.error ? `<p class="note error">${esc(s.error)}</p>` : ''}
-    ${s.loading ? '<p class="note">도서관 홈페이지에서 확인하는 중</p>' : ''}
+    ${s.loading ? `<div class="loading">${mascot('read', 88)}<p>도서관 서가를 살펴보는 중이에요</p></div>` : ''}
     ${result ? availabilityHtml(s.chosen!, s.availability!) : ''}
     ${!s.loading && !s.availability && s.candidates ? candidatesHtml(s.candidates) : ''}
-    ${!s.loading && !s.candidates && !s.availability ? homeHtml() : ''}
+    ${home ? homeHtml() : ''}
   `;
   document.body.classList.toggle('has-action', !!result);
   const form = $<HTMLFormElement>('#search-form', view);
@@ -217,14 +317,51 @@ function quotaLine(): string {
   return `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 가능`;
 }
 
+function greeting(): string {
+  const h = new Date().getHours();
+  const acc = nativeUi() ? activeAccount() : null;
+  const who = acc ? `${acc.nickname}, ` : '';
+  if (h < 11) return `${who}좋은 아침이에요`;
+  if (h < 17) return `${who}오늘은 어떤 책을 빌려 볼까요`;
+  return `${who}오늘 밤엔 무슨 책을 읽을까요`;
+}
+
+/** 남은 권수 요약 (큰 숫자) */
+function quotaFigures(): string {
+  const acc = nativeUi() ? activeAccount() : null;
+  const r = config.rules;
+  let il: number, rs: number, loans: number, who: string;
+  if (acc?.status) {
+    const q = accountQuota(acc.status, today(), config.rules);
+    [il, rs, loans, who] = [q.interloanLeft, q.reservationLeft, q.loans, acc.nickname];
+  } else {
+    const q = computeQuota(repo.records(), repo.settings().loansNow, config.rules);
+    [il, rs, loans, who] = [q.interloanLeft, q.reservationLeft, q.loansNow, '나'];
+  }
+  return `<section class="card summary-card">
+    <div class="card-head"><h2>${esc(who)}의 남은 권수</h2><a class="link" href="#records">내 서재 ${icon('arrow')}</a></div>
+    <div class="big-figures">
+      <div class="fig main"><b class="num">${il}</b><span>상호대차</span><small>최대 ${r.interloanMax}권</small></div>
+      <div class="fig lemon"><b class="num">${rs}</b><span>예약</span><small>최대 ${r.reservationMax}권</small></div>
+      <div class="fig coral"><b class="num">${loans}<small>/${r.loanMax}</small></b><span>빌린 책</span><small>대출 한도</small></div>
+    </div>
+  </section>`;
+}
+
 function homeHtml() {
+  const reading = repo.readingList().filter((i) => !i.done).length;
+  const acc = nativeUi() ? accounts().length : 0;
+  const tile = (href: string, ic: string, tone: string, title: string, sub: string) =>
+    `<a class="tile ${tone}" href="${href}"><span class="tile-icon">${icon(ic)}</span><b>${title}</b><small>${sub}</small></a>`;
   return `
     ${routineCardHtml()}
-    <section class="plain">
-      <p class="kv"><span>받는 곳</span><b>${esc(libName(currentPickupId()))}</b></p>
-      <p class="kv"><span>남은 권수</span><b>${quotaLine()}</b></p>
-    </section>
-    <p class="note">책을 고르면 도서관마다 지금 빌릴 수 있는지 보여 줘요. 빌릴 수 있는 도서관을 누르고 아래 버튼으로 신청하세요.</p>`;
+    <nav class="tiles" aria-label="바로 가기">
+      ${tile('#reading', 'book', 'main', '읽을 목록', `${reading}권 담겨 있어요`)}
+      ${tile('#records', 'shelf', 'lemon', '내 서재', nativeUi() ? `가족 계정 ${acc}개` : '신청 기록')}
+      ${tile('#libraries', 'building', 'sky', '도서관', '내 도서관·받는 곳')}
+      ${tile('#settings', 'settings', 'coral', '설정', hasUpdate() ? '새 버전이 나왔어요' : `${weekdayName(routineWeekday())}요일 신청`)}
+    </nav>
+    ${quotaFigures()}`;
 }
 
 // ---------- 주간 신청 카드 (기본 매주 수요일) ----------
@@ -246,7 +383,7 @@ function routineCardHtml() {
   const byId = new Map(rows.map((r) => [r.itemId, r]));
   const phase = routinePhase(day, wd);
   return `<section class="card routine ${phase}">
-    <div class="row-between"><h2>${esc(routineTitle(day, wd))}</h2>
+    <div class="row-between"><div><h2>이번 주 읽을 책</h2><p class="meta">${esc(routineTitle(day, wd))}</p></div>
       ${books.length ? `<button class="btn small ${phase === 'today' ? 'primary' : ''}" data-act="routine-check" ${routineChecking ? 'disabled' : ''}>${routineChecking ? '확인 중' : rows.length ? '다시 확인' : '확인하기'}</button>` : ''}</div>
     ${
       books.length
@@ -375,7 +512,7 @@ function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, se
   const count = h.copies ? (h.state === 'available' ? `${h.availableCopies}/${h.copies}권` : `${h.copies}권`) : '';
   const sub =
     h.state === 'onLoan' && h.earliestDue
-      ? `반납예정 ${md(h.earliestDue)}${h.earliestDue < today() ? ' 연체' : ''}`
+      ? `반납예정 ${md(h.earliestDue)}${h.earliestDue < today() ? ' 연체' : ''}${h.waiting !== undefined ? ` · 예약 ${h.waiting}명` : ''}`
       : selected
         ? callLabel(h.items)
         : '';
@@ -400,7 +537,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
   const city = (id: string) => lib(id)?.city ?? (id.startsWith('unlisted:') ? null : 'anyang');
   const owned = (h: LibraryHolding) => h.state !== 'notOwned';
   const mineOnly = s.onlyMyLibraries && !search.showAll;
-  const { selectable, selected } = actionModel(a);
+  const { mode, selectable, selected } = actionModel(a);
   const anyangRows = sortByMyLibraries(
     a.holdings.filter((h) => city(h.libraryId) !== 'uiwang' && (search.showAll || owned(h) || s.myLibraryIds.includes(h.libraryId))),
     s.myLibraryIds,
@@ -420,10 +557,11 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
         ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
         <p class="meta num">ISBN ${esc(a.isbn13)}</p></div>
     </section>
-    <p class="summary">${esc(a.advice.message)}</p>
+    <p class="summary">${esc(summaryLine(a))}</p>
     <section class="group">
       <div class="group-head"><h3>안양</h3>
         <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></div>
+      ${selectable.length > 1 ? `<p class="hint">${mode === 'reservation' ? '예약할' : '빌려 올'} 도서관을 눌러 고르세요</p>` : ''}
       <ul class="lib-list" ${selectable.length ? 'role="radiogroup" aria-label="책을 가져올 도서관"' : ''}>${anyangRows.map(row).join('') || '<li class="lib-row empty">내 도서관에 소장 정보가 없어요</li>'}</ul>
       ${hidden > 0 ? `<p class="meta">${mineOnly ? '내 도서관이 아니거나 ' : ''}소장하지 않은 ${hidden}곳은 숨겼어요</p>` : ''}
     </section>
@@ -434,12 +572,24 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
             <p class="meta">의왕 책은 안양 상호대차로 못 받아요. 직접 가거나 책바다(유료)로 신청해요.</p></section>`
         : ''
     }
+    ${
+      a.holdings.some((h) => h.state === 'onLoan' && h.earliestDue)
+        ? '<p class="due-note">반납예정일은 예정이라 늦어지거나 빨라질 수 있어요. 먼저 예약한 사람이 있으면 그 사람에게 먼저 가요.</p>'
+        : ''
+    }
     <section class="group">
       <label class="field inline"><span>받는 곳</span>${pickupSelect('pickup', pickupId)}</label>
       ${a.pickupDecision.warnings.map((w) => `<p class="meta">${esc(w)}</p>`).join('')}
       <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
     </section>
     <ul class="caveats">${a.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}<li>${esc(new Date(a.checkedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인</li></ul>`;
+}
+
+/** 결과 한 줄 요약 (긴 안내 문장 대신) */
+function summaryLine(a: Availability): string {
+  const adv = a.advice;
+  if (adv.kind === 'interloan') return `안양 ${adv.sourceLibraryIds.length}곳에 대출가능해요. 고른 도서관 책을 ${libName(a.pickupId)}에서 받아요 (보통 3~5일).`;
+  return adv.message;
 }
 
 /** 하단 고정 버튼 (탭바 위). 책 결과 화면에서만 */
@@ -471,7 +621,13 @@ function renderActionBar() {
     sub = '빌릴 수 있는 곳이 없어요';
   }
   bar.hidden = false;
-  bar.innerHTML = `<p class="action-sub">${sub}</p>${main}`;
+  const change = mode === 'interloan' ? ' <button class="link inline" data-act="change-pickup">받는 곳 바꾸기</button>' : '';
+  bar.innerHTML = `<p class="action-sub">${sub}${change}</p>${main}`;
+  bar.querySelector<HTMLElement>('[data-act="change-pickup"]')?.addEventListener('click', () => {
+    const sel = document.querySelector<HTMLSelectElement>('select[name="pickup"]');
+    sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    sel?.focus();
+  });
   bar.querySelector<HTMLElement>('[data-act="apply"]')?.addEventListener('click', (e) => {
     const kind = (e.currentTarget as HTMLElement).dataset.kind as 'interloan' | 'reservation';
     if (nativeUi()) openConfirm(kind, selected!);
@@ -616,7 +772,7 @@ function renderConfirm() {
   if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b>`]);
   if (q) rows.push(['남은 권수', `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 <span class="meta">(대출 ${q.loans}권)</span>`]);
   const canSend = !!acc && !!copy && !blocks.length && !c.busy && acc.sessionState !== 'expired' && !c.expired;
-  let body = `<h2 tabindex="-1" autofocus>${what} 신청 확인</h2>
+  let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2 tabindex="-1" autofocus>${what} 신청 확인</h2></div></div>
     <dl class="confirm">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${sessionNote}
     ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}
@@ -628,9 +784,13 @@ function renderConfirm() {
       <p class="num small">${esc(c.plan.method)} ${esc(c.plan.url)}</p>
       <ul>${Object.entries(c.plan.fields)
         .map(([k, v]) => `<li><span class="num">${esc(k)}</span> = <span class="num">${esc(v)}</span></li>`)
-        .join('')}</ul>${c.plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}</div>`;
+        .join('')}</ul>${c.plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}
+      <p class="warn-line">아직 신청되지 않았어요. 진짜로 신청하려면 위의 시험 모드를 끄고 다시 누르세요.</p></div>`;
   if (c.result && !c.result.test)
     body += `<div class="result ${c.result.ok ? 'ok' : 'fail'}"><b>${c.result.ok ? '신청됐어요' : '신청이 안 됐어요'}</b><p>도서관 안내: ${esc(c.result.message)}</p></div>`;
+  // 시험 결과·실패 때: 화면 구조(값 없음)를 복사해 채팅에 붙여 주면 바로 고칠 수 있게
+  if (isNative() && (c.error || c.result?.test || (c.result && !c.result.ok)))
+    body += `<button class="link inline" data-confirm="diag">${icon('copy')} 문제 내용 복사</button>`;
   const actions: string[] = ['<button class="btn" data-sheet="close">닫기</button>'];
   if (acc && (acc.sessionState === 'expired' || c.expired)) actions.push('<button class="btn primary" data-confirm="login">다시 로그인</button>');
   else if (c.popupUrl) actions.push('<button class="btn primary" data-confirm="popup">홈페이지 화면으로 신청</button>');
@@ -651,10 +811,12 @@ function renderConfirm() {
     renderConfirm();
   };
   d.querySelector<HTMLElement>('[data-confirm="send"]')?.addEventListener('click', () => void sendApply());
+  d.querySelector<HTMLElement>('[data-confirm="diag"]')?.addEventListener('click', () =>
+    void copyDiagnostic(c.error ?? (c.result?.test ? '시험 모드 결과' : `신청 실패: ${c.result?.message ?? ''}`)),
+  );
   d.querySelector<HTMLElement>('[data-confirm="login"]')?.addEventListener('click', async () => {
     if (acc) await loginAccount(acc.id);
     c.expired = false;
-    renderConfirm();
   });
   d.querySelector<HTMLElement>('[data-confirm="popup"]')?.addEventListener('click', () => {
     if (acc && c.popupUrl) void openPopupInApp(acc, c.popupUrl);
@@ -673,7 +835,7 @@ async function sendApply() {
   c.error = null;
   renderConfirm();
   try {
-    const prep = await prepareApply(acc, c.kind, copy, c.kind === 'interloan' ? libName(a.pickupId) : null);
+    const prep = await withSession(acc, () => prepareApply(acc, c.kind, copy, c.kind === 'interloan' ? libName(a.pickupId) : null));
     if (!prep.ok) {
       c.error = prep.reason;
       c.popupUrl = prep.popupUrl ?? (c.kind === 'interloan' ? interloanPopupUrl(copy.bookKey, copy.regNo) : null);
@@ -705,7 +867,9 @@ async function sendApply() {
   } catch (e) {
     if (e instanceof SessionExpired) {
       c.expired = true;
-      repo.updateAccount(acc.id, { sessionState: 'expired', cookies: {} });
+      if (e.autoLoginFailed) c.error = `자동 로그인이 안 됐어요 (${e.autoLoginFailed}). 직접 로그인해 주세요`;
+      repo.updateAccount(acc.id, { sessionState: 'expired' });
+      void forgetSession(acc.id);
     } else c.error = `연결 오류: ${(e as Error).message}`;
   }
   c.busy = false;
@@ -848,15 +1012,102 @@ function readingAction(act: string, id: string, el: HTMLElement) {
 const STATUS_LABEL: Record<RecordStatus, string> = { requested: '신청함', arrived: '도착', borrowed: '대출중', returned: '반납', cancelled: '취소' };
 const refreshing = new Set<string>();
 
-async function loginAccount(id: string) {
+/** 로그인 전에 무엇이 열리는지 알려 주고, 끝나면 결과를 보여 준다 */
+/** 문제 내용(화면 구조만, 값 없음)을 클립보드로 */
+async function copyDiagnostic(problem: string) {
+  const report = diagnosticReport(problem, upd.current ?? (await currentVersion()));
   try {
-    const cookies = await loginInApp();
-    repo.updateAccount(id, { cookies, sessionState: 'ok' });
-    await refreshAccount(id, true);
-  } catch (e) {
-    toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
+    await navigator.clipboard.writeText(report);
+    toast('복사했어요. 채팅에 붙여 넣어 보내 주세요');
+  } catch {
+    openSheet(`<h2>문제 내용</h2><p class="meta">길게 눌러 모두 선택해 복사하세요</p><textarea class="diag" readonly rows="12">${esc(report)}</textarea>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
   }
 }
+
+/** 자동 로그인 켜기: 아이디·비밀번호를 받아 폰의 암호화 보관함에 넣고 바로 한 번 해 본다 */
+function autoLoginSheet(id: string) {
+  const acc = accounts().find((a) => a.id === id);
+  if (!acc) return;
+  openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인 켜기</h2></div></div>
+    <p class="note">도서관 로그인이 끊기면(보통 30분쯤) 앱이 이 정보로 다시 로그인해요. 수요일마다 로그인하지 않아도 돼요.</p>
+    <ul class="steps-list plain">
+      <li>이 폰 안에서만 암호화해 둬요 (안드로이드 키스토어). 서버로 보내지 않고, 내보내기·문제 내용 복사에도 들어가지 않아요.</li>
+      <li>끄거나 계정을 지우면 바로 지워져요.</li>
+      <li>보안문자 등으로 자동 로그인이 안 되면 로그인 화면을 열어 드려요.</li>
+    </ul>
+    <form id="auto-form" class="stack">
+      <label class="field"><span>안양시 통합회원 아이디</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" required /></label>
+      <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" required /></label>
+      <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">취소</button><button class="btn primary">저장하고 로그인</button></div>
+    </form>`);
+  const f = $<HTMLFormElement>('#auto-form', $('#sheet'));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const loginId = String(fd.get('loginId') ?? '').trim();
+    const password = String(fd.get('password') ?? '');
+    f.reset();
+    if (!loginId || !password) return;
+    closeSheet();
+    try {
+      await saveAutoLogin(id, loginId, password);
+      repo.updateAccount(id, { autoLogin: true });
+      toast('로그인하는 중이에요');
+      const fail = await autoLogin(id);
+      if (fail) {
+        repo.updateAccount(id, { sessionState: 'expired' });
+        openSheet(`<div class="sheet-head">${mascot('sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인이 안 됐어요</h2></div></div>
+          <p class="note">${esc(fail)}. 아이디·비밀번호를 확인하고 다시 켜거나, 직접 로그인해 주세요. 저장한 정보는 그대로 있어요.</p>
+          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-login="manual">직접 로그인</button></div>`);
+        $('#sheet').querySelector<HTMLElement>('[data-login="manual"]')?.addEventListener('click', () => void loginAccount(id));
+      } else {
+        repo.updateAccount(id, { sessionState: 'ok' });
+        await refreshAccount(id, true);
+        toast(`${acc.nickname}: 자동 로그인을 켰어요`);
+      }
+    } catch (err) {
+      toast(`저장하지 못했어요: ${(err as Error).message}`);
+    }
+    render();
+  };
+}
+
+function loginAccount(id: string): Promise<void> {
+  const acc = accounts().find((a) => a.id === id);
+  if (!acc) return Promise.resolve();
+  return new Promise((resolve) => {
+    openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
+      <ol class="steps-list">
+        <li>안양시 도서관 로그인 화면이 열려요 (안양시 통합회원).</li>
+        <li>도서관 아이디와 비밀번호를 넣고 로그인하세요. 여기서 넣은 비밀번호는 앱이 보지도 저장하지도 않아요.</li>
+        <li>로그인이 끝나면 저절로 돌아와요. 안 돌아오면 위쪽 <b>닫기</b>를 누르세요.</li>
+      </ol>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">나중에</button><button class="btn primary" data-login="go">로그인 화면 열기</button></div>`);
+    let going = false;
+    $('#sheet').addEventListener('close', () => !going && resolve(), { once: true });
+    $('[data-login="go"]', $('#sheet')).onclick = async () => {
+      going = true;
+      closeSheet();
+      try {
+        await loginInApp(id);
+        repo.updateAccount(id, { sessionState: 'ok' });
+        await refreshAccount(id, true);
+        const now = accounts().find((a) => a.id === id);
+        const ok = now?.sessionState === 'ok' && !!now.status;
+        openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
+          <p class="note">${ok ? '내 서재(대출·상호대차·예약)를 읽어 왔어요. 이제 책 찾기에서 바로 신청할 수 있어요.' : '로그인 화면에서 로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.'}</p>
+          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`);
+        $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
+      } catch (e) {
+        toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
+      }
+      resolve();
+    };
+  });
+}
+
+let lastReadError: string | null = null;
 
 async function refreshAccount(id: string, quiet = false) {
   const acc = accounts().find((a) => a.id === id);
@@ -864,14 +1115,18 @@ async function refreshAccount(id: string, quiet = false) {
   refreshing.add(id);
   render();
   try {
-    const r = await readMyLibrary(acc, today());
-    repo.updateAccount(id, { status: r.status, cookies: r.cookies, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
+    const r = await withSession(acc, () => readMyLibrary(acc, today()));
+    repo.updateAccount(id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
     if (!quiet) toast(`${acc.nickname} 내 서재를 읽었어요`);
   } catch (e) {
     if (e instanceof SessionExpired) {
-      repo.updateAccount(id, { sessionState: 'expired', cookies: {} });
-      toast(`${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
-    } else toast(`읽지 못했어요: ${(e as Error).message}`);
+      repo.updateAccount(id, { sessionState: 'expired' });
+      void forgetSession(id);
+      toast(e.autoLoginFailed ? `${acc.nickname}: 자동 로그인이 안 됐어요. 직접 로그인해 주세요` : `${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
+    } else {
+      lastReadError = `내 서재 읽기 실패: ${(e as Error).message}`;
+      toast(`읽지 못했어요: ${(e as Error).message}`);
+    }
   }
   refreshing.delete(id);
   render();
@@ -891,7 +1146,7 @@ function accountsHtml(): string {
   const list = accounts();
   const acc = activeAccount();
   const chips = list
-    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${a.sessionState === 'expired' ? '<i class="dot busy"></i>' : ''}</button>`)
+    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
     .join('');
   const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" /><button class="btn">${icon('plus')} 계정</button></form>`;
   if (!acc) return `<section class="group"><p class="note">가족이 각자 도서관 계정을 추가해 두면 계정마다 남은 권수를 보고 바로 신청할 수 있어요. 로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
@@ -910,10 +1165,10 @@ function accountsHtml(): string {
       <div class="row-between"><h2>${esc(acc.nickname)}</h2>${session}</div>
       ${
         q
-          ? `<div class="figures">
-              <div><span>대출</span><b class="num">${q.loans}<small>/${r.loanMax}</small></b></div>
-              <div><span>상호대차</span><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b></div>
-              <div><span>예약</span><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b></div>
+          ? `<div class="big-figures">
+              <div class="fig coral"><b class="num">${q.loans}<small>/${r.loanMax}</small></b><span>빌린 책</span></div>
+              <div class="fig main"><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b><span>상호대차</span></div>
+              <div class="fig lemon"><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b><span>예약</span></div>
             </div>
             <p class="meta">상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 할 수 있어요 (상호대차는 대출 ${r.loanMax}권 한도에 포함)</p>
             ${[...new Set([...q.interloanBlocks, ...q.reservationBlocks])].map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}`
@@ -921,11 +1176,16 @@ function accountsHtml(): string {
       }
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
-        <button class="btn small ghost" data-acc="remove" data-id="${acc.id}">계정 지우기</button>
+      </div>
+      <div class="auto-login">
+        <span>${acc.autoLogin ? '자동 로그인 켜짐' : '자동 로그인 꺼짐'}<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
+        <button class="btn small ${acc.autoLogin ? 'ghost' : ''}" data-acc="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}">${acc.autoLogin ? '끄기' : '켜기'}</button>
       </div>
     </section>
     ${st ? myLibraryListsHtml(st) : ''}
-    ${add}`;
+    ${add}
+    ${lastReadError ? `<p class="block-line">${esc(lastReadError)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
+    <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
 }
 
 function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
@@ -978,10 +1238,22 @@ function bindAccounts(view: HTMLElement) {
       }
       if (act === 'refresh') void refreshAccount(id);
       if (act === 'login') void loginAccount(id);
+      if (act === 'auto-on') autoLoginSheet(id);
+      if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
+      if (act === 'auto-off') {
+        void removeAutoLogin(id);
+        repo.updateAccount(id, { autoLogin: false });
+        toast('자동 로그인을 끄고 저장된 로그인 정보를 지웠어요');
+        render();
+      }
       if (act === 'remove') {
         const a = accounts().find((x) => x.id === id);
         if (!a || !confirm(`${a.nickname} 계정을 이 폰에서 지울까요? (도서관 회원 탈퇴가 아니에요)`)) return;
         repo.saveAccounts(accounts().filter((x) => x.id !== id));
+        if (isNative()) {
+          void forgetSession(id);
+          void removeAutoLogin(id);
+        }
         render();
       }
     };
@@ -1140,7 +1412,7 @@ function renderLibraries(view: HTMLElement) {
     <details class="group"><summary><h3>안양 작은도서관 (받는 곳으로만)</h3><span class="meta num">${smallOpen.length}</span></summary>
       <p class="meta">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
       <ul class="rows">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
-    <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관 정보는 config/libraries.json 에서 고쳐요.</p>`;
+    <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.</p>`;
   $<HTMLInputElement>('#only-mine', view).onchange = (e) => {
     repo.saveSettings({ onlyMyLibraries: (e.target as HTMLInputElement).checked });
   };
@@ -1211,6 +1483,7 @@ function renderSettings(view: HTMLElement) {
       <label class="field"><span>서버 주소</span><input name="apiBase" value="${esc(s.apiBase)}" placeholder="${isNative() ? esc((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '') : '비우면 이 웹앱과 같은 주소'}" inputmode="url" /></label>
       <button class="btn primary">저장</button>
     </form>
+    ${updateCardHtml()}
     <section class="card">
       <h2>데이터</h2>
       <p class="meta">읽을 목록·기록·설정은 이 폰에만 있어요. 다른 폰으로 옮길 땐 내보내기와 가져오기를 써요. 도서관 계정과 로그인 정보는 내보내지 않아요.</p>
@@ -1220,8 +1493,10 @@ function renderSettings(view: HTMLElement) {
     <section class="card">
       <h2>앱 정보</h2>
       <p class="meta">서버 ${serverOk === false ? '<span class="late">연결 안 됨</span>' : serverOk ? '연결됨' : '확인 중'} · ${config.source === 'mock' ? '샘플 데이터(MOCK)' : config.source === 'data4library' ? '정보나루' : '도서관 홈페이지 실시간 (안양·의왕)'}</p>
-      <p class="meta">${nativeUi() ? '앱 안 신청은 확인 화면에서 신청을 누를 때만 보내요. 비밀번호는 저장하지 않고, 로그인 세션만 이 폰에 둬요.' : '웹에서는 신청 화면(홈페이지)을 열어 드려요. 앱 안 신청은 안드로이드 앱에서 돼요.'}</p>
+      <p class="meta">${nativeUi() ? '앱 안 신청은 확인 화면에서 신청을 누를 때만 보내요. 로그인 세션은 이 폰에 암호화해 두고, 비밀번호는 자동 로그인을 켠 계정만 이 폰에 암호화해 둬요.' : '웹에서는 신청 화면(홈페이지)을 열어 드려요. 앱 안 신청은 안드로이드 앱에서 돼요.'}</p>
     </section>`;
+  view.querySelector<HTMLElement>('[data-upd="check"]')?.addEventListener('click', () => void checkUpdate(false));
+  view.querySelector<HTMLElement>('[data-upd="install"]')?.addEventListener('click', () => void installUpdate());
   const f = $<HTMLFormElement>('#settings', view);
   f.onsubmit = (e) => {
     e.preventDefault();
@@ -1281,6 +1556,18 @@ void loadConfig().then(() => {
     void checkRoutine();
   }
 });
+
+// 앱 시작 때 조용히 업데이트 확인 (하루 한 번만 GitHub 에 묻고, 나머지는 그날 결과를 씀)
+if (isNative()) {
+  void (async () => {
+    upd.current = await currentVersion();
+    const cached = repo.dayCache<LatestRelease>('update', today());
+    if (cached) {
+      upd.latest = cached;
+      render();
+    } else void checkUpdate(true);
+  })();
+}
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !isNative()) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

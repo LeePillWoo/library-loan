@@ -129,9 +129,20 @@ export class Repo {
     this.store.set('records', items);
   }
 
-  /** 도서관 계정 (세션 쿠키 포함, 비밀번호 없음). 내보내기에는 넣지 않는다 */
+  /** 도서관 계정 (별명·상태만. 세션 쿠키는 앱의 암호화 보관함에, 비밀번호는 어디에도 없음). 내보내기에는 넣지 않는다 */
   accounts(): LibraryAccount[] {
-    return this.store.get<LibraryAccount[]>('accounts') ?? [];
+    const list = this.store.get<(LibraryAccount & { cookies?: unknown })[]>('accounts') ?? [];
+    // 예전(0.2.x) 판은 쿠키를 여기 평문으로 뒀다. 보이면 지우고 다시 로그인하게 한다
+    if (list.some((a) => 'cookies' in a)) {
+      for (const a of list) {
+        if ('cookies' in a) {
+          delete a.cookies;
+          a.sessionState = 'expired';
+        }
+      }
+      this.store.set('accounts', list);
+    }
+    return list;
   }
   saveAccounts(items: LibraryAccount[]) {
     this.store.set('accounts', items);

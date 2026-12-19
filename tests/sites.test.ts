@@ -102,3 +102,31 @@ describe('도서관별 반납예정일', () => {
     expect(h.find((x) => x.libraryId === 'anyang-hogye')!.earliestDue).toBe('2026-12-29');
   });
 });
+
+describe('예약 대기 인원', () => {
+  it('대출중 도서관에 가장 빠른 반납예정 권의 예약 인원', async () => {
+    const { aggregateCopies } = await import('../src/core/holdings.ts');
+    const { LIBRARIES } = await import('../src/core/libraries.ts');
+    const lib = LIBRARIES.find((l) => l.city === 'anyang' && l.kind !== 'small')!;
+    const site = lib.siteName ?? lib.name;
+    const out = aggregateCopies(
+      [
+        { library: site, state: 'onLoan', dueDate: '2026-12-30', reservations: 2 },
+        { library: site, state: 'onLoan', dueDate: '2026-12-23', reservations: 1 },
+      ],
+      'anyang',
+      LIBRARIES,
+      '2026-12-19',
+    );
+    const h = out.find((x) => x.libraryId === lib.id)!;
+    expect(h.earliestDue).toBe('2026-12-23');
+    expect(h.waiting).toBe(1);
+  });
+  it('사이트에 인원이 없으면 표시 안 함', async () => {
+    const { aggregateCopies } = await import('../src/core/holdings.ts');
+    const { LIBRARIES } = await import('../src/core/libraries.ts');
+    const lib = LIBRARIES.find((l) => l.city === 'anyang' && l.kind !== 'small')!;
+    const out = aggregateCopies([{ library: lib.siteName ?? lib.name, state: 'onLoan', dueDate: '2026-12-23' }], 'anyang', LIBRARIES, '2026-12-19');
+    expect(out.find((x) => x.libraryId === lib.id)!.waiting).toBeUndefined();
+  });
+});
