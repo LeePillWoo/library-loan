@@ -4,8 +4,10 @@
 
 ## 절대 원칙
 
-- **신청 버튼은 사용자가 누른다.** 자동 신청, 도서관 로그인·비밀번호 저장, 신청 팝업 자동 클릭을 만들지 않는다. 앱은 안양시 도서관 검색 결과 페이지(`anyangSearchUrl`)를 열어 줄 뿐이다.
-- **퍼블릭 저장소.** API 키·집 주소 등 개인 정보를 커밋하지 않는다. 키는 `.env` / `.dev.vars` / Workers secret, 개인 설정은 폰 localStorage. 저장소엔 예시값만.
+- **신청은 사용자가 확인 화면에서 "신청"을 한 번 눌렀을 때만 보낸다.** 예약 실행·반복 자동 신청은 만들지 않는다. 시험 모드(기본 켬)는 보내기 직전에 멈춘다.
+- **비밀번호는 다루지 않는다.** 로그인은 앱 안 브라우저의 도서관 로그인 화면에서 사용자가 직접 하고, 앱은 세션 쿠키만 그 폰에 계정별로 둔다. 세션·계정은 우리 서버로 보내지 않고, 내보내기에도 넣지 않는다.
+- 웹 브라우저 버전은 안양시 도서관 검색 화면(`anyangSearchUrl`)을 열어 주는 방식 그대로.
+- **퍼블릭 저장소.** API 키·집 주소·비밀번호·실제 계정 화면 HTML 등 개인 정보를 커밋하지 않는다. 내 서재 fixture 는 이름·번호를 지어낸 가짜다. 키는 `.env` / `.dev.vars` / Workers secret, 개인 설정은 폰 localStorage. 저장소엔 예시값만.
 - **도서관 사이트에 요청을 적게.** 안양 홈페이지를 코드로 읽을 땐 요청 사이에 쉬고, 반복 조회·크롤링을 만들지 않는다.
 - 데이터는 각자 폰에 (로그인 없음, 가족이 각자 사용).
 
@@ -16,7 +18,9 @@
   - `quota.ts` 남은 권수·날짜 / `schedule.ts` 읽을 목록 주차 / `sort.ts` 내 도서관 정렬 / `libraries.ts` 휴관 판정
 - `src/sources/` 기본 데이터 소스 = 도서관 홈페이지 (`anyang.ts`, `uiwang.ts`, 파서는 순수 함수 + `tests/fixtures`). 요청은 반드시 `polite.ts` 의 `politeFetch`(사이트별 0.8초 간격)와 캐시를 거친다. 카카오·정보나루는 키 있을 때만, `mock.ts` 는 `MOCK=1` 테스트용
   - 사이트 화면이 바뀌어 파서가 깨지면: 실제 페이지를 한 번 받아 fixture 를 갱신하고 테스트부터 고친다
-- `src/core/holdings.ts` 권별 상태 → 도서관별 상태(반납예정일), `routine.ts` 주간 신청(기본 수요일)
+- `src/core/holdings.ts` 권별 상태 → 도서관별 상태(반납예정일, 권 식별자 bookKey/regNo), `routine.ts` 주간 신청(기본 수요일), `account.ts` 계정별 남은 권수·신청 막기·가족 중복 경고
+- `src/sources/anyang-mypage.ts` 로그인 후 화면 파서(내 서재·신청 팝업·신청 결과). 실제 구조를 모르는 부분이라 머리글 이름으로 일반적으로 읽는다. 실제 화면과 다르면 fixture(가짜 값)를 실제 구조로 바꾸고 테스트부터 고친다
+- `web/src/library.ts` 앱(APK)에서만: 앱 안 로그인(InAppBrowser), 세션 쿠키 저장·교체(`android/.../SessionCookiesPlugin.java`), 네이티브 HTTP(CapacitorHttp, 0.8초 간격)로 내 서재 읽기·신청
 - `src/server/app.ts` Hono 라우트 (`/api/search`, `/api/availability`, `/api/config`). `worker.ts`(Workers), `node.ts`(내 PC)
 - `web/src/` 웹앱. `storage.ts` 의 `KeyValueStore`/`Repo` 를 거쳐서만 저장한다 (나중에 서버 동기화·IndexedDB 로 교체할 자리)
 - `config/*.json` 도서관·운영시간·휴관(출처 URL 포함)·작은도서관·처음 설정값(`pickup.json`: 수령처 귀인동(꿈드림), 수요일, 안양만)·규정. 규정이 바뀌면 `rules.json` 만 고친다. 처음 설정값은 기본값일 뿐 사용자가 앱에서 바꾼다
@@ -28,7 +32,8 @@ npm run dev            # 웹 빌드 + Node 서버 http://localhost:8787 (도서�
 npm test               # 전체 단위 테스트
 npx vitest run tests/pickup.test.ts   # 작은 수정은 관련 테스트만
 npm run typecheck
-npm run screenshots    # dev 서버 띄운 상태에서 360x800 / 412x915 스크린샷 → docs/screenshots
+npm run screenshots    # dev 서버 띄운 상태에서 360x800 / 412x915 스크린샷 → docs/screenshots (앱 화면은 가짜 계정으로 미리보기)
+npx cap sync android   # 웹 빌드 후 안드로이드 프로젝트에 복사 (APK 는 CI 에서)
 ```
 
 코어 로직을 바꾸면 해당 테스트를 같이 고친다.
@@ -36,7 +41,8 @@ npm run screenshots    # dev 서버 띄운 상태에서 360x800 / 412x915 스크
 ## 화면 기준
 
 갤럭시 세로 360~412px. 하단 탭, 터치 영역 최소 44px, 한 손 조작. 가로·데스크톱은 깨지지만 않으면 된다.
-프런트는 정적 빌드(`web/dist`)이고 서버 주소는 설정값이다 → 나중에 Capacitor/TWA 로 APK 감싸기.
+프런트는 정적 빌드(`web/dist`)이고 Capacitor 가 APK 로 감싼다(`android/`, `capacitor.config.json`). APK 는 `.github/workflows/android.yml` 이 만든다(시크릿 없이 공개 debug 키로 서명, main 머지 때 Release). 서버 주소 기본값은 `web/public/config.js`(Workers).
+화면 방향: 무채색 바탕, 색은 상태(대출가능·대출중)와 신청 버튼에만, 굵기 400~600, 표식은 청구기호 라벨(`.spine`) 하나. 신청 버튼은 화면 하단 고정(탭바 위).
 
 ## 2차 (아직 만들지 않음, 자리만)
 
