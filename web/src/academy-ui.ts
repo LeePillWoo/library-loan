@@ -32,7 +32,7 @@ import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
 import { bindPurple, purpleCtxReady, purpleHtml } from './purple-ui.ts';
-import { bookCardHtml, toolRowHtml } from './book-card.ts';
+import { bookCardHtml, justNow, refreshBtnHtml, toolRowHtml } from './book-card.ts';
 import { bindSegTabs, segTabsHtml } from './reading-tabs.ts';
 import { printBooks } from './print-books.ts';
 import { openTextPopup } from './text-popup.ts';
@@ -75,10 +75,9 @@ export function academyHtml(): string {
       const season = s.seasonStart && s.seasonStart > ctx.today() ? ` · 다음 시즌 ${md(s.seasonStart)} 시작 예상` : '';
       return `<li class="student">
         <div><b>${avatar(s.id,displayName(s),32)}${esc(displayName(s))}</b>${accName(s.accountId) ? ` <small class="meta">신청 계정 ${esc(accName(s.accountId))}</small>` : ''}
-          <small class="meta">확인 ${esc(when(s.lastCheckedAt))}${esc(season)}</small>
+          <small class="meta refresh-line">${busy ? '확인하는 중' : justNow(s.lastCheckedAt) ? '방금 확인함' : `확인 ${esc(when(s.lastCheckedAt))}`}${refreshBtnHtml({ attr: 'ac', action: 'check', id: s.id, busy, label: '커리큘럼 지금 확인하기' })}${esc(season)}</small>
           ${s.lastError ? `<small class="warn-line">${esc(s.lastError)}</small>` : ''}</div>
         <div class="row wrap">
-          ${busy ? '<small class="meta">확인하는 중</small>' : ''}
           <button class="btn small ghost" data-ac="history" data-id="${s.id}">이력</button>
           <button class="btn small ghost" data-ac="edit" data-id="${s.id}">${icon('settings')}<span class="sr-only">학생 설정</span></button>
         </div></li>`;
@@ -90,7 +89,7 @@ export function academyHtml(): string {
   const body =
     tab === 'purple'
       ? purpleHtml()
-      : `${toolRowHtml({ attr: 'ac', main: { action: 'check-all', label: '지금 확인하기', busyLabel: '확인하는 중', busy: checking.size > 0 }, empty: !weeks.length })}
+      : `${toolRowHtml({ attr: 'ac', empty: !weeks.length })}
     <div class="row-between"><p class="meta grow">MSC 커리큘럼 수업일에 맞춰 신청일을 정해요</p><button class="btn small" data-ac="add">${icon('plus')} 학생</button></div>
     ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">학생 이름과 부모님 전화번호로 학원 커리큘럼을 읽어 와 수업일에 맞춰 신청일을 정해요. 이름·번호는 이 폰 보관함에만 둬요</p>'}
     ${list.length && !weeks.length && !checking.size ? emptyShelf('지금 확인하기를 누르면 수업 주차별 책이 보여요') : ''}
@@ -130,23 +129,6 @@ function checkedAt(): string | null {
   return ctx.repo.students().map((s) => s.lastCheckedAt ?? '').filter(Boolean).sort().pop() ?? null;
 }
 
-/** 도구 줄 [지금 확인하기]: 학생이 없으면 추가, 한 명이면 바로, 여럿이면 고르기 */
-function checkAll() {
-  const { esc, repo } = ctx;
-  const list = repo.students();
-  if (!list.length) return studentSheet(null);
-  if (list.length === 1) return void check(list[0]!.id);
-  ctx.openSheet(`<h2>누구 커리큘럼을 확인할까요</h2>
-    <div class="stack">${list.map((s) => `<button type="button" class="btn wide" data-pick-student="${s.id}">${avatar(s.id, displayName(s), 32)}${esc(displayName(s))}</button>`).join('')}</div>
-    <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">닫기</button></div>`, { center: true });
-  document.querySelectorAll<HTMLElement>('#sheet [data-pick-student]').forEach((b) => {
-    b.onclick = () => {
-      ctx.closeSheet();
-      void check(b.dataset.pickStudent ?? '');
-    };
-  });
-}
-
 function showMscText() {
   const weeks = mscWeeksNow();
   if (!weeks.length) return ctx.toast('보여 줄 MSC 책이 없어요');
@@ -179,7 +161,6 @@ export function bindAcademy(view: HTMLElement) {
       if (a === 'add') studentSheet(null);
       if (a === 'edit') studentSheet(id);
       if (a === 'check') void check(id);
-      if (a === 'check-all') checkAll();
       if (a === 'text') showMscText();
       if (a === 'print') void printMsc();
       if (a === 'history') historySheet(id);

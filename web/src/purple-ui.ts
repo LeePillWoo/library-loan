@@ -11,7 +11,7 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar } from './avatar.ts';
 import { combineEntries, holdingStateText, libName, ownedCount, purpleBadge, purpleCopyText, sortHoldings, splitPurpleWeeks, type PurpleEntry, type PurpleWeek } from '../../src/core/purple.ts';
 import { parsePurpleList, purpleBadges, type PurpleBook } from '../../src/sources/purple.ts';
 import type { BatchCtx } from './batch-ui.ts';
-import { bookCardHtml, toolRowHtml } from './book-card.ts';
+import { bookCardHtml, justNow, refreshBtnHtml, toolRowHtml } from './book-card.ts';
 import { purplePrintDoc } from '../../src/core/print-books.ts';
 import { printBooks } from './print-books.ts';
 import { openTextPopup } from './text-popup.ts';
@@ -106,16 +106,15 @@ export function purpleHtml(): string {
       const b = busy.has(a.id);
       return `<li class="student">
         <div><b>${avatar(a.id,label(a),32)}${esc(label(a))}</b>${a.autoLogin ? '' : ' <small class="tag">로그인 유지 꺼짐</small>'}
-          <small class="meta">가져옴 ${esc(when(a.lastFetchedAt))}${a.lastFetchedAt && a.lastCount != null ? ` · ${a.lastCount}권` : ''}${a.autoLogin ? ' · 매주 월 오전 11시 자동' : ''}</small>
+          <small class="meta refresh-line">${b ? '가져오는 중' : justNow(a.lastFetchedAt) ? '방금 가져옴' : `가져옴 ${esc(when(a.lastFetchedAt))}`}${refreshBtnHtml({ attr: 'pp', action: 'fetch', id: a.id, busy: b, label: '추천도서 다시 가져오기' })}${a.lastFetchedAt && a.lastCount != null ? ` · ${a.lastCount}권` : ''}${a.autoLogin ? ' · 매주 월 오전 11시 자동' : ''}</small>
           ${a.lastError ? `<small class="warn-line">${esc(a.lastError)}</small>` : ''}</div>
         <div class="row wrap">
-          ${b ? '<small class="meta">가져오는 중</small>' : ''}
           <button class="btn small ghost" data-pp="edit" data-id="${a.id}">${icon('settings')}<span class="sr-only">퍼플 계정 설정</span></button>
         </div></li>`;
     })
     .join('');
   const thisWeek = combineEntries(current);
-  return `${toolRowHtml({ attr: 'pp', main: { action: 'fetch-all', label: '가져오기', busyLabel: '가져오는 중', busy: busy.size > 0 }, empty: !thisWeek.length })}
+  return `${toolRowHtml({ attr: 'pp', empty: !thisWeek.length })}
     <div class="row-between"><p class="meta grow">퍼플 추천도서가 어느 도서관에 있는지 보여 줘요 (안양 모든 도서관 + 의왕 글로벌). 상호대차는 하지 않아요</p><button class="btn small" data-pp="add">${icon('plus')} 계정</button></div>
     ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">퍼플 아이디·비밀번호는 이 폰 보관함(암호화)에만 두고, 이 폰에서 퍼플 서버로만 보내요</p>'}
     ${!thisWeek.length && !busy.size ? emptyShelf(list.length ? '이번 주 추천을 가져와 보세요' : '퍼플 계정을 추가하면 추천 책이 보여요') : ''}
@@ -137,7 +136,6 @@ export function bindPurple(view: HTMLElement) {
       if (a === 'add') void accountSheet(null);
       if (a === 'edit') void accountSheet(id);
       if (a === 'fetch') void fetchBooks(id);
-      if (a === 'fetch-all') void fetchAll();
       if (a === 'text') showThisWeekText();
       if (a === 'print') void printThisWeek();
     };
@@ -187,13 +185,6 @@ async function printThisWeek() {
   const fetchedAt = current.map((w) => w.fetchedAt).sort().pop() ?? null;
   const doc = purplePrintDoc(week, current.map((w, i) => ({ label: `추천 ${i + 1} · ${md(w.week)} 주 ${w.entries.length}권`, entries: w.entries })), { myIds: myIds(), fetchedAt });
   await printBooks(doc, `퍼플 ${md(week)} 주 추천 도서`);
-}
-
-/** 도구 줄 [추천도서 가져오기]: 계정이 없으면 추가, 있으면 모든 계정을 차례로 */
-async function fetchAll() {
-  const list = ctx.repo.purpleAccounts();
-  if (!list.length) return void accountSheet(null);
-  for (const a of list) await fetchBooks(a.id);
 }
 
 /** 알림(퍼플 이번 주 추천)을 눌러 열었을 때 */

@@ -7,17 +7,23 @@
 /* 계정·학생 줄: 이름은 왼쪽, 설정·이력 버튼은 오른쪽 */
 .academy .student { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 
-/* 탭 바로 아래 평범한 버튼 줄: 두 탭이 같은 자리·순서·크기 */
-.tab-tools { display: grid; grid-template-columns: auto auto auto; gap: 6px; margin-bottom: 4px; }
-.tab-tools .btn { min-height: 44px; padding: 0 10px; gap: 4px; font-size: .875rem; white-space: nowrap; min-width: 0; }
-.tab-tools .btn .i { width: 18px; height: 18px; flex: none; }
-.tab-tools .btn:disabled { opacity: .45; }
-@media (max-width: 380px) { .tab-tools .btn { padding: 0 6px; font-size: .8125rem; } .tab-tools .btn .i { display: none; } }
+/* 탭 바로 아래 오른쪽 작은 도구 (기존 .link 모양: 아이콘 + 짧은 글자, 채움 없음, 누르는 자리 44px) */
+.tab-tools { display: flex; justify-content: flex-end; gap: 4px; margin: -4px 0 0; }
+.tab-tools .link { padding: 0 8px; }
+.tab-tools .link:disabled { color: var(--muted); opacity: .6; cursor: default; }
+
+/* 가져옴·확인 시각 옆 작은 새로고침 아이콘: 보이는 건 18px, 누르는 자리는 44px */
+.refresh-line { display: flex !important; align-items: center; flex-wrap: wrap; column-gap: 0; }
+.refresh-btn { width: 44px; height: 44px; margin: -12px -6px -12px -8px; display: inline-grid; place-items: center; border: 0; background: none; color: var(--accent); cursor: pointer; border-radius: 50%; }
+.refresh-btn:disabled { color: var(--muted); cursor: default; }
+.refresh-btn.spinning .i { animation: spin 0.9s linear infinite; }
+.refresh-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: -6px; }
+@media (prefers-reduced-motion: reduce) { .refresh-btn.spinning .i { animation: none; } }
 
 /* MSC 카드 칩 (수업일·단계), 책 없는 주 */
 .pbook .bbadges .tag.when { background: var(--mint-weak); color: var(--mint); }
-.pbook .bbadges .tag.accent { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
-.pbook .bbadges .tag.warn { background: var(--busy-weak); color: var(--busy); font-weight: 600; }
+.pbook .bbadges .tag.accent { background: var(--accent-weak); color: var(--accent); }
+.pbook .bbadges .tag.warn { background: var(--busy-weak); color: var(--busy); }
 .pbook .bbadges .tag.neutral { background: #eef3f1; color: var(--text-2); }
 .pgap { display: grid; gap: 2px; padding: 12px 0; border-top: 1px dashed var(--line-strong); }
 .pgap b { font-size: .9375rem; color: var(--text-2); }
