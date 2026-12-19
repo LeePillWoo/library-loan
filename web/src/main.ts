@@ -1,7 +1,8 @@
 // 웹앱 진입점. 화면 5개(찾기·읽을 목록·내 서재·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
-import { accountQuota, duplicateWarnings, type LibraryAccount } from '../../src/core/account.ts';
+import { accountQuota, dLabel, duplicateWarnings, homeSummary, type LibraryAccount } from '../../src/core/account.ts';
+import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
 import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
 import { booksForWeek, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
@@ -67,6 +68,11 @@ const ICONS: Record<string, string> = {
   copy: 'M9 9h10v11H9zM5 15V4h10',
 };
 const icon = (name: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+/** 콩이 한마디: 빈 화면·완료·실패에 짧게 한 줄 */
+function kongi(mood: 'read' | 'happy' | 'sleepy', line: string): string {
+  return `<div class="kongi">${mascot(mood, 40)}<p>${esc(line)}</p></div>`;
+}
 
 function toast(msg: string) {
   const t = $('#toast');
@@ -327,41 +333,40 @@ function greeting(): string {
 }
 
 /** 남은 권수 요약 (큰 숫자) */
-function quotaFigures(): string {
-  const acc = nativeUi() ? activeAccount() : null;
-  const r = config.rules;
-  let il: number, rs: number, loans: number, who: string;
-  if (acc?.status) {
-    const q = accountQuota(acc.status, today(), config.rules);
-    [il, rs, loans, who] = [q.interloanLeft, q.reservationLeft, q.loans, acc.nickname];
-  } else {
-    const q = computeQuota(repo.records(), repo.settings().loansNow, config.rules);
-    [il, rs, loans, who] = [q.interloanLeft, q.reservationLeft, q.loansNow, '나'];
-  }
-  return `<section class="card summary-card">
-    <div class="card-head"><h2>${esc(who)}의 남은 권수</h2><a class="link" href="#records">내 서재 ${icon('arrow')}</a></div>
-    <div class="big-figures">
-      <div class="fig main"><b class="num">${il}</b><span>상호대차</span><small>최대 ${r.interloanMax}권</small></div>
-      <div class="fig lemon"><b class="num">${rs}</b><span>예약</span><small>최대 ${r.reservationMax}권</small></div>
-      <div class="fig coral"><b class="num">${loans}<small>/${r.loanMax}</small></b><span>빌린 책</span><small>대출 한도</small></div>
-    </div>
-  </section>`;
-}
-
 function homeHtml() {
-  const reading = repo.readingList().filter((i) => !i.done).length;
-  const acc = nativeUi() ? accounts().length : 0;
+  const reading = repo.readingList().filter((i) => !i.done);
+  const thisWeek = booksForWeek(repo.readingList(), today()).length;
   const tile = (href: string, ic: string, tone: string, title: string, sub: string) =>
     `<a class="tile ${tone}" href="${href}"><span class="tile-icon">${icon(ic)}</span><b>${title}</b><small>${sub}</small></a>`;
+  const acc = nativeUi() ? activeAccount() : null;
+  const r = config.rules;
+  let tiles: string[];
+  if (acc?.status) {
+    // 앱: 도서관에서 읽어 온 내 서재 기준
+    const sm = homeSummary(acc.status);
+    const q = accountQuota(acc.status, today(), r);
+    const pickup = lib(repo.settings().defaultPickupId ?? config.pickup.defaultPickupId);
+    tiles = [
+      tile('#records', 'shelf', 'coral', `빌린 책 ${sm.loans}권`, sm.nearestDue ? `반납 ${dLabel(today(), sm.nearestDue)} (${md(sm.nearestDue)})` : `${r.loanMax}권까지 빌릴 수 있어요`),
+      tile('#records', 'arrow', 'main', `오는 중 ${sm.incoming}권`, sm.arrived ? `${sm.arrived}권 도착, 찾으러 가요` : sm.earliestRequest ? arrivalShort(sm.earliestRequest, pickup) : `상호대차 ${q.interloanLeft}권 더 가능`),
+      tile('#records', 'star', 'lemon', `예약 ${sm.reservations}권`, `${q.reservationLeft}권 더 가능`),
+      tile('#reading', 'book', 'sky', `읽을 목록 ${reading.length}권`, thisWeek ? `이번 주 ${thisWeek}권` : '이번 주 책 없음'),
+    ];
+  } else {
+    const q = computeQuota(repo.records(), repo.settings().loansNow, r);
+    const needLogin = nativeUi() && acc && !acc.status;
+    tiles = [
+      tile('#records', 'shelf', 'coral', `빌린 책 ${q.loansNow}권`, needLogin ? '로그인하면 반납일이 보여요' : `${r.loanMax}권까지`),
+      tile('#records', 'arrow', 'main', `오는 중 ${q.activeInterloans}권`, `상호대차 ${q.interloanLeft}권 더 가능`),
+      tile('#records', 'star', 'lemon', `예약 ${q.activeReservations}권`, `${q.reservationLeft}권 더 가능`),
+      tile('#reading', 'book', 'sky', `읽을 목록 ${reading.length}권`, thisWeek ? `이번 주 ${thisWeek}권` : '이번 주 책 없음'),
+    ];
+  }
+  const who = acc ? `<p class="meta tiles-who">${esc(acc.nickname)} 기준 · <a class="link inline" href="#records">내 서재</a></p>` : '';
   return `
     ${routineCardHtml()}
-    <nav class="tiles" aria-label="바로 가기">
-      ${tile('#reading', 'book', 'main', '읽을 목록', `${reading}권 담겨 있어요`)}
-      ${tile('#records', 'shelf', 'lemon', '내 서재', nativeUi() ? `가족 계정 ${acc}개` : '신청 기록')}
-      ${tile('#libraries', 'building', 'sky', '도서관', '내 도서관·받는 곳')}
-      ${tile('#settings', 'settings', 'coral', '설정', hasUpdate() ? '새 버전이 나왔어요' : `${weekdayName(routineWeekday())}요일 신청`)}
-    </nav>
-    ${quotaFigures()}`;
+    <nav class="tiles" aria-label="내 현황">${tiles.join('')}</nav>
+    ${who}`;
 }
 
 // ---------- 주간 신청 카드 (기본 매주 수요일) ----------
@@ -558,6 +563,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
         <p class="meta num">ISBN ${esc(a.isbn13)}</p></div>
     </section>
     <p class="summary">${esc(summaryLine(a))}</p>
+    ${allOnLoanKongi(a)}
     <section class="group">
       <div class="group-head"><h3>안양</h3>
         <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></div>
@@ -586,6 +592,13 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
 }
 
 /** 결과 한 줄 요약 (긴 안내 문장 대신) */
+function allOnLoanKongi(a: Availability): string {
+  const owned = a.holdings.filter((h) => h.state !== 'notOwned' && h.state !== 'unknown');
+  if (!owned.length || owned.some((h) => h.state === 'available')) return '';
+  const due = owned.map((h) => h.earliestDue).filter((d): d is string => !!d && d >= today()).sort()[0];
+  return due ? kongi('sleepy', `조금만 기다려요, ${md(due)}쯤 돌아와요`) : '';
+}
+
 function summaryLine(a: Availability): string {
   const adv = a.advice;
   if (adv.kind === 'interloan') return `안양 ${adv.sourceLibraryIds.length}곳에 대출가능해요. 고른 도서관 책을 ${libName(a.pickupId)}에서 받아요 (보통 3~5일).`;
@@ -623,6 +636,8 @@ function renderActionBar() {
   bar.hidden = false;
   const change = mode === 'interloan' ? ' <button class="link inline" data-act="change-pickup">받는 곳 바꾸기</button>' : '';
   bar.innerHTML = `<p class="action-sub">${sub}${change}</p>${main}`;
+  // 큰 글씨에선 하단 바가 높아진다 → 본문 아래 여백을 실제 높이에 맞춤
+  requestAnimationFrame(() => document.documentElement.style.setProperty('--action-h', `${bar.offsetHeight}px`));
   bar.querySelector<HTMLElement>('[data-act="change-pickup"]')?.addEventListener('click', () => {
     const sel = document.querySelector<HTMLSelectElement>('select[name="pickup"]');
     sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -769,7 +784,7 @@ function renderConfirm() {
     ['책', `<b>${esc(book.title)}</b><span class="meta num">ISBN ${esc(a.isbn13)}</span>`],
     [c.kind === 'interloan' ? '책 있는 곳' : '예약할 곳', `<b>${esc(libName(c.libraryId))}</b>${copy ? `<span class="meta">${copy.callNo ? `<span class="spine">${esc(copy.callNo)}</span> ` : ''}<span class="num">${esc(copy.regNo)}</span></span>` : '<span class="warn-line">이 도서관 책의 등록번호를 못 찾았어요</span>'}`],
   ];
-  if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b>`]);
+  if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b><span class="meta">${esc(arrivalText(today(), lib(a.pickupId)))}</span>`]);
   if (q) rows.push(['남은 권수', `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 <span class="meta">(대출 ${q.loans}권)</span>`]);
   const canSend = !!acc && !!copy && !blocks.length && !c.busy && acc.sessionState !== 'expired' && !c.expired;
   let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2 tabindex="-1" autofocus>${what} 신청 확인</h2></div></div>
@@ -787,7 +802,9 @@ function renderConfirm() {
         .join('')}</ul>${c.plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}
       <p class="warn-line">아직 신청되지 않았어요. 진짜로 신청하려면 위의 시험 모드를 끄고 다시 누르세요.</p></div>`;
   if (c.result && !c.result.test)
-    body += `<div class="result ${c.result.ok ? 'ok' : 'fail'}"><b>${c.result.ok ? '신청됐어요' : '신청이 안 됐어요'}</b><p>도서관 안내: ${esc(c.result.message)}</p></div>`;
+    body += `<div class="result ${c.result.ok ? 'ok' : 'fail'}"><b>${c.result.ok ? '신청됐어요' : '신청이 안 됐어요'}</b><p>도서관 안내: ${esc(c.result.message)}</p>${
+      c.result.ok && c.kind === 'interloan' ? `<p>${esc(arrivalText(today(), lib(a.pickupId)))}</p>` : ''
+    }</div>${kongi(c.result.ok ? 'happy' : 'sleepy', c.result.ok ? (c.kind === 'interloan' ? '3~5일 뒤에 만나요' : '차례가 오면 도서관이 알려 줘요') : '이번엔 안 됐어요. 도서관 안내를 확인해 봐요')}`;
   // 시험 결과·실패 때: 화면 구조(값 없음)를 복사해 채팅에 붙여 주면 바로 고칠 수 있게
   if (isNative() && (c.error || c.result?.test || (c.result && !c.result.ok)))
     body += `<button class="link inline" data-confirm="diag">${icon('copy')} 문제 내용 복사</button>`;
@@ -939,7 +956,7 @@ function renderReading(view: HTMLElement) {
       <div class="row"><label class="field grow"><span>읽을 주</span><input name="week" type="date" /></label>
       <button class="btn primary" type="submit">넣기</button></div>
     </form>
-    ${groups.length ? '' : '<p class="note">아직 없어요. 찾기 화면에서 읽을 목록에 넣거나 위에 제목을 적어 넣으세요.</p>'}
+    ${groups.length ? '' : kongi('read', '읽고 싶은 책을 담아 주세요. 찾기에서 넣거나 위에 제목을 적으면 돼요')}
     ${groups
       .map(
         (g) => `<section class="group ${g.week === thisWeek ? 'now' : ''}">
@@ -1198,7 +1215,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`;
+        return `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`;
       }),
       '빌린 책이 없어요',
     ),
@@ -1299,7 +1316,11 @@ function manualRecordsHtml(): string {
     <div id="manual"></div>
     ${active.length ? `<ul class="rows">${active.map(recordHtml).join('')}</ul>` : '<p class="note">진행 중인 기록이 없어요.</p>'}
     ${past.length ? `<details><summary>지난 기록 ${past.length}건</summary><ul class="rows">${past.map(recordHtml).join('')}</ul></details>` : ''}`;
-  return nativeUi() ? `<details class="group"><summary><h3>직접 적는 기록</h3></summary>${inner}</details>` : inner;
+  if (!nativeUi()) return inner;
+  // 앱: 도서관에서 읽어 온 내 서재가 기준. 직접 적는 기록은 아직 못 읽었을 때만 보조로 (이미 적어 둔 기록이 있으면 접어서 보여 줌)
+  const acc = activeAccount();
+  if (acc?.status && !records.length) return '';
+  return `<details class="group"><summary><h3>직접 적는 기록</h3><span class="meta">${acc?.status ? '도서관에서 읽어 온 내용이 기준이에요' : '내 서재를 못 읽을 때 보조로'}</span></summary>${inner}</details>`;
 }
 
 function bindManualRecords(view: HTMLElement) {
