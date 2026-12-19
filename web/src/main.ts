@@ -61,6 +61,7 @@ const ICONS: Record<string, string> = {
   down: 'M6 9l6 6 6-6',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  reorder: 'M7 20V4l-4 4m4-4 4 4M17 4v16l-4-4m4 4 4-4',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
@@ -233,6 +234,7 @@ function updateCardHtml(): string {
 function render() {
   renderNav();
   const view = $('#view');
+  view.style.minHeight = '';
   const tab = currentTab();
   if (tab === 'search') renderSearch(view);
   if (tab === 'reading') renderReading(view);
@@ -456,7 +458,7 @@ async function checkRoutine() {
 const hasUiwang = () => repo.settings().myLibraryIds.some((id) => lib(id)?.city === 'uiwang');
 
 function candidatesHtml(cands: BookCandidate[]) {
-  if (!cands.length) return '<p class="note">찾은 책이 없어요. 다른 검색어로 해 보세요.</p>';
+  if (!cands.length) return '<p class="note empty">찾은 책이 없어요. 다른 검색어로 해 보세요.</p>';
   return `<p class="note">${cands.length > 1 ? `${cands.length}권 찾았어요. 어떤 책인가요?` : '이 책이 맞나요?'}</p>
     <ul class="rows">${cands
       .map(
@@ -635,7 +637,14 @@ function renderActionBar() {
   }
   bar.hidden = false;
   const change = mode === 'interloan' ? ' <button class="link inline" data-act="change-pickup">받는 곳 바꾸기</button>' : '';
-  bar.innerHTML = `<p class="action-sub">${sub}${change}</p>${main}`;
+  const source = a.holdings.find((h) => h.libraryId === selected);
+  let choice = '';
+  if (source) {
+    const [label, tone] = STATE_LABEL[source.state];
+    choice = `<div class="action-choice" aria-live="polite"><b>${esc(libName(source.libraryId))}</b>
+      <span class="lib-state ${tone}"><i class="dot ${tone}"></i>${label}</span>${change}</div>`;
+  }
+  bar.innerHTML = `${choice}<p class="action-sub">${sub}${choice ? '' : change}</p>${main}`;
   // 큰 글씨에선 하단 바가 높아진다 → 본문 아래 여백을 실제 높이에 맞춤
   requestAnimationFrame(() => document.documentElement.style.setProperty('--action-h', `${bar.offsetHeight}px`));
   bar.querySelector<HTMLElement>('[data-act="change-pickup"]')?.addEventListener('click', () => {
@@ -721,9 +730,24 @@ function recordFromAvailability(kind: RecordKind) {
 // ---------- 신청 확인 화면 (APK) ----------
 function openSheet(html: string) {
   const d = $<HTMLDialogElement>('#sheet');
+  const previous = d.open && d.contains(document.activeElement) ? document.activeElement?.id : '';
+  const scroll = d.querySelector('.sheet-body')?.scrollTop ?? 0;
   d.innerHTML = `<div class="sheet-body">${html}</div>`;
+  const title = $('h2', d);
+  title.id = 'sheet-title';
+  title.tabIndex = -1;
+  title.autofocus = true;
+  d.setAttribute('aria-labelledby', title.id);
   d.querySelectorAll<HTMLElement>('[data-sheet="close"]').forEach((b) => (b.onclick = closeSheet));
-  if (!d.open) d.showModal();
+  if (!d.open) {
+    // showModal은 배경을 비활성화하고 닫을 때 호출한 버튼으로 포커스를 돌려준다.
+    d.showModal();
+  } else {
+    // 계정·시험 모드 변경으로 시트를 다시 그려도 조작하던 곳을 유지한다.
+    const control = previous && d.querySelector<HTMLElement>(`#${CSS.escape(previous)}`);
+    if (control) $('.sheet-body', d).scrollTop = scroll;
+    (control || title).focus({ preventScroll: true });
+  }
 }
 function closeSheet() {
   const d = $<HTMLDialogElement>('#sheet');
@@ -780,14 +804,14 @@ function renderConfirm() {
         ? '<p class="meta">이 계정의 내 서재를 아직 읽지 않아 남은 권수를 몰라요.</p>'
         : '';
   const rows: Array<[string, string]> = [
-    ['계정', `<select id="confirm-account">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
+    ['계정', `<select id="confirm-account" aria-label="계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
     ['책', `<b>${esc(book.title)}</b><span class="meta num">ISBN ${esc(a.isbn13)}</span>`],
     [c.kind === 'interloan' ? '책 있는 곳' : '예약할 곳', `<b>${esc(libName(c.libraryId))}</b>${copy ? `<span class="meta">${copy.callNo ? `<span class="spine">${esc(copy.callNo)}</span> ` : ''}<span class="num">${esc(copy.regNo)}</span></span>` : '<span class="warn-line">이 도서관 책의 등록번호를 못 찾았어요</span>'}`],
   ];
   if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b><span class="meta">${esc(arrivalText(today(), lib(a.pickupId)))}</span>`]);
   if (q) rows.push(['남은 권수', `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 <span class="meta">(대출 ${q.loans}권)</span>`]);
   const canSend = !!acc && !!copy && !blocks.length && !c.busy && acc.sessionState !== 'expired' && !c.expired;
-  let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2 tabindex="-1" autofocus>${what} 신청 확인</h2></div></div>
+  let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2>${what} 신청 확인</h2></div></div>
     <dl class="confirm">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${sessionNote}
     ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}
@@ -1243,6 +1267,8 @@ function bindAccounts(view: HTMLElement) {
       repo.saveAccounts([...accounts(), a]);
       repo.saveSettings({ activeAccountId: a.id });
       render();
+      // render가 방금 누른 버튼을 교체하므로 새 버튼을 시트의 복귀 지점으로 둔다.
+      $('#add-account button', view).focus({ preventScroll: true });
       void loginAccount(a.id);
     };
   view.querySelectorAll<HTMLElement>('[data-acc]').forEach((b) => {
@@ -1314,7 +1340,7 @@ function manualRecordsHtml(): string {
     </section>
     <div class="group-head"><h3>진행 중</h3><button class="btn small" data-act="manual">직접 추가</button></div>
     <div id="manual"></div>
-    ${active.length ? `<ul class="rows">${active.map(recordHtml).join('')}</ul>` : '<p class="note">진행 중인 기록이 없어요.</p>'}
+    ${active.length ? `<ul class="rows">${active.map(recordHtml).join('')}</ul>` : '<p class="note empty">진행 중인 기록이 없어요.</p>'}
     ${past.length ? `<details><summary>지난 기록 ${past.length}건</summary><ul class="rows">${past.map(recordHtml).join('')}</ul></details>` : ''}`;
   if (!nativeUi()) return inner;
   // 앱: 도서관에서 읽어 온 내 서재가 기준. 직접 적는 기록은 아직 못 읽었을 때만 보조로 (이미 적어 둔 기록이 있으면 접어서 보여 줌)
@@ -1411,7 +1437,15 @@ function recordAction(el: HTMLElement) {
 }
 
 // ---------- 도서관 (내 도서관 선택·정렬, 정보) ----------
-function renderLibraries(view: HTMLElement) {
+function orderRow(l: Library, index: number, list: Library[]) {
+  return `<li class="order-row">
+    <span class="num">${index + 1}</span><b class="grow">${esc(l.name)}</b>
+    <button class="icon-btn" data-lib="up" data-id="${l.id}" aria-label="${esc(l.name)} 위로" ${index === 0 ? 'disabled' : ''}>${icon('arrow')}</button>
+    <button class="icon-btn" data-lib="down" data-id="${l.id}" aria-label="${esc(l.name)} 아래로" ${index === list.length - 1 ? 'disabled' : ''}>${icon('arrow')}</button>
+  </li>`;
+}
+
+function renderLibraries(view: HTMLElement, ordering = false) {
   document.body.classList.remove('has-action');
   const s = repo.settings();
   const pickupId = currentPickupId();
@@ -1424,8 +1458,11 @@ function renderLibraries(view: HTMLElement) {
     <header class="page-head"><h1>도서관</h1></header>
     <p class="note">별을 누른 곳이 내 도서관이에요. 찾기 결과가 이 순서로 나와요. 의왕 도서관도 별을 누르면 항상 같이 확인해요.</p>
     <label class="toggle"><input type="checkbox" id="only-mine" ${s.onlyMyLibraries ? 'checked' : ''} /> 찾기 결과에 내 도서관만</label>
-    <section class="group"><div class="group-head"><h3>내 도서관</h3><span class="meta num">${mine.length}</span></div>
-    <ul class="rows">${mine.map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('') || '<li class="note">아래에서 별을 눌러 고르세요</li>'}</ul></section>
+    <section class="group ${ordering ? 'ordering' : ''}"><div class="group-head library-head">
+      <h3>내 도서관 <span class="meta num">${mine.length}</span></h3>
+      ${mine.length > 1 ? `<button id="order-toggle" class="btn small ${ordering ? 'primary' : ''}" aria-controls="my-libraries">${ordering ? icon('check') + '완료' : icon('reorder') + '순서 바꾸기'}</button>` : ''}
+    </div>
+    <ul id="my-libraries" class="rows">${ordering ? mine.map(orderRow).join('') : mine.map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('') || '<li class="note">아래에서 별을 눌러 고르세요</li>'}</ul></section>
     <section class="group"><div class="group-head"><h3>안양 공공도서관</h3></div>
     <ul class="rows">${others.filter((l) => l.city === 'anyang').map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('')}</ul></section>
     <section class="group"><div class="group-head"><h3>의왕</h3></div>
@@ -1434,6 +1471,10 @@ function renderLibraries(view: HTMLElement) {
       <p class="meta">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
       <ul class="rows">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
     <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.</p>`;
+  view.querySelector('#order-toggle')?.addEventListener('click', () => {
+    renderLibraries(view, !ordering);
+    $('#order-toggle', view).focus({ preventScroll: true });
+  });
   $<HTMLInputElement>('#only-mine', view).onchange = (e) => {
     repo.saveSettings({ onlyMyLibraries: (e.target as HTMLInputElement).checked });
   };
@@ -1455,6 +1496,14 @@ function renderLibraries(view: HTMLElement) {
         repo.saveSettings({ favoritePickupIds: next });
       }
       repo.saveSettings({ myLibraryIds: mine });
+      if (ordering) {
+        renderLibraries(view, true);
+        const row = view.querySelector(`.order-row:has([data-id="${CSS.escape(id)}"])`);
+        const target = row?.querySelector<HTMLElement>(`[data-lib="${b.dataset.lib}"]:enabled`) ?? row?.querySelector<HTMLElement>('button:enabled');
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       render();
     };
   });
@@ -1483,7 +1532,6 @@ function libraryHtml(l: Library, mine: string[], pickupId: string, starable = tr
         }</dd></div>
         ${l.sources?.length ? `<div><dt>출처</dt><dd><a href="${esc(l.sources[0])}" target="_blank" rel="noopener">홈페이지</a></dd></div>` : ''}
       </dl></details>
-    ${starred ? `<span class="item-tools"><button class="icon-btn" data-lib="up" data-id="${l.id}" aria-label="위로">${icon('up')}</button><button class="icon-btn" data-lib="down" data-id="${l.id}" aria-label="아래로">${icon('down')}</button></span>` : ''}
   </li>`;
 }
 
@@ -1553,6 +1601,31 @@ function renderSettings(view: HTMLElement) {
 }
 
 // ---------- 시작 ----------
+// 기본 details의 키보드 조작과 접힌 본문의 탭 제외를 유지한다.
+const pageView = $('#view');
+pageView.addEventListener('click', (event) => {
+  const header = event.target instanceof Element ? event.target.closest('summary') : null;
+  if (!header || !(header.parentElement instanceof HTMLDetailsElement)) return;
+  const top = header.getBoundingClientRect().top;
+  header.focus({ preventScroll: true });
+  // 페이지 끝에서 접을 때 브라우저가 스크롤 범위를 먼저 줄이지 않도록 한다.
+  if (header.parentElement.open) pageView.style.minHeight = `${Math.ceil(scrollY + innerHeight)}px`;
+  requestAnimationFrame(() => {
+    if (!header.isConnected || document.activeElement !== header) return;
+    const delta = header.getBoundingClientRect().top - top;
+    if (Math.abs(delta) >= 1) window.scrollBy(0, delta);
+  });
+});
+window.addEventListener('scroll', () => {
+  // 위로 돌아갈 때 임시 여백도 함께 줄인다.
+  if (pageView.style.minHeight && scrollY + innerHeight < parseFloat(pageView.style.minHeight)) {
+    pageView.style.minHeight = scrollY ? `${Math.ceil(scrollY + innerHeight)}px` : '';
+  }
+}, { passive: true });
+new ResizeObserver(() => {
+  document.body.style.setProperty('--action-h', `${$('#action').offsetHeight}px`);
+}).observe($('#action'));
+
 async function loadConfig() {
   try {
     config = await api.config();
