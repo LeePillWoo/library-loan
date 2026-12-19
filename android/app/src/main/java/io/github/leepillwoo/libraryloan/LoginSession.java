@@ -130,8 +130,18 @@ final class LoginSession {
                         finish(false, "login_failed", null);
                     }
                 } else if (url.startsWith(LIB_HOST) && (url.contains("/mypage/myInfo.do") || attempts > 0)) {
-                    // 로그인 뒤 도서관으로 돌아옴. 진짜 로그인됐는지는 앱이 내 서재를 읽어 확인한다
-                    finish(true, "ok", null);
+                    // 로그인 뒤 도서관으로 돌아옴. 화면에 로그아웃 표시가 있을 때만 성공으로 본다
+                    // (앱도 내 서재를 읽어 한 번 더 확인한다)
+                    view.evaluateJavascript(
+                        "(function(){var h=document.documentElement?document.documentElement.innerHTML:'';" +
+                        "if(/로그아웃|memberLogout|logout\\.do/i.test(h))return 'in';" +
+                        "if(/로그인\\s*후\\s*이용|로그인이\\s*필요|redirectForm/.test(h))return 'out';return 'unknown';})()",
+                        r -> {
+                            if ("\"in\"".equals(r)) finish(true, "ok", null);
+                            else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
+                            // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
+                            else finish(true, "ok", "unverified");
+                        });
                 } else if (url.startsWith(SSO_LOGIN_VIEW)) {
                     if (loginId == null) {
                         finish(false, "need_password", null);

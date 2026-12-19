@@ -593,3 +593,25 @@ pre.diag { white-space: pre-wrap; word-break: break-all; max-height: 50vh; overf
 .notice-list li b { color: var(--ink, inherit); }
 .notice-list li.unread b { color: #0d7a63; }
 #sheet textarea { margin-top: 12px; }
+
+/* 켜기/끄기 스위치 (앱 공통). <label class="toggle sw"> 글자 + <input type="checkbox" role="switch" class="switch">
+   라벨 어디를 눌러도 바뀌고, 체크박스라 화면 읽기 프로그램은 '스위치, 켜짐/꺼짐'으로 읽는다 */
+.toggle.sw, .auto-login.sw { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; cursor: pointer; flex-wrap: nowrap; }
+.toggle.sw { margin: 2px 0; padding: 6px 0; }
+.sw-text, .auto-login.sw > span { display: grid; gap: 2px; min-width: 0; }
+.toggle.sw .meta { margin: 0; flex-basis: auto; }
+input.switch {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; margin: 0;
+  width: 52px; height: 32px; border-radius: 16px; background: #c9d6d1; cursor: pointer;
+  transition: background-color .18s ease;
+}
+input.switch::before {
+  content: ''; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); transition: transform .18s ease;
+}
+input.switch:checked { background: #0d7a63; }
+input.switch:checked::before { transform: translateX(20px); }
+input.switch:focus-visible { outline: 3px solid rgba(13, 122, 99, .35); outline-offset: 2px; }
+input.switch:disabled { opacity: .45; cursor: not-allowed; }
+.toggle.sw:has(input.switch:disabled), .auto-login.sw:has(input.switch:disabled) { cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { input.switch, input.switch::before { transition: none; } }

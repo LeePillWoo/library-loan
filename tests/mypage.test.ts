@@ -15,6 +15,10 @@ import {
   parseLoans,
   parseMemberState,
   parseReservations,
+  firstOfEachName,
+  listReadable,
+  listStructure,
+  loginEvidence,
 } from '../src/sources/anyang-mypage.ts';
 import { cleanPublisher } from '../src/sources/html.ts';
 import { parseAnyangHoldings, parseCopyKeys } from '../src/sources/anyang.ts';
@@ -220,5 +224,29 @@ describe('신청 팝업 (실기기 구조: takeLibrary + aplLibCode + 가족회�
     expect(scriptCopies(`frm.a.value = frm.b.value;`)).toEqual({ a: 'b' });
     expect(scriptCopies(`$("input[name=a]").val($("#b option:selected").val())`)).toEqual({ a: 'b' });
     expect(scriptCopies(`$.ajax({url:"/x.do", data: { aplLibCode: $("#takeLibrary").val(), regNo: $("#regNo").val() }})`)).toEqual({ aplLibCode: 'takeLibrary' });
+  });
+});
+describe('로그인 판정·목록 읽기 (v0.3.28)', () => {
+  // 로그인 안 된 채 내 서재를 열면 오는 실제 응답 (공개, 개인 값 없음)
+  const guest = `<script type="text/javascript">alert("로그인 후 이용이 가능합니다.");</script>
+<form name="redirectForm" id="redirectForm" method="get" action="/intro/memberLogin.do" target="_top"><input type="hidden" name="returnUrl" value="L2ludHJv" /></form>`;
+  it('손님 화면은 안 됨, 로그아웃 표시는 됨, 둘 다 없으면 모름', () => {
+    expect(loginEvidence(guest).state).toBe('out');
+    expect(loginEvidence('<a href="/intro/memberLogout.do">로그아웃</a><table></table>').state).toBe('in');
+    expect(loginEvidence('<div>도서관</div>').state).toBe('unknown');
+    expect(loginEvidence('<input id="login_id"><input name="login_pwd">').state).toBe('out');
+  });
+  it('목록: 줄이 있거나 없다는 안내가 있으면 읽은 것', () => {
+    expect(listReadable(fx('mypage-loans.html'))).toBe(true);
+    expect(listReadable(fx('mypage-empty.html'))).toBe(true);
+    expect(listReadable('<div class="mylist"><p>알 수 없는 모양</p></div>')).toBe(false);
+  });
+  it('목록 구조 요약에는 라벨만, 이름·번호는 없음', () => {
+    const t = listStructure(fx('mypage-interloans.html')).join('\n');
+    expect(t).toMatch(/표1/);
+    expect(t).not.toMatch(/홍길동|900001/);
+  });
+  it('같은 이름 쿠키는 첫 번째만 다시 심는다', () => {
+    expect(firstOfEachName(['JSESSIONID=a', 'WMONID=1', 'JSESSIONID=b'])).toEqual(['JSESSIONID=a', 'WMONID=1']);
   });
 });

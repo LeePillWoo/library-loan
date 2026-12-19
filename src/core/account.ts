@@ -23,6 +23,8 @@ export interface MyLibraryStatus {
   reservations: ReservationItem[];
   suspendedUntil: string | null;
   notes: string[];
+  /** 화면은 받았는데 목록을 읽지 못한 칸 (0건과 구분) */
+  unreadable?: Array<'loans' | 'interloans' | 'reservations'>;
 }
 
 export interface AccountQuota {

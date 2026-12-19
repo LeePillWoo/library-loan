@@ -26,7 +26,6 @@ export interface AutoRunInput {
   myLibraryIds: string[];
   applyLog: { accountId: string; accountName: string; title: string; isbn13?: string | null; ok: boolean; test: boolean; at: string; kind: 'interloan' | 'reservation' }[];
   rules: Rules;
-  testMode: boolean;
   apiBase: string;
 }
 
@@ -61,7 +60,7 @@ async function once<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: string; title: string; pickup: string; savedPickup: string | null }) => Promise<Availability>): Promise<AutoRunResult> {
   const name = (id: string) => libraryById(id)?.name ?? id;
-  const result: AutoRunResult = { week: weekStart(input.today), ranAt: new Date().toISOString(), test: input.testMode, summary: '', rows: [], statuses: {}, needLogin: [] };
+  const result: AutoRunResult = { week: weekStart(input.today), ranAt: new Date().toISOString(), test: false, summary: '', rows: [], statuses: {}, needLogin: [] };
   const enabled = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled);
   const books = booksForWeek(input.reading, input.today);
   if (!enabled.length || !books.length) {
@@ -128,10 +127,6 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
         // 가족회원 신청: 계정 설정에서 고른 사람 (신청 화면 보기에 있을 때만)
         const who = input.autoSettings[acc.id]?.member;
         const plan = prep.plan.member && who && prep.plan.member.options.some((o) => o.value === who) ? { ...prep.plan, fields: { ...prep.plan.fields, [prep.plan.member.field]: who } } : prep.plan;
-        if (input.testMode) {
-          result.rows.push({ ...base, done: kind === 'interloan' ? 'applied' : 'reserved', note: '시험 모드: 보내지 않음', accountId: acc.id, libraryName: name(a.libraryId) });
-          continue;
-        }
         const r = await submitApply(acc, plan);
         if (r.loginRequired) throw new SessionExpired();
         result.rows.push({
@@ -154,7 +149,7 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
     else result.rows.push({ ...base, done: 'skipped', note: a.reason });
   }
   const applied = result.rows.some((r) => r.done === 'applied');
-  result.summary = `${input.testMode ? '[시험 모드] ' : ''}${summarizeRun(result.rows, applied ? arrivalText(input.today, libraryById(input.pickupId)).replace('보통 ', '') : null)}${result.needLogin.length ? ' / 로그인 필요한 계정이 있어요' : ''}`;
+  result.summary = `${summarizeRun(result.rows, applied ? arrivalText(input.today, libraryById(input.pickupId)).replace('보통 ', '') : null)}${result.needLogin.length ? ' / 로그인 필요한 계정이 있어요' : ''}`;
   return result;
 }
 
@@ -173,7 +168,6 @@ export function weeklyInputFrom(repo: Repo, day: string, apiBase: string): AutoR
     myLibraryIds: s.myLibraryIds,
     applyLog: repo.applyLog(),
     rules: config?.rules ?? RULES,
-    testMode: s.testMode,
     apiBase,
   };
 }
