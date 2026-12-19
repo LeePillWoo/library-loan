@@ -59,7 +59,7 @@ body.has-action .view { padding-bottom: calc(var(--tab-h) + var(--action-h) + 32
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: calc(20px + env(safe-area-inset-top)) 4px 12px; }
 
 .note { color: var(--text-2); font-size: 15px; margin: 12px 0; }
-.meta { color: var(--muted); font-size: 13px; }
+.meta { color: var(--muted); font-size: 14px; }
 .small { font-size: 13px; }
 .error { color: var(--late); }
 .late { color: var(--late); }
@@ -214,7 +214,7 @@ input:not([type='checkbox']), select {
 .lib-state .dot { width: 6px; height: 6px; margin-right: 5px; }
 .lib-state.late { color: var(--late); font-weight: 500; }
 .lib-state .num { margin-left: 4px; }
-.lib-sub { grid-column: 1 / -1; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.lib-sub { grid-column: 1 / -1; font-size: 14px; color: var(--muted); margin-top: 2px; }
 .lib-row.pick { grid-template-columns: 24px 1fr auto; cursor: pointer; transition: background-color 0.15s var(--ease); }
 .lib-row.pick .lib-sub { grid-column: 2 / -1; }
 .lib-row.pick:active { background: #fff1f4; }
@@ -361,3 +361,9 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + en
   .toast, .btn, .lib-row.pick { transition: none; }
   .sheet[open] { animation: none; }
 }
+
+/* 안내·로그인 단계 */
+.hint { font-size: 14px; color: var(--accent); margin: 0 4px 8px; }
+.link.inline { min-height: 32px; padding: 0 2px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.steps-list { margin: 8px 0; padding-left: 22px; display: grid; gap: 8px; font-size: 15px; color: var(--text-2); }
+.chip-note { font-size: 11px; font-weight: 500; opacity: 0.85; }

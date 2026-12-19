@@ -289,7 +289,7 @@ function routineCardHtml() {
   const byId = new Map(rows.map((r) => [r.itemId, r]));
   const phase = routinePhase(day, wd);
   return `<section class="card routine ${phase}">
-    <div class="row-between"><h2>${esc(routineTitle(day, wd))}</h2>
+    <div class="row-between"><div><h2>이번 주 읽을 책</h2><p class="meta">${esc(routineTitle(day, wd))}</p></div>
       ${books.length ? `<button class="btn small ${phase === 'today' ? 'primary' : ''}" data-act="routine-check" ${routineChecking ? 'disabled' : ''}>${routineChecking ? '확인 중' : rows.length ? '다시 확인' : '확인하기'}</button>` : ''}</div>
     ${
       books.length
@@ -443,7 +443,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
   const city = (id: string) => lib(id)?.city ?? (id.startsWith('unlisted:') ? null : 'anyang');
   const owned = (h: LibraryHolding) => h.state !== 'notOwned';
   const mineOnly = s.onlyMyLibraries && !search.showAll;
-  const { selectable, selected } = actionModel(a);
+  const { mode, selectable, selected } = actionModel(a);
   const anyangRows = sortByMyLibraries(
     a.holdings.filter((h) => city(h.libraryId) !== 'uiwang' && (search.showAll || owned(h) || s.myLibraryIds.includes(h.libraryId))),
     s.myLibraryIds,
@@ -463,10 +463,11 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
         ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
         <p class="meta num">ISBN ${esc(a.isbn13)}</p></div>
     </section>
-    <p class="summary">${esc(a.advice.message)}</p>
+    <p class="summary">${esc(summaryLine(a))}</p>
     <section class="group">
       <div class="group-head"><h3>안양</h3>
         <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></div>
+      ${selectable.length > 1 ? `<p class="hint">${mode === 'reservation' ? '예약할' : '빌려 올'} 도서관을 눌러 고르세요</p>` : ''}
       <ul class="lib-list" ${selectable.length ? 'role="radiogroup" aria-label="책을 가져올 도서관"' : ''}>${anyangRows.map(row).join('') || '<li class="lib-row empty">내 도서관에 소장 정보가 없어요</li>'}</ul>
       ${hidden > 0 ? `<p class="meta">${mineOnly ? '내 도서관이 아니거나 ' : ''}소장하지 않은 ${hidden}곳은 숨겼어요</p>` : ''}
     </section>
@@ -483,6 +484,13 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
       <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
     </section>
     <ul class="caveats">${a.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}<li>${esc(new Date(a.checkedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} 확인</li></ul>`;
+}
+
+/** 결과 한 줄 요약 (긴 안내 문장 대신) */
+function summaryLine(a: Availability): string {
+  const adv = a.advice;
+  if (adv.kind === 'interloan') return `안양 ${adv.sourceLibraryIds.length}곳에 대출가능해요. 고른 도서관 책을 ${libName(a.pickupId)}에서 받아요 (보통 3~5일).`;
+  return adv.message;
 }
 
 /** 하단 고정 버튼 (탭바 위). 책 결과 화면에서만 */
@@ -514,7 +522,13 @@ function renderActionBar() {
     sub = '빌릴 수 있는 곳이 없어요';
   }
   bar.hidden = false;
-  bar.innerHTML = `<p class="action-sub">${sub}</p>${main}`;
+  const change = mode === 'interloan' ? ' <button class="link inline" data-act="change-pickup">받는 곳 바꾸기</button>' : '';
+  bar.innerHTML = `<p class="action-sub">${sub}${change}</p>${main}`;
+  bar.querySelector<HTMLElement>('[data-act="change-pickup"]')?.addEventListener('click', () => {
+    const sel = document.querySelector<HTMLSelectElement>('select[name="pickup"]');
+    sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    sel?.focus();
+  });
   bar.querySelector<HTMLElement>('[data-act="apply"]')?.addEventListener('click', (e) => {
     const kind = (e.currentTarget as HTMLElement).dataset.kind as 'interloan' | 'reservation';
     if (nativeUi()) openConfirm(kind, selected!);
@@ -671,7 +685,8 @@ function renderConfirm() {
       <p class="num small">${esc(c.plan.method)} ${esc(c.plan.url)}</p>
       <ul>${Object.entries(c.plan.fields)
         .map(([k, v]) => `<li><span class="num">${esc(k)}</span> = <span class="num">${esc(v)}</span></li>`)
-        .join('')}</ul>${c.plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}</div>`;
+        .join('')}</ul>${c.plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}
+      <p class="warn-line">아직 신청되지 않았어요. 진짜로 신청하려면 위의 시험 모드를 끄고 다시 누르세요.</p></div>`;
   if (c.result && !c.result.test)
     body += `<div class="result ${c.result.ok ? 'ok' : 'fail'}"><b>${c.result.ok ? '신청됐어요' : '신청이 안 됐어요'}</b><p>도서관 안내: ${esc(c.result.message)}</p></div>`;
   const actions: string[] = ['<button class="btn" data-sheet="close">닫기</button>'];
@@ -697,7 +712,6 @@ function renderConfirm() {
   d.querySelector<HTMLElement>('[data-confirm="login"]')?.addEventListener('click', async () => {
     if (acc) await loginAccount(acc.id);
     c.expired = false;
-    renderConfirm();
   });
   d.querySelector<HTMLElement>('[data-confirm="popup"]')?.addEventListener('click', () => {
     if (acc && c.popupUrl) void openPopupInApp(acc, c.popupUrl);
@@ -891,14 +905,39 @@ function readingAction(act: string, id: string, el: HTMLElement) {
 const STATUS_LABEL: Record<RecordStatus, string> = { requested: '신청함', arrived: '도착', borrowed: '대출중', returned: '반납', cancelled: '취소' };
 const refreshing = new Set<string>();
 
-async function loginAccount(id: string) {
-  try {
-    const cookies = await loginInApp();
-    repo.updateAccount(id, { cookies, sessionState: 'ok' });
-    await refreshAccount(id, true);
-  } catch (e) {
-    toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
-  }
+/** 로그인 전에 무엇이 열리는지 알려 주고, 끝나면 결과를 보여 준다 */
+function loginAccount(id: string): Promise<void> {
+  const acc = accounts().find((a) => a.id === id);
+  if (!acc) return Promise.resolve();
+  return new Promise((resolve) => {
+    openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
+      <ol class="steps-list">
+        <li>안양시 도서관 로그인 화면이 열려요 (안양시 통합회원).</li>
+        <li>도서관 아이디와 비밀번호를 넣고 로그인하세요. 앱은 비밀번호를 보지도 저장하지도 않아요.</li>
+        <li>로그인이 끝나면 저절로 돌아와요. 안 돌아오면 위쪽 <b>닫기</b>를 누르세요.</li>
+      </ol>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">나중에</button><button class="btn primary" data-login="go">로그인 화면 열기</button></div>`);
+    let going = false;
+    $('#sheet').addEventListener('close', () => !going && resolve(), { once: true });
+    $('[data-login="go"]', $('#sheet')).onclick = async () => {
+      going = true;
+      closeSheet();
+      try {
+        const cookies = await loginInApp();
+        repo.updateAccount(id, { cookies, sessionState: 'ok' });
+        await refreshAccount(id, true);
+        const now = accounts().find((a) => a.id === id);
+        const ok = now?.sessionState === 'ok' && !!now.status;
+        openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
+          <p class="note">${ok ? '내 서재(대출·상호대차·예약)를 읽어 왔어요. 이제 책 찾기에서 바로 신청할 수 있어요.' : '로그인 화면에서 로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.'}</p>
+          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`);
+        $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
+      } catch (e) {
+        toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
+      }
+      resolve();
+    };
+  });
 }
 
 async function refreshAccount(id: string, quiet = false) {
@@ -934,7 +973,7 @@ function accountsHtml(): string {
   const list = accounts();
   const acc = activeAccount();
   const chips = list
-    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${a.sessionState === 'expired' ? '<i class="dot busy"></i>' : ''}</button>`)
+    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
     .join('');
   const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" /><button class="btn">${icon('plus')} 계정</button></form>`;
   if (!acc) return `<section class="group"><p class="note">가족이 각자 도서관 계정을 추가해 두면 계정마다 남은 권수를 보고 바로 신청할 수 있어요. 로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
@@ -964,11 +1003,11 @@ function accountsHtml(): string {
       }
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
-        <button class="btn small ghost" data-acc="remove" data-id="${acc.id}">계정 지우기</button>
       </div>
     </section>
     ${st ? myLibraryListsHtml(st) : ''}
-    ${add}`;
+    ${add}
+    <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
 }
 
 function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
