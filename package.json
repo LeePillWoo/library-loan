@@ -1,0 +1,31 @@
+{
+  "name": "library-loan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "안양·의왕 도서관 상호대차 도우미 (조회 전용, 신청은 사용자가 직접)",
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "dev": "npm run build:web && tsx --env-file-if-exists=.env src/server/node.ts",
+    "dev:web": "node scripts/build-web.mjs --watch",
+    "dev:worker": "npm run build:web && wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "fetch:libraries": "tsx --env-file-if-exists=.env scripts/fetch-libraries.ts",
+    "verify:anyang": "tsx scripts/verify-anyang.ts",
+    "screenshots": "tsx scripts/screenshots.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "hono": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  }
+}

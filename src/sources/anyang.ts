@@ -1,0 +1,132 @@
+// 안양시 도서관 홈페이지 (lib.anyang.go.kr) — 로그인 없이 읽히는 검색 결과·소장정보 (docs/VERIFY.md)
+// 파서는 순수 함수(테스트: tests/fixtures), 네트워크는 politeFetch 로 느리게.
+import { anyangSearchUrl } from '../core/urls.ts';
+import { dotDate, text } from './html.ts';
+import { politeFetch, type FetchFn } from './polite.ts';
+
+export interface AnyangBook {
+  title: string;
+  authors: string[];
+  publisher: string | null;
+  year: string | null;
+  isbn13: string | null;
+  thumbnail: string | null;
+  speciesKey: string;
+  pubFormCode: string;
+}
+
+export function parseAnyangSearch(html: string): { total: number; items: AnyangBook[] } {
+  const total = Number(html.match(/id="totalCnt">\s*(\d+)/)?.[1] ?? 0);
+  const list = html.slice(html.indexOf('class="bookList'));
+  const items: AnyangBook[] = [];
+  for (const li of list.split(/<div class="bookArea">/).slice(1)) {
+    const detail = li.match(/fnDetail\('([^']+)',\s*'([^']*)',\s*'(\w+)'\)/);
+    if (!detail) continue;
+    const field = (label: string) => {
+      const m = li.match(new RegExp(`<li(?: class="kor on")?><span>${label}</span>\\s*:\\s*([\\s\\S]*?)</li>`));
+      return m ? text(m[1]!) || null : null;
+    };
+    const name = text(li.match(/class="book_name kor on">([\s\S]*?)<\/a>/)?.[1] ?? '');
+    const img = li.match(/<img[^>]*src="([^"]+)"/)?.[1] ?? null;
+    const author = field('저자');
+    items.push({
+      title: name.replace(/\s+/g, ' '),
+      authors: author ? [author.replace(/\s*(지음|저|글|著)$/, '')] : [],
+      publisher: field('발행처'),
+      year: field('발행년도'),
+      isbn13: (field('ISBN') ?? detail[2] ?? '').match(/\d{13}/)?.[0] ?? null,
+      thumbnail: img && img.startsWith('http') ? img : null,
+      speciesKey: detail[1]!,
+      pubFormCode: detail[3]!,
+    });
+  }
+  return { total, items };
+}
+
+export type CopyState = 'available' | 'onLoan' | 'unavailable';
+
+export interface AnyangCopy {
+  library: string;
+  state: CopyState;
+  statusText: string;
+  dueDate: string | null;
+  reservations: number | null;
+  /** 홈페이지에 상호대차 버튼이 있는지 */
+  interloanButton: boolean;
+  callNo: string | null;
+}
+
+/** 소장정보 표 → 권별 상태. 상태 칸 예: "대출가능 비치중", "대출중 (예약가능) (예약:0명)", "대출불가 (상호대차) 상호대차중" */
+export function parseAnyangHoldings(html: string): AnyangCopy[] {
+  const copies: AnyangCopy[] = [];
+  for (const row of html.split(/<tr class="/).slice(1)) {
+    const tds = [...row.split('</tr>')[0]!.matchAll(/<td>([\s\S]*?)<\/td>/g)].map((m) => m[1]!);
+    if (tds.length < 4) continue;
+    const library = text(tds[0]!);
+    const statusText = text(tds[1]!);
+    const state: CopyState = /^대출가능/.test(statusText) ? 'available' : /대출중|상호대차중/.test(statusText) ? 'onLoan' : 'unavailable';
+    copies.push({
+      library,
+      state,
+      statusText,
+      dueDate: dotDate(tds[2]),
+      reservations: Number(statusText.match(/예약\s*:\s*(\d+)명/)?.[1] ?? NaN) || (statusText.includes('예약:0명') ? 0 : null),
+      interloanButton: /fnLibraryOneApplyPop/.test(tds[4] ?? ''),
+      callNo: text(tds[3]!).replace(/청구기호 출력/, '').trim() || null,
+    });
+  }
+  return copies;
+}
+
+export interface SmallLibrary {
+  idx: string;
+  name: string;
+  address: string | null;
+  tel: string | null;
+  operating: string | null;
+  hours: string | null;
+  interloan: boolean;
+}
+
+export function parseSmallLibraryList(html: string): SmallLibrary[] {
+  const out: SmallLibrary[] = [];
+  for (const li of html.split(/<li>/).slice(1)) {
+    const m = li.match(/fnDetail\('(\d+)'\)[^>]*class="name">([^<]+)</);
+    if (!m) continue;
+    const span = (label: string) => {
+      const s = li.match(new RegExp(`<span>${label}\\s*:\\s*([\\s\\S]*?)</span>\\s*(?:<span|</div>)`));
+      return s ? text(s[1]!) || null : null;
+    };
+    out.push({
+      idx: m[1]!,
+      name: m[2]!.trim(),
+      address: span('주소'),
+      tel: span('전화'),
+      operating: span('운영상태'),
+      hours: span('운영시간'),
+      interloan: span('상호대차여부') === '이용가능',
+    });
+  }
+  return out;
+}
+
+const HOST = 'https://lib.anyang.go.kr';
+
+export function anyangClient(fetchFn: FetchFn = politeFetch) {
+  return {
+    async search(keyword: string) {
+      const res = await fetchFn(anyangSearchUrl(keyword));
+      if (!res.ok) throw new Error(`안양 도서관 검색 실패: HTTP ${res.status}`);
+      return parseAnyangSearch(await res.text());
+    },
+    async holdings(book: Pick<AnyangBook, 'speciesKey' | 'pubFormCode'>) {
+      const res = await fetchFn(`${HOST}/search/include/collectionBookList.do`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: `${HOST}/intro/searchResultList.do` },
+        body: new URLSearchParams({ speciesKey: book.speciesKey, pubFormCode: book.pubFormCode }).toString(),
+      });
+      if (!res.ok) throw new Error(`안양 소장정보 실패: HTTP ${res.status}`);
+      return parseAnyangHoldings(await res.text());
+    },
+  };
+}

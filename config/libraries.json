@@ -1,0 +1,528 @@
+{
+  "_comment": "안양·의왕 공공도서관. 2026-12-19 각 도서관 홈페이지에서 한 번 수집(sources 에 출처). 휴관 정보는 사람이 고치는 값. 안양 작은도서관(수령처 후보)은 anyang-small-libraries.json. siteName/aliases 는 홈페이지 소장정보에 찍히는 이름.",
+  "collectedAt": "2026-12-19",
+  "libraries": [
+    {
+      "id": "anyang-seoksu",
+      "name": "석수도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "석수도서관",
+      "libCode": null,
+      "address": "안양시 만안구 양화로217번길 34(석수동)",
+      "tel": "031-8045-6104",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-manan",
+      "name": "만안도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "만안도서관",
+      "libCode": null,
+      "address": "안양시 만안구 냉천로 51(안양동)",
+      "tel": "031-8045-6160",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-samdeok",
+      "name": "삼덕도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "삼덕도서관",
+      "libCode": null,
+      "address": "안양시 만안구 병목안로 58(안양동)",
+      "tel": "031-8045-6350",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-bakdal",
+      "name": "박달도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "박달도서관",
+      "libCode": null,
+      "address": "안양시 만안구 박달로 459(박달동)",
+      "tel": "031-8045-6183",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-gwanyang",
+      "name": "관양도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "관양도서관",
+      "libCode": null,
+      "address": "안양시 동안구 동편로 124(관양동)",
+      "tel": "031-8045-6339",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-bisan",
+      "name": "비산도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "비산도서관",
+      "libCode": null,
+      "address": "안양시 동안구 관악대로 123(비산동)",
+      "tel": "031-8045-6243",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-hogye",
+      "name": "호계도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "호계도서관",
+      "libCode": null,
+      "address": "안양시 동안구 경수대로685번길 26(호계동)",
+      "tel": "031-8045-6261",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-beolmal",
+      "name": "벌말도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "벌말도서관",
+      "libCode": null,
+      "address": "안양시 동안구 흥안대로434번길 19-27(평촌동)",
+      "tel": "031-8045-6301",
+      "hours": "자료실 평일 09:00~20:00, 주말 09:00~17:00",
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-keunsaem",
+      "name": "큰샘어린이도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "큰샘어린이도서관",
+      "libCode": null,
+      "address": "안양시 만안구 덕천로 102(안양동)",
+      "tel": "031-8045-6450",
+      "hours": "평일 10:00~19:00, 주말 10:00~18:00",
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": null,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/menu/10040/contents/40027/contents.do"
+      ]
+    },
+    {
+      "id": "anyang-pyeongchon",
+      "name": "평촌도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "평촌도서관",
+      "libCode": null,
+      "address": "안양시 동안구 동안로 66(호계동)",
+      "tel": "031-8045-6204",
+      "hours": "자료실 평일 09:00~21:00(어린이실 ~18:00), 주말 09:00~17:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": {
+        "from": null,
+        "until": "2027",
+        "note": "임시휴관(임시자료실 운영 종료), 2027년 재개관 예정"
+      },
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/index.do"
+      ]
+    },
+    {
+      "id": "anyang-children",
+      "name": "안양어린이도서관",
+      "city": "anyang",
+      "kind": "public",
+      "siteName": "안양어린이도서관",
+      "libCode": null,
+      "address": "안양시 동안구 동안로 66(호계동)",
+      "tel": "031-8045-6281",
+      "hours": "평일 10:00~19:00, 주말 10:00~18:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 법정공휴일(일요일 제외)",
+      "temporaryClosure": {
+        "from": null,
+        "until": null,
+        "note": "임시휴관"
+      },
+      "sources": [
+        "https://lib.anyang.go.kr/intro/menu/10064/contents/40029/contents.do",
+        "https://lib.anyang.go.kr/intro/index.do"
+      ]
+    },
+    {
+      "id": "anyang-beomgye-smart",
+      "name": "범계스마트도서관",
+      "city": "anyang",
+      "kind": "smart",
+      "siteName": "범계스마트도서관",
+      "libCode": null,
+      "address": null,
+      "tel": null,
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/index.do"
+      ]
+    },
+    {
+      "id": "anyang-station-smart",
+      "name": "안양역스마트도서관",
+      "city": "anyang",
+      "kind": "smart",
+      "siteName": "안양역스마트도서관",
+      "libCode": null,
+      "address": null,
+      "tel": null,
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://lib.anyang.go.kr/intro/index.do"
+      ]
+    },
+    {
+      "id": "uiwang-jungang",
+      "name": "의왕 중앙도서관(책마루)",
+      "city": "uiwang",
+      "kind": "public",
+      "siteName": "의왕시중앙도서관책마루",
+      "aliases": [
+        "의왕시중앙도서관책마루",
+        "중앙도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 골우물길 49 (고천동)",
+      "tel": "031-345-3656",
+      "hours": "문헌정보실 평일 09:00~22:00, 주말 09:00~18:00",
+      "closedDays": null,
+      "closedText": "셋째 월요일, 1월1일·설·추석 연휴·선거일",
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do",
+        "https://www.uwlib.or.kr/jungang/menu/10054/contents/40040/contents.do"
+      ]
+    },
+    {
+      "id": "uiwang-naeson",
+      "name": "의왕 내손도서관(글마루)",
+      "city": "uiwang",
+      "kind": "public",
+      "siteName": "의왕시내손도서관글마루",
+      "aliases": [
+        "의왕시내손도서관글마루",
+        "내손도서관",
+        "내손글마루"
+      ],
+      "libCode": null,
+      "address": "의왕시 복지로 109 (내손2동)",
+      "tel": "031-345-2654",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-global",
+      "name": "의왕 글로벌도서관",
+      "city": "uiwang",
+      "kind": "public",
+      "siteName": "글로벌도서관",
+      "aliases": [
+        "글로벌도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 보식골로 30-10 (오전동)",
+      "tel": "031-345-3681",
+      "hours": null,
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일",
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-poil",
+      "name": "의왕 포일어울림도서관",
+      "city": "uiwang",
+      "kind": "public",
+      "siteName": "포일어울림도서관",
+      "aliases": [
+        "포일어울림도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 안양판교로 82 (포일동, 포일어울림센터 3층)",
+      "tel": "031-345-3994",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-baegun",
+      "name": "의왕 백운호수도서관",
+      "city": "uiwang",
+      "kind": "public",
+      "siteName": "백운호수도서관",
+      "aliases": [
+        "백운호수도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 백운중앙로 74 (학의동, 백운커뮤니티센터 4층)",
+      "tel": "031-345-3436",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-bugok",
+      "name": "의왕 부곡글고운도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "부곡글고운도서관",
+      "aliases": [
+        "부곡글고운도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 부곡시장길 75 (삼동, 부곡동주민센터 4층)",
+      "tel": "031-345-3155",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-ojeon",
+      "name": "의왕 오전빛고운도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "오전빛고운도서관",
+      "aliases": [
+        "오전빛고운도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 찬우물길 11 (오전동, 오전동주민센터 3층)",
+      "tel": "031-345-3195",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-naeson-chaek",
+      "name": "의왕 내손책고운도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "내손책고운도서관",
+      "aliases": [
+        "내손책고운도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 갈미2로 4 (내손1동주민센터 별관 4층)",
+      "tel": "031-345-3225",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-cheonggye-cham",
+      "name": "의왕 청계참고운도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "청계참고운도서관",
+      "aliases": [
+        "청계참고운도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 안양판교로 232 (청계동주민센터 4층)",
+      "tel": "031-345-3285",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-cheonggye-sup",
+      "name": "의왕 청계숲고운도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "청계숲고운도서관",
+      "aliases": [
+        "청계숲고운도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 덕장로 19 (청계종합복지센터 3층)",
+      "tel": "031-345-2637",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-wangsong",
+      "name": "의왕 왕송호수작은도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "왕송호수작은도서관",
+      "aliases": [
+        "왕송호수작은도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 왕송못동로 307 (월암동)",
+      "tel": "031-345-3650",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    },
+    {
+      "id": "uiwang-oktalsaem",
+      "name": "의왕 숲속옹달샘작은도서관",
+      "city": "uiwang",
+      "kind": "small",
+      "siteName": "숲속옹달샘작은도서관",
+      "aliases": [
+        "숲속옹달샘작은도서관"
+      ],
+      "libCode": null,
+      "address": "의왕시 이미로 17 (포일숲속마을 2단지)",
+      "tel": "070-7812-0004",
+      "hours": null,
+      "closedDays": null,
+      "closedText": null,
+      "temporaryClosure": null,
+      "pickup": false,
+      "sources": [
+        "https://www.uwlib.or.kr/jungang/menu/10050/program/30015/smallLibraryMap.do"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+import { toIsoDate } from './libraries.ts';
+import { parseIso } from './quota.ts';
+
+/** 읽을 책 목록의 한 항목. 순서(order)와 읽을 주(week, 그 주 월요일 날짜)를 가진다. */
+export interface ReadingItem {
+  id: string;
+  title: string;
+  authors?: string[];
+  isbn13?: string | null;
+  /** 읽을 주의 월요일 (YYYY-MM-DD). 없으면 '날짜 미정' */
+  week?: string | null;
+  order: number;
+  done?: boolean;
+  memo?: string | null;
+}
+
+/** 날짜가 속한 주의 월요일 */
+export function weekStart(iso: string): string {
+  const d = parseIso(iso);
+  const diff = (d.getDay() + 6) % 7; // 월=0
+  d.setDate(d.getDate() - diff);
+  return toIsoDate(d);
+}
+
+/** "12월 3째 주 (12/14~12/20)" — 주차는 그 주 월요일이 속한 달 기준 */
+export function weekLabel(mondayIso: string): string {
+  const mon = parseIso(mondayIso);
+  const sun = new Date(mon);
+  sun.setDate(mon.getDate() + 6);
+  const nth = Math.floor((mon.getDate() - 1) / 7) + 1;
+  const md = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
+  return `${mon.getMonth() + 1}월 ${nth}째 주 (${md(mon)}~${md(sun)})`;
+}
+
+export interface WeekGroup {
+  week: string | null;
+  label: string;
+  items: ReadingItem[];
+}
+
+/** 주별로 묶기: 주는 날짜순, 주 안에서는 order 순. 날짜 미정은 맨 뒤. */
+export function groupByWeek(items: ReadingItem[]): WeekGroup[] {
+  const map = new Map<string | null, ReadingItem[]>();
+  for (const it of [...items].sort((a, b) => a.order - b.order)) {
+    const key = it.week ? weekStart(it.week) : null;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(it);
+  }
+  const weeks = [...map.keys()].filter((k): k is string => k !== null).sort();
+  const groups: WeekGroup[] = weeks.map((w) => ({ week: w, label: weekLabel(w), items: map.get(w)! }));
+  if (map.has(null)) groups.push({ week: null, label: '날짜 미정', items: map.get(null)! });
+  return groups;
+}
+
+/** 한 칸 위/아래로 옮기기. 같은 주 안에서 바로 옆 항목과 order 를 바꾼다. 새 배열을 돌려준다. */
+export function moveItem(items: ReadingItem[], id: string, dir: -1 | 1): ReadingItem[] {
+  const target = items.find((i) => i.id === id);
+  if (!target) return items;
+  const key = (i: ReadingItem) => (i.week ? weekStart(i.week) : null);
+  const peers = items.filter((i) => key(i) === key(target)).sort((a, b) => a.order - b.order);
+  const idx = peers.findIndex((i) => i.id === id);
+  const other = peers[idx + dir];
+  if (!other) return items;
+  return items.map((i) =>
+    i.id === target.id ? { ...i, order: other.order } : i.id === other.id ? { ...i, order: target.order } : i,
+  );
+}
+
+/** order 를 0,1,2… 로 다시 매기기 (추가·삭제 뒤 정리용) */
+export function renumber(items: ReadingItem[]): ReadingItem[] {
+  return [...items].sort((a, b) => a.order - b.order).map((i, n) => ({ ...i, order: n }));
+}
+
+export function nextOrder(items: ReadingItem[]): number {
+  return items.reduce((m, i) => Math.max(m, i.order), -1) + 1;
+}

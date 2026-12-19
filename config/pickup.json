@@ -1,0 +1,9 @@
+{
+  "_comment": "처음 설정값. 사용자는 앱 설정에서 수령처·검색 대상 도서관을 바꾸거나 추가할 수 있다(폰에 저장). 집 주소 같은 개인 정보는 넣지 말 것(퍼블릭 저장소).",
+  "defaultPickupId": "anyang-small-56",
+  "defaultIsProvisional": false,
+  "provisionalNote": "",
+  "maxFavorites": 2,
+  "defaultRoutineWeekday": 3,
+  "defaultMyLibraryCities": ["anyang"]
+}

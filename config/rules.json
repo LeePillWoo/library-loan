@@ -1,0 +1,18 @@
+{
+  "_comment": "안양시립도서관 상호대차·예약 규정 (docs/PLAN.md '공식 상호대차 규정'). 규정이 바뀌면 여기만 고친다.",
+  "interloanMax": 3,
+  "loanMax": 5,
+  "reservationMax": 2,
+  "loanDays": 14,
+  "deliveryDaysMin": 3,
+  "deliveryDaysMax": 5,
+  "links": {
+    "anyangHome": "https://lib.anyang.go.kr/intro/index.do",
+    "anyangSearch": "https://lib.anyang.go.kr/intro/searchResultList.do",
+    "anyangWishBook": "https://lib.anyang.go.kr/intro/menu/10015/contents/40002/contents.do",
+    "anyangInterloanGuide": "https://lib.anyang.go.kr/intro/menu/10044/contents/40010/contents.do",
+    "anyangReservationStatus": "https://lib.anyang.go.kr/intro/menu/10077/program/30025/mypage/reservationStatusList.do",
+    "anyangInterloanStatus": "https://lib.anyang.go.kr/intro/menu/10083/program/30027/mypage/libraryOneLillStatusList.do",
+    "chaekbada": "https://www.nl.go.kr/"
+  }
+}
