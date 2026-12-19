@@ -5,7 +5,7 @@ import type { BookSearch, HoldingLookup } from './index.ts';
  * 키 없이 화면을 돌려 보기 위한 샘플. 실제 소장 정보가 아니다 (화면에 '샘플 데이터' 표시).
  */
 export const MOCK_BOOKS: BookCandidate[] = [
-  { title: '소년이 온다', authors: ['한강'], publisher: '창비', isbn13: '9788936434120', isbn10: '8936434128', thumbnail: null, year: '2014' },
+  { title: '소년이 온다', authors: ['한강'], publisher: '창비', isbn13: '9788936434120', isbn10: '8936434128', thumbnail: null, year: '2014', description: '(샘플 소개) 1980년 5월 광주를 배경으로, 그날을 살아낸 사람들의 이야기를 여섯 개의 장으로 엮은 장편소설.' },
   { title: '작별하지 않는다', authors: ['한강'], publisher: '문학동네', isbn13: '9788954682152', isbn10: null, thumbnail: null, year: '2021' },
   { title: '채식주의자', authors: ['한강'], publisher: '창비', isbn13: '9788936434595', isbn10: null, thumbnail: null, year: '2022' },
   { title: '불편한 편의점', authors: ['김호연'], publisher: '나무옆의자', isbn13: '9791161571188', isbn10: null, thumbnail: null, year: '2021' },

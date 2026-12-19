@@ -765,3 +765,24 @@ input, select, textarea { max-width: 100%; }
 .lib-notices li { display: grid; gap: 0; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
 .lib-notices li a { display: inline-flex; align-items: center; min-height: 44px; }
 .sheet-actions.one { grid-template-columns: 1fr; }
+
+/* 책 정보 팝업 (web/src/bookinfo.ts) */
+.bi-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; }
+.bi-head h2 { margin-bottom: 4px; font-size: 1.1875rem; line-height: 1.3; }
+.bi-head p { font-size: 0.875rem; color: var(--text-2); }
+.bi-head .meta { font-size: 0.8125rem; }
+.sheet .summary { margin: 10px 0 0; }
+.bi-actions { display: grid; gap: 8px; margin: 14px 0 4px; }
+.bi-act { display: grid; gap: 2px; }
+.bi-act .btn { width: 100%; min-height: 48px; justify-content: center; }
+.bi-act .btn.wide { min-height: 52px; }
+.bi-act .btn:not(.primary) { color: var(--mint); background: var(--mint-weak); border-color: transparent; }
+.bi-act small { padding: 0 4px; font-size: 0.75rem; }
+.bi-libs { box-shadow: none; border: 1px solid var(--line); }
+.bi-libs .lib-row { min-height: 48px; padding: 10px 14px; }
+.lib-row.dim .lib-name { color: var(--muted); }
+.lib-row .spine { margin-top: 2px; }
+.bi-desc { font-size: 0.875rem; color: var(--text-2); line-height: 1.6; white-space: pre-line; }
+.bi-loading { padding: 20px 0; }
+/* 내 서재 책 제목: 누르면 책 정보 */
+.bi-title { background: none; border: 0; padding: 0; min-height: 44px; text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; align-items: center; text-decoration: underline dotted var(--line-strong); text-underline-offset: 4px; }

@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { actionLabel, bookActions, editionOf, pubLine, statusRows } from '../src/core/bookinfo.ts';
+import type { Advice, LibraryHolding } from '../src/core/types.ts';
+
+const T = '2026-12-16';
+const copy = (callNo: string, state: 'available' | 'onLoan' = 'available') => ({ bookKey: 'k', regNo: 'r', state, dueDate: null, callNo, interloan: true, reserve: true });
+const base = { pickupId: 'anyang-manan', myLibraryIds: ['anyang-manan', 'anyang-bisan', 'anyang-seoksu'], today: T, native: true, reading: null };
+
+describe('판 표시', () => {
+  it('제목에서 판·장정만', () => {
+    expect(editionOf('코스모스 (개정판)')).toBe('개정판');
+    expect(editionOf('어린 왕자 리커버 에디션')).toBe('리커버 에디션');
+    expect(editionOf('수학의 정석 2판')).toBe('2판');
+    expect(editionOf('소년이 온다')).toBeNull();
+  });
+  it('출판사 · 연도 · 판', () => {
+    expect(pubLine({ title: '코스모스 개정판', publisher: '사이언스북스', year: '2010' })).toBe('사이언스북스 · 2010 · 개정판');
+    expect(pubLine({ title: '혼모노', publisher: null, year: null })).toBe('');
+  });
+});
+
+describe('도서관별 상태 줄', () => {
+  const holdings: LibraryHolding[] = [
+    { libraryId: 'anyang-seoksu', state: 'onLoan', copies: 1, earliestDue: '2026-12-10', waiting: 2 },
+    { libraryId: 'anyang-manan', state: 'notOwned' },
+    { libraryId: 'anyang-hogye', state: 'notOwned' },
+    { libraryId: 'uiwang-naeson', state: 'available', copies: 1, availableCopies: 1 },
+    { libraryId: 'anyang-bisan', state: 'available', copies: 2, availableCopies: 1, items: [copy('813.7-한12', 'onLoan'), copy('813.7-한12=2')] },
+  ];
+  const { rows, hiddenNotOwned } = statusRows(holdings, base.myLibraryIds, T);
+  it('안양 먼저, 대출가능 → 대출중 → 미소장, 의왕은 뒤', () => {
+    expect(rows.map((r) => r.libraryId)).toEqual(['anyang-bisan', 'anyang-seoksu', 'anyang-manan', 'uiwang-naeson']);
+  });
+  it('내 도서관이 아닌 미소장은 숫자만', () => {
+    expect(hiddenNotOwned).toBe(1);
+    expect(rows.find((r) => r.libraryId === 'anyang-manan')!.label).toBe('미소장');
+  });
+  it('대출가능 권 청구기호, 반납예정일·연체·예약 인원', () => {
+    const bisan = rows[0]!;
+    expect(bisan).toMatchObject({ tone: 'ok', count: '1/2권', callNo: '813.7-한12=2', due: null });
+    expect(rows[1]).toMatchObject({ label: '대출중', due: '2026-12-10', overdue: true, waiting: 2 });
+  });
+});
+
+describe('할 수 있는 일', () => {
+  const avail: LibraryHolding[] = [
+    { libraryId: 'anyang-bisan', state: 'available', items: [copy('813')] },
+    { libraryId: 'anyang-seoksu', state: 'available' },
+  ];
+  const interloan: Advice = { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu', 'anyang-bisan'], pickupId: 'anyang-manan', message: '' };
+
+  it('상호대차가 먼저, 내 도서관 순서로 고른 곳', () => {
+    const acts = bookActions({ ...base, advice: interloan, holdings: avail });
+    expect(acts.map((a) => a.kind)).toEqual(['interloan', 'walkIn', 'addReading']);
+    expect(acts[0]).toMatchObject({ primary: true, libraryId: 'anyang-bisan' });
+    expect(acts[1]).toMatchObject({ kind: 'walkIn', libraryId: 'anyang-bisan', note: '청구기호 813' });
+    expect(acts[2]!.primary).toBe(false);
+  });
+  it('읽을 목록에 있으면 담기 버튼 없음', () => {
+    const acts = bookActions({ ...base, advice: interloan, holdings: avail, reading: { needBy: null } });
+    expect(acts.some((a) => a.kind === 'addReading')).toBe(false);
+  });
+  it('받는 곳에 있으면 직접 빌리기가 할 일', () => {
+    const acts = bookActions({ ...base, advice: { kind: 'walkIn', libraryId: 'anyang-manan', message: '' }, holdings: [{ libraryId: 'anyang-manan', state: 'available' }] });
+    expect(acts[0]).toMatchObject({ kind: 'walkIn', libraryId: 'anyang-manan', primary: true });
+  });
+  const onLoan: LibraryHolding[] = [
+    { libraryId: 'anyang-manan', state: 'onLoan', earliestDue: '2026-12-20' },
+    { libraryId: 'uiwang-naeson', state: 'available' },
+    { libraryId: 'uiwang-jungang', state: 'onLoan', earliestDue: '2026-12-22' },
+  ];
+  const reserve: Advice = { kind: 'reserveAtPickup', pickupId: 'anyang-manan', walkInAlternatives: [], expectedDate: '2026-12-20', message: '' };
+  it('안양 대출중: 무인예약대출(앱) → 대출예약, 직접 빌리기엔 책이음 안내', () => {
+    const acts = bookActions({ ...base, advice: reserve, holdings: onLoan });
+    expect(acts.map((a) => a.kind)).toEqual(['unmanned', 'reservation', 'walkIn', 'addReading']);
+    expect(acts[0]).toMatchObject({ libraryId: 'uiwang-naeson', primary: true });
+    expect(acts[2]!.note).toContain('책이음');
+  });
+  it('의왕 예약은 안양·무인예약 모두 안 될 때만 (앱)', () => {
+    const allOut = onLoan.map((h) => (h.libraryId === 'uiwang-naeson' ? { ...h, state: 'onLoan' as const } : h));
+    expect(bookActions({ ...base, advice: reserve, holdings: allOut }).map((a) => a.kind)).toEqual(['reservation', 'uwReserve', 'addReading']);
+    expect(bookActions({ ...base, advice: interloan, holdings: [...avail, ...allOut.slice(1)] }).some((a) => a.kind === 'uwReserve')).toBe(false);
+  });
+  it('웹에서는 무인예약·의왕 예약 없음', () => {
+    const acts = bookActions({ ...base, native: false, advice: reserve, holdings: onLoan });
+    expect(acts.map((a) => a.kind)).toEqual(['reservation', 'walkIn', 'addReading']);
+  });
+  it('읽을 목록 책은 예약하지 않음', () => {
+    const acts = bookActions({ ...base, advice: reserve, holdings: onLoan, reading: { needBy: null } });
+    expect(acts.map((a) => a.kind)).toEqual(['unmanned', 'walkIn']);
+  });
+  it('아무 데도 없으면 담기만 (primary 없음)', () => {
+    const acts = bookActions({ ...base, advice: { kind: 'wishBook', message: '' }, holdings: [] });
+    expect(acts).toEqual([{ kind: 'addReading', libraryId: null, primary: false, note: null }]);
+  });
+  it('버튼 글', () => {
+    const name = (id: string) => ({ 'uiwang-naeson': '의왕 내손도서관', 'anyang-bisan': '비산도서관' })[id] ?? id;
+    expect(actionLabel({ kind: 'unmanned', libraryId: 'uiwang-naeson', primary: true, note: null }, name)).toBe('무인예약대출 · 내손도서관');
+    expect(actionLabel({ kind: 'interloan', libraryId: 'anyang-bisan', primary: true, note: null }, name)).toBe('상호대차 신청 · 비산도서관');
+  });
+});
