@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.leepillwoo.libraryloan",
+  "appName": "도서관 상호대차",
+  "webDir": "web/dist",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false },
+    "CapacitorCookies": { "enabled": true }
+  }
+}

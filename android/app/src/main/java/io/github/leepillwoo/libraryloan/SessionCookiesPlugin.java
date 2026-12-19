@@ -1,0 +1,65 @@
+package io.github.leepillwoo.libraryloan;
+
+import android.webkit.CookieManager;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONException;
+
+/**
+ * 도서관 로그인 세션 쿠키를 계정별로 저장·교체하기 위한 아주 작은 플러그인.
+ * CapacitorCookies.getCookies 는 document.cookie 를 읽어서 HttpOnly 세션 쿠키(JSESSIONID)를 못 본다.
+ * 비밀번호는 다루지 않는다. 쿠키 문자열만 읽고 쓴다.
+ */
+@CapacitorPlugin(name = "SessionCookies")
+public class SessionCookiesPlugin extends Plugin {
+
+    /** url 에 보내질 쿠키 전체 ("a=1; b=2"), HttpOnly 포함 */
+    @PluginMethod
+    public void get(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null) {
+            call.reject("url 필요");
+            return;
+        }
+        String cookie = CookieManager.getInstance().getCookie(url);
+        JSObject ret = new JSObject();
+        ret.put("cookie", cookie == null ? "" : cookie);
+        call.resolve(ret);
+    }
+
+    /** url 에 "name=value" 쿠키들을 심는다 (세션 쿠키로) */
+    @PluginMethod
+    public void set(PluginCall call) {
+        String url = call.getString("url");
+        JSArray list = call.getArray("cookies");
+        if (url == null || list == null) {
+            call.reject("url, cookies 필요");
+            return;
+        }
+        CookieManager cm = CookieManager.getInstance();
+        try {
+            for (int i = 0; i < list.length(); i++) {
+                cm.setCookie(url, list.getString(i) + "; Path=/; Secure");
+            }
+        } catch (JSONException e) {
+            call.reject("cookies 형식 오류");
+            return;
+        }
+        cm.flush();
+        call.resolve();
+    }
+
+    /** 앱의 모든 쿠키를 지운다 (계정 바꾸기·새 계정 로그인 전에) */
+    @PluginMethod
+    public void clear(PluginCall call) {
+        CookieManager cm = CookieManager.getInstance();
+        cm.removeAllCookies(ok -> {
+            cm.flush();
+            call.resolve();
+        });
+    }
+}
