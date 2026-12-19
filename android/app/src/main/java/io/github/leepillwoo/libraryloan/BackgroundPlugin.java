@@ -191,6 +191,18 @@ public class BackgroundPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    // ---------- 앱에서 바로 알림 (앱 안에서 신청이 된 뒤 '신청됐어요' 등) ----------
+
+    @PluginMethod
+    public void postNotice(PluginCall call) {
+        int id = call.getInt("id", 1);
+        String title = call.getString("title", "도서관 알림");
+        String text = call.getString("text", "");
+        String target = call.getString("target");
+        AutoHost.post(getContext(), id, title, text, target);
+        call.resolve();
+    }
+
     // ---------- 공유 ----------
 
     @PluginMethod

@@ -10,11 +10,16 @@ import type { Rules } from '../../src/core/quota.ts';
 import { booksForWeek } from '../../src/core/routine.ts';
 import { weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import type { Availability } from './api.ts';
+import type { LibraryHolding } from '../../src/core/types.ts';
 import { DEFAULT_AUTO_APPLY } from '../../src/core/autoapply.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES } from '../../src/core/quota.ts';
 import type { AppConfig } from './api.ts';
-import { SessionExpired, prepareApply, readMyLibrary, submitApply, withSession } from './library.ts';
+import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
+import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
+import { anyangSummary, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
+import type { AppliedBook } from '../../src/core/notify.ts';
+import { arrivalShort } from '../../src/core/arrival.ts';
 import { newId, type Repo } from './storage.ts';
 
 export interface AutoRunInput {
@@ -25,12 +30,12 @@ export interface AutoRunInput {
   pickupId: string;
   savedPickupId: string | null;
   myLibraryIds: string[];
-  applyLog: { accountId: string; accountName: string; title: string; isbn13?: string | null; ok: boolean; test: boolean; at: string; kind: 'interloan' | 'reservation' }[];
+  applyLog: { accountId: string; accountName: string; title: string; isbn13?: string | null; ok: boolean; test: boolean; at: string; kind: 'interloan' | 'reservation' | 'unmanned' }[];
   rules: Rules;
   apiBase: string;
 }
 
-export type AutoDone = 'applied' | 'reserved' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped';
+export type AutoDone = 'applied' | 'reserved' | 'unmanned' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped';
 
 export interface AutoRunResult {
   week: string;
@@ -39,6 +44,8 @@ export interface AutoRunResult {
   summary: string;
   rows: { itemId: string; title: string; isbn13: string | null; done: AutoDone; note: string; accountId?: string; libraryName?: string; deferTo?: string; reason?: string; guide?: WalkInGuide; retryTo?: string }[];
   statuses: Record<string, MyLibraryStatus>;
+  /** 책별 소장 현황 (다시 확인 표시에 씀, 저장하지 않음) */
+  holdings?: Record<string, LibraryHolding[]>;
   /** 다시 로그인이 필요한 계정과 이유 */
   needLogin: { accountId: string; reason: string }[];
 }
@@ -59,13 +66,20 @@ async function once<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: string; title: string; pickup: string; savedPickup: string | null }) => Promise<Availability>): Promise<AutoRunResult> {
+export async function runWeekly(
+  input: AutoRunInput,
+  availability: (q: { isbn: string; title: string; pickup: string; savedPickup: string | null }) => Promise<Availability>,
+  /** 다시 확인해서 대출가능해진 책만 바로 신청할 때 (없으면 이번 주 책) */
+  only?: ReadingItem[],
+): Promise<AutoRunResult> {
   const name = (id: string) => libraryById(id)?.name ?? id;
   const result: AutoRunResult = { week: weekStart(input.today), ranAt: new Date().toISOString(), test: false, summary: '', rows: [], statuses: {}, needLogin: [] };
-  const enabled = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled);
-  const books = booksForWeek(input.reading, input.today);
-  if (!enabled.length || !books.length) {
-    result.summary = !enabled.length ? '자동 신청을 켠 계정이 없어요' : '이번 주 신청할 책이 없어요';
+  // 상호대차 자동 신청은 안양 계정만. 의왕 계정의 자동 신청 = 안양에서 못 받는 책을 무인예약으로 (아래)
+  const enabled = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled && siteOf(a) === 'anyang');
+  const uwAuto = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled && siteOf(a) === 'uiwang');
+  const books = only ?? booksForWeek(input.reading, input.today);
+  if ((!enabled.length && !uwAuto.length) || !books.length) {
+    result.summary = !enabled.length && !uwAuto.length ? '자동 신청을 켠 계정이 없어요' : '이번 주 신청할 책이 없어요';
     return result;
   }
 
@@ -75,7 +89,8 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
     try {
       const r = await withSession(a, () => readMyLibrary(a, input.today));
       result.statuses[a.id] = r.status;
-      live.push({ account: { ...a, status: r.status }, status: r.status, settings: input.autoSettings[a.id]! });
+      // 읽을 목록 책은 예약하지 않는다 (반납되면 다시 확인해서 상호대차로): 모두 대출중이면 넘기기
+      live.push({ account: { ...a, status: r.status }, status: r.status, settings: { ...input.autoSettings[a.id]!, whenAllOnLoan: 'defer' } });
     } catch (e) {
       result.needLogin.push({ accountId: a.id, reason: e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message });
     }
@@ -144,15 +159,40 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
       }
     } else if (a.kind === 'walkIn') result.rows.push({ ...base, done: 'walkIn', note: `${name(a.libraryId)}에 대출가능, 직접 가서 빌리세요` });
     else if (a.kind === 'defer') result.rows.push({ ...base, done: 'deferred', note: a.due ? `모두 대출중, ${a.due.slice(5).replace('-', '/')}쯤 반납 예정` : '모두 대출중', deferTo: nextMonday(input.today) });
-    else if (a.kind === 'uiwangOnly') result.rows.push({ ...base, done: 'notice', note: `의왕 ${a.libraryIds.map(name).join(', ')}에만 대출가능` });
+    else if (a.kind === 'uiwangOnly') {
+      // 의왕 무인예약 자동 신청을 켠 계정이 있으면 내손·글로벌 무인예약으로 (기본 꺼짐)
+      const hold = inputs.find((i) => i.itemId === row.itemId)?.holdings ?? [];
+      const machine = hold.find((h) => h.state === 'available' && UNMANNED_LIBRARY_IDS.includes(h.libraryId) && h.uw);
+      const acc = uwAuto[0];
+      if (machine && acc) {
+        const code = unmannedByLibrary(machine.libraryId)!;
+        try {
+          const prep = await withSession(acc, () => prepareUnmanned(acc, machine.uw!, code));
+          if (!prep.ok) result.rows.push({ ...base, done: 'failed', note: prep.reason, accountId: acc.id, libraryName: name(machine.libraryId) });
+          else {
+            const r = await withSession(acc, async () => {
+              const x = await submitUw(acc, prep.plan);
+              if (x.loginRequired) throw new SessionExpired();
+              return x;
+            });
+            result.rows.push({ ...base, done: r.ok ? 'unmanned' : 'failed', note: r.message, accountId: acc.id, libraryName: name(machine.libraryId) });
+          }
+        } catch (e) {
+          const reason = e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message;
+          if (e instanceof SessionExpired && !result.needLogin.some((n) => n.accountId === acc.id)) result.needLogin.push({ accountId: acc.id, reason });
+          result.rows.push({ ...base, done: 'failed', note: reason, accountId: acc.id });
+        }
+      } else result.rows.push({ ...base, done: 'notice', note: `의왕 ${a.libraryIds.map(name).join(', ')}에만 대출가능` });
+    }
     else if (a.kind === 'needChoice') result.rows.push({ ...base, done: 'notice', note: `판 고르기 필요: ${a.reason}` });
     else if (a.kind === 'notFound') result.rows.push({ ...base, done: 'notice', note: '안양·의왕에 없어요' });
     else result.rows.push({ ...base, done: 'skipped', note: a.reason });
   }
+  result.holdings = Object.fromEntries(inputs.map((i) => [i.itemId, i.holdings]));
   // 안 된 책: 이유와 직접 가서 빌릴 곳
   const now = new Date(`${input.today}T12:00:00`);
   for (const r of result.rows) {
-    if (r.done === 'applied' || r.done === 'reserved' || r.done === 'skipped') continue;
+    if (r.done === 'applied' || r.done === 'reserved' || r.done === 'unmanned' || r.done === 'skipped') continue;
     if (r.done === 'failed') r.reason = failReason(r.note);
     const h = inputs.find((i) => i.itemId === r.itemId)?.holdings;
     if (h) r.guide = walkInGuide(h, input.myLibraryIds, now);
@@ -195,12 +235,36 @@ export function weeklyMissed(repo: Repo, day: string, weekday: number): boolean 
 }
 
 /** 실행 결과 저장: 실행 기록, 신청 기록, 다음 주로 넘긴 책, 내 서재 상태 */
-export function saveAutoRun(repo: Repo, result: AutoRunResult) {
+/** 실행 결과 → 성공 알림 한 건에 넣을 책들 (상호대차·무인예약) */
+export function appliedBooks(result: AutoRunResult, accounts: LibraryAccount[], pickupId: string, today: string): AppliedBook[] {
+  const pickup = libraryById(pickupId);
+  const load = unmannedLoadDay(new Date(result.ranAt));
+  return result.rows
+    .filter((r) => r.done === 'applied' || r.done === 'unmanned')
+    .map((r) => {
+      const who = accounts.find((a) => a.id === r.accountId)?.nickname ?? '';
+      if (r.done === 'unmanned') {
+        const code = Object.entries(UNMANNED).find(([, v]) => libraryById(v.libraryId)?.name === r.libraryName)?.[0];
+        return { title: r.title, who, from: null, to: `${code ? UNMANNED[code]!.short : (r.libraryName ?? '')} 무인예약 기기`, arrival: `${load.slice(5).replace('-', '/')} 17시부터 ${unmannedPickupUntil(load).slice(5).replace('-', '/')} 17시까지`, kind: 'unmanned' as const };
+      }
+      return { title: r.title, who, from: r.libraryName ?? null, to: pickup?.name ?? null, arrival: arrivalShort(today, pickup), kind: 'interloan' as const };
+    });
+}
+
+/** 신청이 안 된 책은 '다시 확인' 표시 (반납예정일 다음 날부터, 없으면 매일) */
+export function markRecheck(item: ReadingItem, holdings: LibraryHolding[] | undefined, today: string, at: string) {
+  if (!holdings) return;
+  const sum = anyangSummary(holdings, today);
+  item.recheck = { state: sum.state, due: sum.due, next: nextRecheck(today, sum.due), checkedAt: at, sent: item.recheck?.sent ?? [] };
+}
+
+export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?: boolean; holdings?: Record<string, LibraryHolding[]> } = {}) {
+  const moveItems = opt.moveItems !== false;
   repo.addAutoRun(result);
   const accounts = repo.accounts();
   const reading = repo.readingList();
   for (const row of result.rows) {
-    if ((row.done === 'applied' || row.done === 'reserved' || row.done === 'failed') && row.accountId) {
+    if ((row.done === 'applied' || row.done === 'reserved' || row.done === 'unmanned' || row.done === 'failed') && row.accountId) {
       const acc = accounts.find((x) => x.id === row.accountId);
       repo.addApplyLog({
         id: newId(),
@@ -210,19 +274,23 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult) {
         isbn13: row.isbn13,
         at: result.ranAt,
         ok: row.done !== 'failed',
-        kind: row.done === 'reserved' ? 'reservation' : 'interloan',
+        kind: row.done === 'reserved' ? 'reservation' : row.done === 'unmanned' ? 'unmanned' : 'interloan',
         libraryName: row.libraryName ?? '',
         pickupName: null,
         message: `자동 신청: ${row.note}`,
         test: result.test,
       });
     }
-    if (row.done === 'deferred' && row.deferTo) {
+    const it = reading.find((i) => i.id === row.itemId);
+    // 신청됐으면 다시 확인 끝, 안 됐으면 반납예정일 뒤에 다시 확인
+    if (it && (row.done === 'applied' || row.done === 'unmanned')) it.recheck = null;
+    else if (it && (row.done === 'deferred' || row.done === 'failed' || row.done === 'walkIn' || row.done === 'notice')) markRecheck(it, opt.holdings?.[row.itemId], result.ranAt.slice(0, 10), result.ranAt);
+    if (moveItems && row.done === 'deferred' && row.deferTo) {
       const item = reading.find((i) => i.id === row.itemId);
       if (item) item.week = row.deferTo;
     }
     // 실패한 책은 다음 신청일에 다시 (설정에서 끌 수 있음)
-    if (row.done === 'failed' && repo.settings().retryFailed !== false && !result.test) {
+    if (moveItems && row.done === 'failed' && repo.settings().retryFailed !== false && !result.test) {
       const item = reading.find((i) => i.id === row.itemId);
       if (item) {
         item.week = nextMonday(result.week);

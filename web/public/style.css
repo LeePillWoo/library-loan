@@ -690,3 +690,12 @@ body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + env(safe-area-
 .info dd, .lib summary, .order-row b, .meta, .sw-text small, .card p { overflow-wrap: anywhere; }
 input, select, textarea { max-width: 100%; }
 .lib-state, .tag { white-space: normal; }
+
+/* 의왕 무인예약·예약: 상태 줄 전체가 버튼 (오른쪽에 할 일 + 화살표) */
+.lib-row.tap { grid-template-columns: 1fr auto; cursor: pointer; transition: background-color 0.15s var(--ease); }
+.lib-row.tap .lib-state { grid-column: 2; grid-row: 1; }
+.lib-row.tap .tap-go { grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; min-height: 32px; padding: 4px 12px; border-radius: 999px; background: var(--mint-weak); color: var(--mint); font-size: 0.875rem; font-weight: 700; }
+.lib-row.tap .tap-go svg { width: 16px; height: 16px; }
+.lib-row.tap:active { background: #f0faf6; }
+.lib-row.tap:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 18px; }
+.ok-line { color: var(--mint); }

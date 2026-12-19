@@ -17,6 +17,8 @@ interface BackgroundPlugin {
   hibernation(): Promise<{ status: 'off' | 'on' | 'unknown' }>;
   openHibernationSettings(): Promise<void>;
   shareText(o: { text: string; title?: string }): Promise<void>;
+  /** 폰 알림 하나 (앱 안에서 신청이 된 뒤 등). 누르면 target 으로 */
+  postNotice(o: { id: number; title: string; text: string; target?: string | null }): Promise<void>;
   shareFile(o: { name: string; text: string; mime: string }): Promise<void>;
   recognizeText(o: { base64?: string; shared?: boolean }): Promise<{ lines: string[]; boxes?: OcrBox[]; width?: number; height?: number }>;
 }
@@ -33,3 +35,10 @@ export async function syncSchedule(o: { weekday: number; notify: NotifySettings;
   const daily = o.notify.due || o.notify.arrival || o.notify.watch || !!o.anyAccount || !!o.season;
   await Background.schedule({ weeklyAt: weekly ? nextWeeklyAt(new Date(), o.weekday, o.notify.hour, o.notify.minute) : 0, daily });
 }
+
+/** 알림 번호: 같은 열쇠면 같은 번호 (백그라운드 auto-entry 와 같은 계산) */
+export const noticeId = (key: string) => {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return Math.abs(h % 100000) + 1000;
+};

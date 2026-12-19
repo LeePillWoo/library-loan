@@ -11,17 +11,21 @@ import { groupByWeek, moveItem, nextOrder, renumber, weekStart, type ReadingItem
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
 import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
-import type { Notice, WatchItem } from '../../src/core/notify.ts';
+import { appliedNotice, dedupe, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
+import { loanRule, recheckLine } from '../../src/core/loanrule.ts';
+import { noticeId } from './background.ts';
 import { runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
+import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
+import { siteOf, prepareUnmanned, prepareUwReserve, submitUw, findUwRef, type UwPlan } from './library.ts';
 import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
 import { curriculumBooks, parseCurriculum } from '../../src/core/curriculum.ts';
 import { needPlan } from '../../src/core/needby.ts';
-import { batchActive, cancelBatch, renderBatch, startBatch, type BatchCtx } from './batch-ui.ts';
+import { batchActive, cancelBatch, renderBatch, startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { App } from '@capacitor/app';
 import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, timelineSheet } from './academy-ui.ts';
@@ -537,7 +541,7 @@ function actionModel(a: Availability) {
   return { mode, selectable, selected };
 }
 
-function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, selected: boolean) {
+function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, selected: boolean, tap: { kind: 'unmanned' | 'reserve' } | null = null) {
   const l = lib(h.libraryId);
   const [label, cls] = STATE_LABEL[h.state];
   const closed = l && isTemporarilyClosed(l) ? '<span class="tag">휴관</span>' : '';
@@ -552,6 +556,11 @@ function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, se
   const inner = `<span class="lib-name">${esc(libName(h.libraryId))}${closed}${mine}</span>
       <span class="lib-state ${cls}"><i class="dot ${cls}"></i>${label}${count ? ` <span class="num">${count}</span>` : ''}</span>
       ${sub ? `<span class="lib-sub">${sub}</span>` : ''}`;
+  if (tap) {
+    // 의왕 무인예약·예약: 줄 전체가 버튼 (도서관 이름이 들어간 이름표)
+    const what = tap.kind === 'unmanned' ? '무인예약대출 신청' : '예약 신청';
+    return `<li><button class="lib-row tap" data-uw="${tap.kind}" data-lib="${esc(h.libraryId)}" aria-label="${esc(libName(h.libraryId))} ${label}, ${what}">${inner}<span class="tap-go">${tap.kind === 'unmanned' ? '무인예약' : '예약'} ${icon('arrow')}</span></button></li>`;
+  }
   if (!selectable) return `<li class="lib-row">${inner}</li>`;
   return `<li><button class="lib-row pick ${selected ? 'on' : ''}" role="radio" aria-checked="${selected}" data-select="${esc(h.libraryId)}">
       <span class="radio" aria-hidden="true">${selected ? icon('check') : ''}</span>${inner}</button></li>`;
@@ -562,6 +571,11 @@ function callLabel(items: CopyRef[] | undefined): string {
   const c = items?.find((i) => i.state === 'available') ?? items?.[0];
   if (!c?.callNo) return '';
   return `<span class="spine" title="청구기호">${esc(c.callNo)}</span>`;
+}
+
+/** 이 책이 읽을 목록(안 읽음)에 있으면 그 항목 */
+function readingItemFor(book: { title: string; isbn13: string | null }): ReadingItem | null {
+  return repo.readingList().find((i) => !i.done && ((book.isbn13 && (i.isbn13 === book.isbn13 || i.alternates?.includes(book.isbn13))) || titleKey(i.title) === titleKey(book.title))) ?? null;
 }
 
 function availabilityHtml(book: BookCandidate, a: Availability) {
@@ -582,6 +596,13 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
   const hidden = a.holdings.filter((h) => city(h.libraryId) !== 'uiwang').length - anyangRows.length;
   const pub = [book.publisher, book.year].filter(Boolean).join(', ');
   const row = (h: LibraryHolding) => holdingRow(h, pickupId, selectable.includes(h.libraryId), h.libraryId === selected);
+  // 대출 규칙: 읽을 목록 책은 예약을 보이지 않는다. 의왕 내손·글로벌 대출가능 = 무인예약, 의왕 대출중 = 예약 (앱에서만)
+  const reading = readingItemFor(book);
+  const rule = loanRule({ holdings: a.holdings, reading: !!reading, needBy: reading?.needBy ?? null, today: today(), pickupId });
+  const uwRow = (h: LibraryHolding) => {
+    const tap = !nativeUi() ? null : rule.unmanned.includes(h.libraryId) ? ({ kind: 'unmanned' } as const) : h.state === 'onLoan' && rule.reserve.includes(h.libraryId) ? ({ kind: 'reserve' } as const) : null;
+    return holdingRow(h, pickupId, false, false, tap);
+  };
   return `
     <section class="book-head">
       ${cover(book, 'big')}
@@ -591,6 +612,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
         <p class="meta num">ISBN ${esc(a.isbn13)}</p></div>
     </section>
     <p class="summary">${esc(summaryLine(a))}</p>
+    ${reading && (rule.deadline === 'tight' || rule.deadline === 'late') ? `<p class="warn-line">수업 ${md(reading.needBy!)}까지 늦어질 수 있어요${rule.alternatives.length ? ` · ${esc(rule.alternatives.join(' / '))}` : ''}</p>` : ''}
     ${allOnLoanKongi(a)}
     <section class="group">
       <div class="group-head"><h3>안양</h3><span class="row"><a class="link" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">소장정보 ${siteIcon()}</a>
@@ -602,8 +624,8 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     ${
       a.uiwangChecked
         ? `<section class="group"><div class="group-head"><h3>의왕</h3>${a.links.uiwangSearch ? `<a class="link" href="${esc(a.links.uiwangSearch)}" target="_blank" rel="noopener">홈페이지 ${siteIcon()}</a>` : ''}</div>
-            <ul class="lib-list">${uiwangRows.map(row).join('') || '<li class="lib-row empty">의왕 도서관에도 없어요</li>'}</ul>
-            <p class="meta">의왕 책은 안양 상호대차로 못 받아요. 직접 가거나 책바다(유료)로 신청해요.</p></section>`
+            <ul class="lib-list">${uiwangRows.map(uwRow).join('') || '<li class="lib-row empty">의왕 도서관에도 없어요</li>'}</ul>
+            <p class="meta">${rule.unmanned.length && nativeUi() ? '내손·글로벌은 무인예약대출로 바로 신청할 수 있어요' : '의왕 책은 안양 상호대차로 못 받아요. 직접 가거나 책바다(유료)로 신청해요.'}</p></section>`
         : ''
     }
     ${
@@ -616,7 +638,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
       ${a.pickupDecision.warnings.map((w) => `<p class="meta">${esc(w)}</p>`).join('')}
       <div class="row wrap">
         <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
-        ${book.isbn13 && !anyangAvailable(a) ? `<button class="link" data-act="watch">${repo.watch().some((w) => w.isbn13 === book.isbn13 && !w.notifiedAt) ? '반납되면 알려 드려요' : '반납되면 알려줘'}</button>` : ''}
+        ${book.isbn13 && !anyangAvailable(a) ? (reading ? '<span class="meta">읽을 목록 책이라 반납되면 자동으로 다시 확인해요</span>' : `<button class="link" data-act="watch">${repo.watch().some((w) => w.isbn13 === book.isbn13 && !w.notifiedAt) ? '반납되면 알려 드려요' : '반납되면 알려줘'}</button>`) : ''}
         <button class="link" data-act="share-book">가족에게 보내기</button>
       </div>
     </section>
@@ -652,6 +674,10 @@ function renderActionBar() {
   let sub = quotaLine();
   if (mode === 'interloan' && selected) {
     main = `<button class="btn primary wide" data-act="apply" data-kind="interloan">${esc(libName(selected))} 책 ${icon('arrow')} ${esc(ro(shortName(pickup)))} 신청</button>`;
+  } else if (mode === 'reservation' && selected && search.chosen && readingItemFor(search.chosen)) {
+    // 읽을 목록 책은 예약하지 않고, 반납되면 다시 확인해서 상호대차로 받는다
+    main = `<a class="btn wide" href="#reading">읽을 목록에서 기다려요</a>`;
+    sub = '예약 대신 반납예정일 뒤에 다시 확인해서 상호대차를 신청해요';
   } else if (mode === 'reservation' && selected) {
     main = `<button class="btn primary wide" data-act="apply" data-kind="reservation">${esc(libName(selected))}에 예약</button>`;
     sub = `대출중이라 예약해요 · ${sub}`;
@@ -712,6 +738,9 @@ function bindAvailability(view: HTMLElement) {
       search.showAll = !search.showAll;
       render();
     };
+  view.querySelectorAll<HTMLElement>('[data-uw]').forEach((el) => {
+    el.onclick = () => uwSheet(el.dataset.uw as 'unmanned' | 'reserve', el.dataset.lib!);
+  });
   view.querySelectorAll<HTMLElement>('[data-select]').forEach((el) => {
     el.onclick = () => {
       search.selectedLib = el.dataset.select!;
@@ -890,6 +919,184 @@ function planFieldsHtml(plan: ApplyPlan, member: string | null): string {
       .join('')}</ul>${plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}`;
 }
 
+/** 앱에서 바로 보낸 신청이 성공했을 때: 폰 알림 + 알림함 + 책 이력 (주간 자동·다시 확인 신청과 같은 모양) */
+function notifyApplied(items: AppliedBook[]) {
+  const n = appliedNotice(items, today(), new Date().toISOString().slice(0, 16));
+  if (!n) return;
+  const { fresh, sent } = dedupe([n], repo.noticeSent());
+  repo.saveNoticeSent(sent);
+  repo.addNotices(fresh.map((x) => ({ ...x, read: true })));
+  const at = new Date().toISOString();
+  repo.addBookEvents(items.map((i) => ({ key: titleOf(i.title), title: i.title, at, kind: 'apply' as const, text: `${{ interloan: '상호대차', reservation: '예약', unmanned: '무인예약' }[i.kind]} 신청 · ${i.who}${i.to ? ` · ${i.to}` : ''}${i.arrival ? ` · ${i.arrival}` : ''}` })));
+  if (isNative()) for (const x of fresh) void Background.postNotice({ id: noticeId(x.key), title: x.title, text: x.text, target: x.target }).catch(() => {});
+}
+
+// ---------- 의왕 무인예약대출·도서예약 (APK) ----------
+// 의왕 내손·글로벌의 '대출가능' 칩 → 무인예약대출 확인 화면, 의왕 '대출중' 칩(읽을 목록 책 아님) → 도서예약 확인 화면.
+// '신청'을 한 번 누르면: 권별 표 읽기 → 신청 화면 읽기 → 보내기 (library.ts). 못 하면 이유와 함께 홈페이지 화면(앱 안, 로그인 유지)으로.
+interface UwState {
+  kind: 'unmanned' | 'reserve';
+  libraryId: string;
+  accountId: string | null;
+  busy: boolean;
+  result: { ok: boolean; message: string; popupUrl: string | null } | null;
+}
+let uwState: UwState | null = null;
+const uwAccounts = () => accounts().filter((a) => siteOf(a) === 'uiwang');
+const uwShort = (id: string) => libName(id).replace(/^의왕\s*/, '');
+
+function uwSheet(kind: UwState['kind'], libraryId: string) {
+  const act = activeAccount();
+  uwState = { kind, libraryId, accountId: act && siteOf(act) === 'uiwang' ? act.id : (uwAccounts()[0]?.id ?? null), busy: false, result: null };
+  renderUwSheet();
+}
+
+function renderUwSheet() {
+  const st = uwState;
+  const book = search.chosen;
+  const a = search.availability;
+  if (!st || !book || !a) return;
+  const name = uwShort(st.libraryId);
+  const code = st.kind === 'unmanned' ? unmannedByLibrary(st.libraryId) : manageCodeOf(st.libraryId);
+  const m = code ? UNMANNED[code] : undefined;
+  const accs = uwAccounts();
+  const kindWord = st.kind === 'unmanned' ? '무인예약대출' : '도서예약';
+  if (!accs.length) {
+    openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(name)} · ${kindWord}</p><h2>의왕 계정이 필요해요</h2></div></div>
+      <p class="note">${kindWord}은 의왕시 도서관 회원으로 신청해요. 의왕 계정을 추가하고 로그인하면 이 화면으로 돌아와요.</p>
+      <p class="meta">안양 회원증만 있으면 의왕 도서관에서 책이음 회원 등록을 한 번 해야 빌릴 수 있어요</p>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="add">의왕 계정 추가</button></div>`);
+    $('#sheet').querySelector<HTMLElement>('[data-uw-act="add"]')!.onclick = () => {
+      closeSheet();
+      addSiteDefault = 'uiwang';
+      const { kind, libraryId } = st;
+      afterUiwangAccount = () => {
+        location.hash = '#search';
+        uwSheet(kind, libraryId);
+      };
+      location.hash = '#records';
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#add-account input[name="nickname"]')?.focus());
+    };
+    return;
+  }
+  const acc = accs.find((x) => x.id === st.accountId) ?? accs[0]!;
+  st.accountId = acc.id;
+  const h = a.holdings.find((x) => x.libraryId === st.libraryId);
+  if (st.result) {
+    const r = st.result;
+    const load = unmannedLoadDay(new Date());
+    const guide =
+      st.kind === 'unmanned'
+        ? `${md(load)} 17시에 기기에 넣으면 알림톡이 와요. ${m?.machine ?? '기기'}에서 회원증을 대고 비밀번호 4자리를 넣어 빌려요. ${md(unmannedPickupUntil(load))} 17시까지 보관해요`
+        : '책이 돌아와 도착 문자가 오면 3일(개관일) 안에 빌려요';
+    openSheet(`<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? `${kindWord} 신청됐어요` : `${kindWord}이 안 됐어요`}</h2></div></div>
+      <p><b>${esc(book.title)}</b></p>
+      <p class="${r.ok ? 'note' : 'warn-line'}">${esc(r.message)}</p>
+      ${r.ok ? `<p class="note">${esc(guide)}</p><p class="meta">내 서재의 ${esc(acc.nickname)} 계정에서 진행 상황을 볼 수 있어요</p>` : '<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>'}
+      <div class="sheet-actions">${r.ok ? '' : '<button class="btn" data-uw-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`);
+    $('#sheet').querySelector<HTMLElement>('[data-uw-act="site"]')?.addEventListener('click', () => {
+      closeSheet();
+      void openInApp(acc, r.popupUrl ?? a.links.uiwangSearch ?? UW_PAGES.search).catch((e) => toast(`화면을 열지 못했어요: ${(e as Error).message}`));
+    });
+    return;
+  }
+  const q = acc.status;
+  const activeRes = q?.reservations.filter((x) => x.active) ?? [];
+  const unCount = activeRes.filter((x) => x.unmanned).length;
+  const rvCount = activeRes.filter((x) => !x.unmanned).length;
+  const block = st.kind === 'unmanned' ? (unCount >= UNMANNED_RULES.max ? `무인예약은 1인 ${UNMANNED_RULES.max}권까지예요 (지금 ${unCount}권)` : null) : rvCount >= UW_RESERVE_RULES.max ? `예약은 1인 ${UW_RESERVE_RULES.max}권까지예요 (지금 ${rvCount}권)` : null;
+  const suspended = q?.suspendedUntil && q.suspendedUntil >= today() ? '대출 정지 중이에요' : null;
+  const load = unmannedLoadDay(new Date());
+  const rows =
+    st.kind === 'unmanned'
+      ? `<dl class="confirm">
+          <div><dt>찾는 곳</dt><dd>${esc(m?.machine ?? name)}</dd></div>
+          <div><dt>보관</dt><dd>${md(load)} 17시에 기기에 넣고 ${md(unmannedPickupUntil(load))} 17시까지</dd></div>
+          <div><dt>빌리는 법</dt><dd>알림톡이 오면 기기에 회원증을 대고 비밀번호 4자리</dd></div>
+        </dl>
+        <p class="meta">1인 ${UNMANNED_RULES.max}권 · 대출 ${UNMANNED_RULES.loanDays}일 · 기기에 넣기 전엔 취소할 수 있어요 · ${UNMANNED_RULES.noShowBan}</p>`
+      : `<dl class="confirm">
+          <div><dt>도서관</dt><dd>${esc(libName(st.libraryId))}</dd></div>
+          ${h?.earliestDue ? `<div><dt>반납예정</dt><dd>${md(h.earliestDue)}${h.waiting !== undefined ? ` · 먼저 예약 ${h.waiting}명` : ''}</dd></div>` : ''}
+        </dl>
+        <p class="meta">1인 ${UW_RESERVE_RULES.max}권 · 한 권에 ${UW_RESERVE_RULES.perBook}명까지 · 도착 문자를 받고 ${UW_RESERVE_RULES.keepOpenDays}일(개관일) 안에 안 빌리면 취소되고, 안 찾아가면 14일 동안 예약을 못 해요</p>`;
+  const label = st.kind === 'unmanned' ? `무인예약대출 신청 · ${m?.short ?? name} 기기` : `예약 신청 · ${name}`;
+  openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">의왕 ${esc(name)}</p><h2>${kindWord} 신청</h2></div></div>
+    <p><b>${esc(book.title)}</b></p>
+    ${accs.length > 1 ? `<div class="chips" role="radiogroup" aria-label="누구 계정으로">${accs.map((x) => `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-uw-acc="${x.id}">${esc(x.nickname)}</button>`).join('')}</div>` : `<p class="meta">계정 ${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`}
+    ${rows}
+    ${block || suspended ? `<p class="warn-line">${esc((block ?? suspended)!)}</p>` : ''}
+    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="send" ${st.busy || block || suspended ? 'disabled' : ''}>${st.busy ? '신청하는 중' : esc(label)}</button></div>`);
+  const sheet = $('#sheet');
+  sheet.querySelectorAll<HTMLElement>('[data-uw-acc]').forEach((b) => {
+    b.onclick = () => {
+      st.accountId = b.dataset.uwAcc!;
+      renderUwSheet();
+    };
+  });
+  sheet.querySelector<HTMLElement>('[data-uw-act="send"]')!.onclick = () => void sendUw();
+}
+
+async function sendUw() {
+  const st = uwState;
+  const book = search.chosen;
+  const a = search.availability;
+  const acc = accounts().find((x) => x.id === st?.accountId);
+  if (!st || !book || !a || !acc || st.busy) return;
+  st.busy = true;
+  renderUwSheet();
+  const name = uwShort(st.libraryId);
+  const code = st.kind === 'unmanned' ? unmannedByLibrary(st.libraryId) : manageCodeOf(st.libraryId);
+  let popupUrl: string | null = null;
+  try {
+    if (!code) throw new Error('이 도서관 코드를 몰라요');
+    const h = a.holdings.find((x) => x.libraryId === st.libraryId);
+    const ref = h?.uw ?? (await withSession(acc, () => findUwRef(acc, book, st.libraryId)));
+    if (!ref) throw new Error('의왕 소장 정보를 다시 찾지 못했어요');
+    const prep = await withSession(acc, () => (st.kind === 'unmanned' ? prepareUnmanned(acc, ref, code) : prepareUwReserve(acc, ref, code)));
+    if (!prep.ok) {
+      st.result = { ok: false, message: prep.reason, popupUrl: prep.popupUrl ?? null };
+    } else {
+      const plan: UwPlan = prep.plan;
+      popupUrl = plan.popupUrl;
+      const r = await withSession(acc, async () => {
+        const x = await submitUw(acc, plan);
+        if (x.loginRequired) throw new SessionExpired();
+        return x;
+      });
+      st.result = { ok: r.ok, message: r.message, popupUrl };
+    }
+    repo.updateAccount(acc.id, { sessionState: 'ok' });
+  } catch (e) {
+    const msg = e instanceof SessionExpired ? `로그인이 안 됐어요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})` : (e as Error).message;
+    if (e instanceof SessionExpired) repo.updateAccount(acc.id, { sessionState: 'expired' });
+    st.result = { ok: false, message: msg, popupUrl };
+  }
+  const kind = st.kind === 'unmanned' ? 'unmanned' : 'reservation';
+  const m = code ? UNMANNED[code] : undefined;
+  repo.addApplyLog({
+    id: newId(),
+    accountId: acc.id,
+    accountName: acc.nickname,
+    title: book.title,
+    isbn13: book.isbn13,
+    at: new Date().toISOString(),
+    ok: st.result!.ok,
+    kind,
+    libraryName: libName(st.libraryId),
+    pickupName: st.kind === 'unmanned' ? (m?.machine ?? null) : null,
+    message: st.result!.message,
+    test: false,
+  });
+  if (st.result!.ok) {
+    const load = unmannedLoadDay(new Date());
+    notifyApplied([{ title: book.title, who: acc.nickname, from: null, to: st.kind === 'unmanned' ? `${m?.short ?? name} 무인예약 기기` : `의왕 ${name}`, arrival: st.kind === 'unmanned' ? `${md(load)} 17시부터 ${md(unmannedPickupUntil(load))} 17시까지` : null, kind }]);
+    void refreshAccount(acc.id, true);
+  }
+  st.busy = false;
+  if ($('#sheet').hasAttribute('open') && uwState === st) renderUwSheet();
+}
+
 function pickCopy(kind: 'interloan' | 'reservation', libraryId: string): CopyRef | null {
   const h = search.availability?.holdings.find((x) => x.libraryId === libraryId);
   const items = h?.items ?? [];
@@ -1022,6 +1229,7 @@ async function applyInSite(acc: LibraryAccount, url: string) {
         message: '도서관 화면에서 신청',
         test: false,
       });
+      notifyApplied([{ title: book.title, who: acc.nickname, from: libName(c.libraryId), to: libName(a.pickupId), arrival: arrivalShort(today(), lib(a.pickupId)), kind: 'interloan' }]);
     } else c.error = '내 서재에서 이 책 신청을 아직 못 찾았어요. 도서관 화면에서 신청을 눌렀다면 잠시 뒤 내 서재를 새로고침해 보세요.';
   } catch (e) {
     c.error = `도서관 화면을 열지 못했어요: ${(e as Error).message}`;
@@ -1083,7 +1291,10 @@ async function sendApply() {
         message: c.result.message,
         test: false,
       });
-      if (c.result.ok) void refreshAccount(acc.id, true);
+      if (c.result.ok) {
+        notifyApplied([{ title: book.title, who: acc.nickname, from: c.kind === 'interloan' ? libName(c.libraryId) : null, to: c.kind === 'interloan' ? libName(a.pickupId) : libName(c.libraryId), arrival: c.kind === 'interloan' ? arrivalShort(today(), lib(a.pickupId)) : null, kind: c.kind }]);
+        void refreshAccount(acc.id, true);
+      }
     }
   } catch (e) {
     if (e instanceof SessionExpired) {
@@ -1241,7 +1452,7 @@ function readingItemHtml(i: ReadingItem) {
     <button class="check" data-ri="done" data-id="${i.id}" aria-label="${i.done ? '다 읽음 취소' : '다 읽음'}" aria-pressed="${!!i.done}">${i.done ? icon('check') : ''}</button>
     <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'edit'}" data-id="${i.id}"><b>${esc(i.title.trim() || '(제목 없음)')}</b>${
       i.needsChoice && !i.done ? `<small class="warn-line">확인 필요 · ${esc(i.needsChoice)}</small>` : ''
-    }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
+    }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${!i.done && recheckLine(i.recheck, today()) ? `<small class="${i.recheck?.state === 'available' ? 'ok-line' : ''}">${esc(recheckLine(i.recheck, today())!)}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
     <span class="item-tools">
       <button class="icon-btn" data-ri="up" data-id="${i.id}" aria-label="위로">${icon('up')}</button>
       <button class="icon-btn" data-ri="down" data-id="${i.id}" aria-label="아래로">${icon('down')}</button>
@@ -1425,7 +1636,7 @@ function autoLoginSheet(id: string) {
       <li>보안문자 등으로 자동 로그인이 안 되면 로그인 화면을 열어 드려요.</li>
     </ul>
     <form id="auto-form" class="stack">
-      <label class="field"><span>안양시 통합회원 아이디</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" required /></label>
+      <label class="field"><span>${siteOf(acc) === 'uiwang' ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디'}</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" required /></label>
       <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" required /></label>
       <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">취소</button><button class="btn primary">저장하고 로그인</button></div>
     </form>`);
@@ -1442,7 +1653,7 @@ function autoLoginSheet(id: string) {
       await saveAutoLogin(id, loginId, password);
       repo.updateAccount(id, { autoLogin: true });
       toast('로그인하는 중이에요');
-      const fail = await autoLogin(id);
+      const fail = await autoLogin(id, false, siteOf(acc));
       if (fail) {
         repo.updateAccount(id, { sessionState: 'expired' });
         openSheet(`<div class="sheet-head">${mascot('sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인이 안 됐어요</h2></div></div>
@@ -1479,7 +1690,8 @@ function loginAccount(id: string): Promise<void> {
   return new Promise((resolve) => {
     openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
       <form id="login-form" class="stack">
-        <label class="field"><span>안양시 통합회원 아이디</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <label class="field"><span>${siteOf(acc) === 'uiwang' ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디'}</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        ${siteOf(acc) === 'uiwang' ? '<p class="meta">의왕시 도서관 홈페이지 회원이에요 (안양 통합회원과 달라요). 안양 회원증으로 빌리려면 의왕 도서관에서 책이음 회원 등록을 한 번 해야 해요</p>' : ''}
         <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" /></label>
         <label class="toggle sw"><span class="sw-text">로그인 유지 (자동 로그인)<small class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</small></span><input type="checkbox" role="switch" class="switch" name="keep" checked /></label>
         <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">나중에</button><button class="btn primary">로그인</button></div>
@@ -1492,7 +1704,7 @@ function loginAccount(id: string): Promise<void> {
       going = true;
       closeSheet();
       try {
-        await loginInApp(id);
+        await loginInApp(id, siteOf(acc));
         repo.updateAccount(id, { sessionState: 'ok', autoLogin: false });
         await refreshAccount(id, true);
         loginResultSheet(id, acc.nickname, loggedInNow(id));
@@ -1517,7 +1729,7 @@ function loginAccount(id: string): Promise<void> {
         await saveAutoLogin(id, loginId, password);
         repo.updateAccount(id, { autoLogin: true });
         toast('로그인하는 중이에요');
-        const fail = await autoLogin(id);
+        const fail = await autoLogin(id, false, siteOf(acc));
         if (fail) {
           repo.updateAccount(id, { sessionState: 'expired' });
           loginResultSheet(id, acc.nickname, `${fail}. 아이디·비밀번호를 확인하거나 도서관 로그인 화면에서 직접 해 보세요.`);
@@ -1781,13 +1993,18 @@ async function takeLaunch() {
   }
 }
 
+/** 의왕 신청 화면에서 '의왕 계정 추가'를 눌렀을 때: 계정 추가 칸을 의왕으로, 로그인 뒤 돌아갈 곳 */
+let addSiteDefault: 'anyang' | 'uiwang' = 'anyang';
+let afterUiwangAccount: (() => void) | null = null;
+
 function accountsHtml(): string {
   const list = accounts();
   const acc = activeAccount();
   const chips = list
-    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
+    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${siteOf(a) === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
     .join('');
-  const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" /><button class="btn">${icon('plus')} 계정</button></form>`;
+  const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" />
+    <select name="site" aria-label="어느 도서관 회원"><option value="anyang">안양</option><option value="uiwang" ${addSiteDefault === 'uiwang' ? 'selected' : ''}>의왕</option></select><button class="btn">${icon('plus')} 계정</button></form>`;
   if (!acc) return `<section class="group"><p class="note">가족이 각자 도서관 계정을 추가해 두면 계정마다 남은 권수를 보고 바로 신청할 수 있어요. 로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
   const st = acc.status;
   const q = st ? accountQuota(st, today(), config.rules) : null;
@@ -1803,7 +2020,9 @@ function accountsHtml(): string {
     <section class="card account">
       <div class="row-between"><h2>${esc(acc.nickname)}</h2>${session}</div>
       ${
-        q
+        q && siteOf(acc) === 'uiwang'
+          ? uwFiguresHtml(st!)
+          : q
           ? `<div class="big-figures">
               <div class="fig coral"><b class="num">${q.loans}<small>/${r.loanMax}</small></b><span>빌린 책</span></div>
               <div class="fig main"><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b><span>상호대차</span></div>
@@ -1816,7 +2035,7 @@ function accountsHtml(): string {
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
       </div>
-      ${acc.sessionState === 'ok' ? `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${siteIcon()}</button></div>` : ''}
+      ${acc.sessionState === 'ok' ? (siteOf(acc) === 'uiwang' ? `<div class="row wrap"><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약·무인예약 현황·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-loans" data-id="${acc.id}">대출 현황 ${siteIcon()}</button></div>` : `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${siteIcon()}</button></div>`) : ''}
       <label class="auto-login sw">
         <span>자동 로그인<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
         <input type="checkbox" role="switch" class="switch" data-acc-sw="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}" ${acc.autoLogin ? 'checked' : ''} />
@@ -1829,11 +2048,33 @@ function accountsHtml(): string {
     <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
 }
 
+/** 의왕 계정: 빌린 책·예약(1인 2권)·무인예약(1인 3권) */
+function uwFiguresHtml(st: NonNullable<LibraryAccount['status']>): string {
+  const act = st.reservations.filter((x) => x.active);
+  const un = act.filter((x) => x.unmanned).length;
+  const rv = act.length - un;
+  const blocks = [st.suspendedUntil && st.suspendedUntil >= today() ? '대출 정지 중이에요' : '', st.loans.some((l) => l.overdueDays > 0) ? '연체 중인 책이 있어요' : ''].filter(Boolean);
+  return `<div class="big-figures">
+      <div class="fig coral"><b class="num">${st.loans.length}<small>/5</small></b><span>빌린 책</span></div>
+      <div class="fig main"><b class="num">${un}<small>/${UNMANNED_RULES.max}</small></b><span>무인예약</span></div>
+      <div class="fig lemon"><b class="num">${rv}<small>/${UW_RESERVE_RULES.max}</small></b><span>예약</span></div>
+    </div>
+    <p class="meta">의왕시 도서관 계정 · 책이음 회원은 도서관마다 5권 14일</p>
+    ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}`;
+}
+
 /** 계정별 주간 자동 신청 (기본 꺼짐). 켜려면 로그인 유지 + 앱에서 실제 신청 성공 한 번 */
 function autoApplyRowHtml(acc: LibraryAccount): string {
   const s = repo.settings();
   const a = { ...DEFAULT_AUTO_APPLY, ...s.autoApply[acc.id] };
   const block = canEnableAutoApply(acc, repo.applyLog());
+  if (siteOf(acc) === 'uiwang')
+    return `<label class="auto-login auto-apply sw">
+      <span>무인예약 자동 신청<small class="meta">${
+        a.enabled ? `${esc(weekdayName(routineWeekday()))}요일·다시 확인 때 안양에 없는 이번 주 책을 내손·글로벌 무인예약으로 신청해요` : block ? esc(block) : '안양에서 못 받는 읽을 목록 책을 의왕 무인예약으로 대신 신청해요 (기본 꺼짐)'
+      }</small></span>
+      <input type="checkbox" role="switch" class="switch" data-acc-sw="${a.enabled ? 'aa-off' : 'aa-on'}" data-id="${acc.id}" ${a.enabled ? 'checked' : ''} ${!a.enabled && block ? 'disabled' : ''} />
+    </label>`;
   const members = repo.memberOptions(acc.id);
   return `<label class="auto-login auto-apply sw">
       <span>매주 자동 신청<small class="meta">${
@@ -1849,7 +2090,7 @@ function autoApplyRowHtml(acc: LibraryAccount): string {
       a.enabled
         ? `<div class="auto-apply-opts">
       <label class="field"><span>한 번에 최대</span><select data-aa="maxPerRun" data-id="${acc.id}">${[1, 2, 3].map((n) => `<option value="${n}" ${n === a.maxPerRun ? 'selected' : ''}>${n}권</option>`).join('')}</select></label>
-      <label class="field"><span>안양에 모두 대출중이면</span><select data-aa="whenAllOnLoan" data-id="${acc.id}"><option value="defer" ${a.whenAllOnLoan === 'defer' ? 'selected' : ''}>다음 주로 넘기기 (반납 예정일 알림)</option><option value="reserve" ${a.whenAllOnLoan === 'reserve' ? 'selected' : ''}>예약 걸기</option></select></label>
+      <p class="meta">안양에 모두 대출중이면 예약하지 않고, 반납예정일 다음 날부터 다시 확인해서 대출가능해지면 바로 신청해요</p>
       ${
         members.length > 1
           ? `<label class="field"><span>누구 이름으로</span><select data-aa="member" data-id="${acc.id}"><option value="">도서관 화면 기본값 (본인)</option>${members
@@ -1872,6 +2113,7 @@ function setAutoApply(id: string, patch: Partial<AutoApplySettings>) {
 
 function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
   const t = today();
+  if (siteOf(acc) === 'uiwang') return uwListsHtml(st, acc);
   // 홈페이지 버튼과 같은 동작 (앱에서만, 로그인됐을 때만). 누르면 한 번 묻고 보낸다
   const can = nativeUi() && acc.sessionState === 'ok';
   const btn = (kind: ActionKind, title: string, label: string) =>
@@ -1919,6 +2161,28 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   ].join('');
 }
 
+/** 의왕 계정 내 서재: 대출 중, 무인예약(기기에 들어감·보관 기한), 예약. 취소는 홈페이지 화면(앱 안, 로그인 유지)에서 */
+function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
+  const t = today();
+  const un = st.reservations.filter((r) => r.active && r.unmanned);
+  const rv = st.reservations.filter((r) => r.active && !r.unmanned);
+  const site = (act: string, label: string) => (nativeUi() && acc.sessionState === 'ok' ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
+  const sec = (title: string, items: string[], empty: string, unread = false) =>
+    `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
+      <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${unread ? `목록을 읽지 못했어요 ${site('site-reservations', '홈페이지에서 보기')}` : empty}</li>`}</ul></section>`;
+  const unRow = (r: (typeof un)[number]) => {
+    const state = unmannedState(r.status);
+    const until = r.pickupBy ?? (state === 'loaded' ? unmannedPickupUntil(r.reservedAt && r.reservedAt > t ? r.reservedAt : t) : null);
+    return `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state ${state === 'loaded' ? 'ok' : 'busy'}">${state === 'loaded' ? '기기에 있어요' : esc(r.status ?? '신청함')}</span>
+      <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? site('site-reservations', '취소') : ''}</li>`;
+  };
+  return [
+    sec('대출 중', st.loans.map((l) => `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
+    sec('무인예약', un.map(unRow), '무인예약한 책이 없어요'),
+    sec('예약', rv.map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
+  ].join('');
+}
+
 function bindAccounts(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-my]').forEach((b) => {
     b.onclick = () => void myAction(b.dataset.id!, b.dataset.my as ActionKind, b.dataset.title ?? '', b as HTMLButtonElement);
@@ -1934,15 +2198,23 @@ function bindAccounts(view: HTMLElement) {
   if (f)
     f.onsubmit = (e) => {
       e.preventDefault();
-      const nickname = String(new FormData(f).get('nickname') ?? '').trim();
+      const fd = new FormData(f);
+      const nickname = String(fd.get('nickname') ?? '').trim();
       if (!nickname) return;
-      const a: LibraryAccount = { id: newId(), nickname, sessionState: 'none' };
+      const site = fd.get('site') === 'uiwang' ? 'uiwang' : 'anyang';
+      const a: LibraryAccount = { id: newId(), nickname, sessionState: 'none', ...(site === 'uiwang' ? { site } : {}) };
+      addSiteDefault = 'anyang';
       repo.saveAccounts([...accounts(), a]);
       repo.saveSettings({ activeAccountId: a.id });
       render();
       // render가 방금 누른 버튼을 교체하므로 새 버튼을 시트의 복귀 지점으로 둔다.
       $('#add-account button', view).focus({ preventScroll: true });
-      void loginAccount(a.id);
+      void loginAccount(a.id).then(() => {
+        // 의왕 신청 화면에서 계정을 만들러 왔으면 로그인 뒤 그 화면으로 돌아간다
+        const back = afterUiwangAccount;
+        afterUiwangAccount = null;
+        if (back && site === 'uiwang') back();
+      });
     };
   // 켜기/끄기 스위치: 같은 동작으로 보내고, 취소되면 화면을 다시 그려 원래 상태로
   view.querySelectorAll<HTMLInputElement>('[data-acc-sw]').forEach((el) => {
@@ -1966,7 +2238,8 @@ function accountAction(act: string, id: string): void {
   if (act === 'auto-on') autoLoginSheet(id);
   if (act === 'site-interloans' || act === 'site-reservations' || act === 'site-loans') {
     const a = accounts().find((x) => x.id === id);
-    const url = act === 'site-interloans' ? ANYANG_MYPAGE.interloans : act === 'site-loans' ? ANYANG_MYPAGE.loans : ANYANG_MYPAGE.reservations;
+    const uw = siteOf(a) === 'uiwang';
+    const url = act === 'site-interloans' ? ANYANG_MYPAGE.interloans : act === 'site-loans' ? (uw ? UW_PAGES.loans : ANYANG_MYPAGE.loans) : uw ? UW_PAGES.reservations : ANYANG_MYPAGE.reservations;
     // 로그인된 세션을 그대로 쓰는 앱 안 브라우저로 연다 (밖의 브라우저는 로그인이 안 돼 있다). 닫으면 내 서재를 다시 읽는다
     if (a)
       void openPopupInApp(a, url).then(
@@ -1979,7 +2252,8 @@ function accountAction(act: string, id: string): void {
     const a = accounts().find((x) => x.id === id);
     const block = a ? canEnableAutoApply(a, repo.applyLog()) : '계정이 없어요';
     if (block) return void toast(block);
-    if (!confirm(`${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`)) return;
+    const ask = siteOf(a) === 'uiwang' ? `${a!.nickname}: 안양에서 못 받는 이번 주 읽을 목록 책을 의왕 내손·글로벌 무인예약으로 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요` : `${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`;
+    if (!confirm(ask)) return;
     setAutoApply(id, { enabled: true });
     void askNotifications();
   }
@@ -2041,7 +2315,7 @@ function applyLogHtml(): string {
       .map(
         (e) => `<li class="lib-row"><span class="lib-name">${esc(e.title)}</span>
         <span class="lib-state ${e.test ? 'none' : e.ok ? 'ok' : 'late'}">${e.test ? '시험' : e.ok ? '신청됨' : '실패'}</span>
-        <span class="lib-sub">${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : `${esc(e.libraryName)} 예약`} · ${md(e.at.slice(0, 10))}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
+        <span class="lib-sub">${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : e.kind === 'unmanned' ? `${esc(e.libraryName)} 무인예약` : `${esc(e.libraryName)} 예약`} · ${md(e.at.slice(0, 10))}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
       )
       .join('')}</ul></section>`;
 }

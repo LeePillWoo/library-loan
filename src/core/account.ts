@@ -14,6 +14,8 @@ export interface LibraryAccount {
   autoLogin?: boolean;
   /** 마지막으로 읽은 내 서재 */
   status?: MyLibraryStatus | null;
+  /** 어느 도서관 회원 계정인지 (없으면 안양). 의왕은 의왕시 도서관 자체 회원 */
+  site?: 'anyang' | 'uiwang';
 }
 
 export interface MyLibraryStatus {
@@ -79,7 +81,7 @@ export interface ApplyLogEntry {
   isbn13?: string | null;
   at: string;
   ok: boolean;
-  kind: 'interloan' | 'reservation';
+  kind: 'interloan' | 'reservation' | 'unmanned';
 }
 
 /**
