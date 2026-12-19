@@ -24,6 +24,7 @@ import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
 import { curriculumBooks, parseCurriculum } from '../../src/core/curriculum.ts';
+import { pastNote, splitPast } from '../../src/core/academy.ts';
 import { needPlan } from '../../src/core/needby.ts';
 import { batchActive, cancelBatch, renderBatch, startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { App } from '@capacitor/app';
@@ -1681,7 +1682,7 @@ async function batchFromPhoto(input: HTMLInputElement | null, shared = false) {
     const r = await Background.recognizeText(shared ? { shared: true } : { base64: await readFileBase64(file!) });
     const rows = r.boxes?.length ? parseCurriculum(r.boxes, today(), r.width && r.height ? { width: r.width, height: r.height } : undefined) : null;
     if (rows?.length) {
-      const books = curriculumBooks(rows).filter((b) => b.classDates[b.classDates.length - 1]! >= today());
+      const { upcoming: books, past } = splitPast(curriculumBooks(rows), today());
       if (books.length) {
         const entries: ListEntry[] = books.map((b) => ({
           raw: b.title,
@@ -1694,7 +1695,7 @@ async function batchFromPhoto(input: HTMLInputElement | null, shared = false) {
           needBy: b.classDate,
           memo: [b.range, b.note].filter(Boolean).join(' · ') || null,
         }));
-        startBatch(batchCtx(), entries, { title: `커리큘럼 ${books.length}권`, extras: books.map((b) => ({ unsure: b.unsure, classDates: b.classDates })) });
+        startBatch(batchCtx(), entries, { title: `커리큘럼 ${books.length}권`, note: pastNote(past) || undefined, extras: books.map((b) => ({ unsure: b.unsure, classDates: b.classDates })) });
         toast('노란 칸은 글자가 애매해요. 확인해 주세요');
         return;
       }
