@@ -1,0 +1,46 @@
+{
+  "_note": "0.3.38 판이 폰 localStorage(ll:v1:*)에 두던 모양. 이름·번호·제목은 지어낸 가짜 값",
+  "settings": {
+    "apiBase": "",
+    "defaultPickupId": "gwiin",
+    "favoritePickupIds": ["gwiin", "seoksu"],
+    "myLibraryIds": ["seoksu", "manan"],
+    "onlyMyLibraries": true,
+    "loansNow": 1,
+    "homeMemo": "",
+    "routineWeekday": 2,
+    "activeAccountId": "acc2",
+    "debug": true,
+    "debugDefaultVersion": 1,
+    "autoApply": { "acc1": { "enabled": true } },
+    "notify": { "routine": true, "due": true, "arrival": true, "watch": true },
+    "perWeek": 2,
+    "leadWeeks": 2,
+    "retryFailed": true,
+    "seasonNotify": true,
+    "lastSyncAt": "2026-12-10T07:10:00.000Z",
+    "weekdayV2": true
+  },
+  "accounts": [
+    {
+      "id": "acc1",
+      "nickname": "엄마",
+      "sessionState": "ok",
+      "sessionCheckedAt": "2026-12-10T07:10:00.000Z",
+      "autoLogin": true,
+      "status": {
+        "fetchedAt": "2026-12-10T07:10:00.000Z",
+        "loans": [{ "title": "가짜 그림책", "library": "석수도서관", "loanDate": "2026-12-01", "dueDate": "2026-12-15", "overdueDays": 0, "status": "대출중" }],
+        "interloans": [{ "title": "지어낸 동화", "from": "만안도서관", "to": "귀인동 꿈드림 작은도서관", "requestedAt": "2026-12-09", "status": "신청", "active": true }],
+        "reservations": [],
+        "suspendedUntil": null,
+        "notes": []
+      }
+    },
+    { "id": "acc2", "nickname": "첫째", "sessionState": "ok", "autoLogin": true, "status": null },
+    { "id": "acc3", "nickname": "둘째", "sessionState": "none" }
+  ],
+  "students": [{ "id": "st1", "accountId": "acc2", "label": "첫째" }],
+  "reading": [],
+  "apply-log": []
+}

@@ -51,6 +51,13 @@ final class LoginSession {
     private boolean ssoStarted = false;
     private boolean done = false;
     private boolean uiwang = false;
+    private int waits = 0;
+
+    /**
+     * 한 번에 하나만 로그인한다 (메인 스레드에서만 만짐). 쿠키 저장소가 하나라, 업데이트 직후처럼 앱 화면과
+     * 백그라운드 실행이 동시에 로그인하면 서로 쿠키를 덮어 둘 다 실패하고 '로그인 풀림'으로 보였다.
+     */
+    @Nullable private static LoginSession running = null;
 
     LoginSession(Context ctx, @Nullable Activity activity, String accountId, String startUrl, Callback cb) {
         this.ctx = ctx;
@@ -78,9 +85,21 @@ final class LoginSession {
             report(false, "invalid", null);
             return;
         }
+        if (running != null && running != this) {
+            // 다른 로그인이 끝날 때까지 1초씩 기다린다 (최대 40초, 한 번은 30초 안에 끝남)
+            if (waits++ < 40) handler.postDelayed(this::start, 1000);
+            else report(false, "busy", null);
+            return;
+        }
+        running = this;
         uiwang = startUrl.startsWith(UW_HOST);
         // 저장된 정보가 없으면 '통합로그인 세션만으로' 다시 들어가 본다 (비밀번호 화면이 나오면 실패)
         String raw = Vault.get(ctx, credKey(accountId));
+        if (raw == null && Vault.has(ctx, credKey(accountId))) {
+            // 저장돼 있는데 지금 못 읽음 (키스토어 일시 오류). 비밀번호 없이 들어가 '비밀번호 필요'로 끝내지 않는다
+            report(false, "vault_busy", null);
+            return;
+        }
         if (raw != null) {
             try {
                 JSONObject o = new JSONObject(raw);
@@ -247,6 +266,7 @@ final class LoginSession {
 
     private void report(boolean ok, String reason, @Nullable String message) {
         done = true;
+        if (running == this) running = null;
         String m = message == null ? null : (message.length() > 120 ? message.substring(0, 120) : message);
         cb.done(ok, reason, m);
     }

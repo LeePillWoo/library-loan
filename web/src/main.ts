@@ -19,6 +19,8 @@ import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/a
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { siteOf, prepareUnmanned, prepareUwReserve, submitUw, findUwRef, type UwPlan } from './library.ts';
+import { hasAutoLogin } from './library.ts';
+import { accountsToRecheck, trySilentFirst, updateLoginNotice, versionChanged } from '../../src/core/session.ts';
 import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, readMemberCard, openMyInfoInApp, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
@@ -1821,14 +1823,16 @@ function loginResultSheet(id: string, nickname: string, failReason: string | nul
   openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
     <p class="note">${ok ? `내 서재(대출·상호대차·예약)를 읽어 왔어요.${now?.autoLogin ? ' 로그인이 풀려도 앱이 알아서 다시 로그인해요.' : ''}` : esc(failReason ?? '로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.')}</p>
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`, { center: true });
-  $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
+  $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id, false));
 }
 
 /** 도서관 로그인. 기본: 아이디·비밀번호를 이 폰에 암호화해 두고(자동 로그인) 앱이 로그인한다.
  *  끄면 예전처럼 도서관 로그인 화면에서 직접 (세션만 보관) */
-function loginAccount(id: string): Promise<void> {
+function loginAccount(id: string, silentFirst = true): Promise<void> {
   const acc = accounts().find((a) => a.id === id);
   if (!acc) return Promise.resolve();
+  // 로그인 유지 정보가 남아 있으면 비밀번호를 묻기 전에 먼저 조용히 다시 로그인해 본다 (업데이트·잠깐의 오류로 풀린 경우)
+  if (silentFirst && isNative() && acc.autoLogin) return silentLogin(acc).then((ok) => (ok ? undefined : loginAccount(id, false)));
   return new Promise((resolve) => {
     openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
       <form id="login-form" class="stack">
@@ -1886,6 +1890,40 @@ function loginAccount(id: string): Promise<void> {
       resolve();
     };
   });
+}
+
+/** 저장된 로그인 정보로 조용히 다시 로그인 + 내 서재 읽기. 됐으면 true */
+async function silentLogin(acc: LibraryAccount): Promise<boolean> {
+  let saved = false;
+  try {
+    saved = await hasAutoLogin(acc.id);
+  } catch {
+    /* 확인 못 하면 묻는다 */
+  }
+  if (!trySilentFirst(acc, saved)) return false;
+  toast(`${acc.nickname}: 저장된 정보로 다시 로그인하는 중이에요`);
+  await refreshAccount(acc.id, true);
+  const ok = accounts().find((a) => a.id === acc.id)?.sessionState === 'ok';
+  if (ok) toast(`${acc.nickname} 다시 로그인했어요`);
+  return ok;
+}
+
+/**
+ * 업데이트 뒤 처음 켰을 때: 로그인했던 계정을 차례로 조용히 다시 확인(세션이 끊겼으면 저장된 정보로 다시 로그인)하고,
+ * 그래도 안 된 계정이 있으면 '업데이트로 로그인이 풀렸어요' 를 한 번 알린다. 계정마다 내 서재 한 번 (요청 적게).
+ */
+async function recheckAfterUpdate(): Promise<boolean> {
+  const cur = await currentVersion();
+  const prev = repo.settings().lastAppVersion;
+  if (cur && prev !== cur) repo.saveSettings({ lastAppVersion: cur });
+  if (!versionChanged(prev, cur, accounts().length > 0)) return false;
+  const list = accountsToRecheck(accounts());
+  for (const a of list) await refreshAccount(a.id, true);
+  const n = updateLoginNotice(list.map((a) => a.id), accounts());
+  if (n && (await ask({ title: n.title, body: n.body, ok: '다시 로그인', cancel: '나중에' }))) {
+    for (const id of n.ids) await loginAccount(id, false);
+  }
+  return true;
 }
 
 let lastReadError: string | null = null;
@@ -3402,7 +3440,11 @@ later(200, () => void loadConfig(false).then(() => {
 if (isNative()) {
   const acc = activeAccount();
   const checked = acc?.sessionCheckedAt ? Date.parse(acc.sessionCheckedAt) : 0;
-  if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) later(1200, () => void refreshAccount(acc.id, true));
+  later(1200, async () => {
+    // 업데이트 뒤 처음이면 모든 계정을 다시 확인 (아래 한 계정 확인을 대신함)
+    if (await recheckAfterUpdate().catch(() => false)) return;
+    if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) void refreshAccount(acc.id, true);
+  });
 }
 
 // 앱 시작 때 조용히 업데이트 확인 (하루 한 번만 GitHub 에 묻고, 나머지는 그날 결과를 씀)

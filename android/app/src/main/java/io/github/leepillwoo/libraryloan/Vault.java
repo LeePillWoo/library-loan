@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -16,6 +17,7 @@ import javax.crypto.spec.GCMParameterSpec;
  * 이 폰에만 두는 암호화 보관함. 안드로이드 키스토어의 AES-256-GCM 키(기기 밖으로 못 나감)로 암호화해 앱 전용 저장소에 둔다.
  * 계정별 세션 쿠키(cookies:*)와, 사용자가 켠 경우에만 자동 로그인 정보(cred:*)를 담는다.
  * allowBackup=false 라 백업으로도 나가지 않는다.
+ * 업데이트해도 키(별칭)·prefs 이름이 같으면 그대로 읽힌다. 둘 다 바꾸지 말 것 (바꾸면 모든 사용자가 다시 로그인해야 함).
  */
 final class Vault {
     private static final String KEY_ALIAS = "library-loan-session-vault";
@@ -23,7 +25,8 @@ final class Vault {
 
     private Vault() {}
 
-    private static SecretKey key() throws Exception {
+    // 두 스레드(앱 화면·백그라운드)가 동시에 처음 키를 만들면 한쪽 키로 쓴 값이 못 읽히게 된다 → 한 번에 하나만
+    private static synchronized SecretKey key() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);
         if (ks.containsAlias(KEY_ALIAS)) return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
@@ -50,17 +53,34 @@ final class Vault {
         prefs(ctx).edit().putString(name, packed).apply();
     }
 
-    /** 없거나 풀 수 없으면 null (풀 수 없는 값은 지움) */
+    /**
+     * 없거나 풀 수 없으면 null.
+     * 정말 못 푸는 값(키가 바뀌어 인증 태그가 안 맞음·모양이 깨짐)만 지운다. 키스토어가 잠깐 바쁜 것 같은
+     * 일시 오류에는 지우지 않는다 (지우면 업데이트 직후 같은 때 한 번의 오류로 다시 로그인해야 한다).
+     */
     static String get(Context ctx, String name) {
         String packed = prefs(ctx).getString(name, null);
         if (packed == null) return null;
+        String[] parts = packed.split(":", 2);
+        byte[] iv;
+        byte[] enc;
         try {
-            String[] parts = packed.split(":", 2);
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
-            return new String(c.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
-        } catch (Exception e) {
+            if (parts.length != 2) throw new IllegalArgumentException("shape");
+            iv = Base64.decode(parts[0], Base64.NO_WRAP);
+            enc = Base64.decode(parts[1], Base64.NO_WRAP);
+        } catch (IllegalArgumentException e) {
             remove(ctx, name);
+            return null;
+        }
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
+            return new String(c.doFinal(enc), StandardCharsets.UTF_8);
+        } catch (AEADBadTagException e) {
+            remove(ctx, name);
+            return null;
+        } catch (Exception e) {
+            // 일시 오류: 값은 그대로 두고 이번만 못 읽음
             return null;
         }
     }
