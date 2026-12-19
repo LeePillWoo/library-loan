@@ -10,6 +10,8 @@ export interface AutoApplySettings {
   maxPerRun: number;
   /** 안양이 모두 대출중일 때: 예약 걸기 / 다음 주로 넘기기 */
   whenAllOnLoan: 'defer' | 'reserve';
+  /** 가족회원 신청: 누구 이름으로 (도서관 신청 화면의 보기 값, 이 폰에만). 없으면 화면 기본값(본인) */
+  member?: string | null;
 }
 export const DEFAULT_AUTO_APPLY: AutoApplySettings = { enabled: false, maxPerRun: 2, whenAllOnLoan: 'defer' };
 

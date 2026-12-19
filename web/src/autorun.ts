@@ -104,16 +104,26 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
       try {
         const prep = await withSession(acc, () => once(() => prepareApply(acc, kind, a.copy, kind === 'interloan' ? pickupName : null)));
         if (!prep.ok) {
-          result.rows.push({ ...base, done: 'failed', note: prep.reason, accountId: acc.id });
+          // 받을 도서관을 앱이 못 채움 → 사람이 앱에서 도서관 신청 화면으로 마무리
+          result.rows.push({ ...base, done: 'failed', note: prep.fallback ? `앱에서 마무리해 주세요 (${prep.reason})` : prep.reason, accountId: acc.id });
           continue;
         }
+        // 가족회원 신청: 계정 설정에서 고른 사람 (신청 화면 보기에 있을 때만)
+        const who = input.autoSettings[acc.id]?.member;
+        const plan = prep.plan.member && who && prep.plan.member.options.some((o) => o.value === who) ? { ...prep.plan, fields: { ...prep.plan.fields, [prep.plan.member.field]: who } } : prep.plan;
         if (input.testMode) {
           result.rows.push({ ...base, done: kind === 'interloan' ? 'applied' : 'reserved', note: '시험 모드: 보내지 않음', accountId: acc.id, libraryName: name(a.libraryId) });
           continue;
         }
-        const r = await submitApply(acc, prep.plan);
+        const r = await submitApply(acc, plan);
         if (r.loginRequired) throw new SessionExpired();
-        result.rows.push({ ...base, done: r.ok ? (kind === 'interloan' ? 'applied' : 'reserved') : 'failed', note: r.message, accountId: acc.id, libraryName: name(a.libraryId) });
+        result.rows.push({
+          ...base,
+          done: r.ok ? (kind === 'interloan' ? 'applied' : 'reserved') : 'failed',
+          note: r.fallback ? `앱에서 마무리해 주세요 (${r.message})` : r.message,
+          accountId: acc.id,
+          libraryName: name(a.libraryId),
+        });
       } catch (e) {
         const reason = e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message;
         if (e instanceof SessionExpired && !result.needLogin.some((n) => n.accountId === acc.id)) result.needLogin.push({ accountId: acc.id, reason });

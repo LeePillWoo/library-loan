@@ -217,6 +217,11 @@ export async function forgetSession(accountId: string) {
   }
 }
 
+/** 앱이 다시 앞으로 올 때: 백그라운드 작업이 쿠키를 바꿨을 수 있으니 다음 요청 때 계정 쿠키를 다시 심는다 */
+export function resetActive() {
+  activeId = null;
+}
+
 /** 계정의 세션을 앱 쿠키로 올린다 (다른 계정 쿠키는 지움) */
 export async function activate(account: LibraryAccount, force = false) {
   if (!force && activeId === account.id) return;

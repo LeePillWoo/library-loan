@@ -3,6 +3,9 @@
 import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
 import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
+import type { AutoApplySettings } from '../../src/core/autoapply.ts';
+import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
+import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
 
 export interface KeyValueStore {
   get<T>(key: string): T | null;
@@ -77,9 +80,18 @@ export interface Settings {
   debug: boolean;
   /** 시험 모드 기본값을 '꺼짐'으로 바꾼 뒤 한 번 정리했는지 (0.3.2x) */
   testModeReset?: boolean;
+  /** 계정별 주간 자동 신청 (기본 꺼짐). 이 폰에만, 백업 파일에 넣지 않음 */
+  autoApply: Record<string, AutoApplySettings>;
+  /** 알림 (신청 요일 아침·반납 전·도착·반납되면 알려줘) */
+  notify: NotifySettings;
+  /** 읽을 목록 일괄 입력: 한 주에 몇 권씩 */
+  perWeek: number;
 }
 
 const DEFAULT_SETTINGS: Settings = {
+  autoApply: {},
+  notify: DEFAULT_NOTIFY,
+  perWeek: 2,
   apiBase: '',
   defaultPickupId: null,
   favoritePickupIds: [],
@@ -192,14 +204,61 @@ export class Repo {
     this.store.set('config-cache', c);
   }
 
-  /** 기기 옮길 때·백업용 */
-  exportAll(): Record<string, unknown> {
-    const out: Record<string, unknown> = { exportedAt: new Date().toISOString(), version: 1 };
-    for (const k of ['settings', 'reading', 'records']) out[k] = this.store.get(k);
-    return out;
+  /** 반납되면 알려줘 */
+  watch(): WatchItem[] {
+    return this.store.get<WatchItem[]>('watch') ?? [];
   }
-  importAll(data: Record<string, unknown>) {
-    for (const k of ['settings', 'reading', 'records']) if (data[k] != null) this.store.set(k, data[k]);
+  saveWatch(items: WatchItem[]) {
+    this.store.set('watch', items);
+  }
+
+  /** 앱 안 알림함 (못 본 알림 배지). 백그라운드 작업도 같은 곳에 쓴다 */
+  notices(): Notice[] {
+    return this.store.get<Notice[]>('notices') ?? [];
+  }
+  addNotices(list: Notice[]) {
+    if (list.length) this.store.set('notices', [...list, ...this.notices()].slice(0, 60));
+  }
+  markNoticesRead() {
+    this.store.set('notices', this.notices().map((n) => ({ ...n, read: true })));
+  }
+  /** 이미 보낸 알림 열쇠 (같은 알림 두 번 안 보내기) */
+  noticeSent(): string[] {
+    return this.store.get<string[]>('notice-sent') ?? [];
+  }
+  saveNoticeSent(keys: string[]) {
+    this.store.set('notice-sent', keys);
+  }
+
+  /** 주간 자동 신청 실행 기록 (최근 10번) */
+  autoRuns<T>(): T[] {
+    return this.store.get<T[]>('auto-runs') ?? [];
+  }
+  addAutoRun<T>(run: T) {
+    this.store.set('auto-runs', [run, ...this.autoRuns<T>()].slice(0, 10));
+  }
+
+  /** 계정마다 마지막으로 본 가족회원 보기 (신청 화면의 '누구 이름으로'). 이 폰에만, 내보내지 않음 */
+  memberOptions(accountId: string): Array<{ value: string; label: string; selected: boolean }> {
+    return this.store.get<Record<string, Array<{ value: string; label: string; selected: boolean }>>>('member-options')?.[accountId] ?? [];
+  }
+  saveMemberOptions(accountId: string, options: Array<{ value: string; label: string; selected: boolean }>) {
+    this.store.set('member-options', { ...(this.store.get<Record<string, unknown>>('member-options') ?? {}), [accountId]: options });
+  }
+
+  /** 백업 파일 (로그인 정보·계정·신청 기록·기기 설정은 넣지 않음) */
+  exportAll(): BackupFile {
+    return buildBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch() });
+  }
+  /** 백업 파일 가져오기: 합치기(내 설정 유지, 없는 책만 더함) 또는 덮어쓰기 */
+  importAll(text: string, mode: 'merge' | 'overwrite'): ImportResult {
+    const file = parseBackup(text);
+    const r = applyBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch() }, file, mode);
+    if (r.data.settings) this.store.set('settings', r.data.settings);
+    this.saveReadingList(r.data.reading);
+    this.saveRecords(r.data.records);
+    this.saveWatch(r.data.watch);
+    return r;
   }
 }
 

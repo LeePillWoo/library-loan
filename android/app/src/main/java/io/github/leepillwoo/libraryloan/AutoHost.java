@@ -343,7 +343,7 @@ final class AutoHost {
     }
 
     @JavascriptInterface
-    public void notify(String json) {
+    public void postNotice(String json) {
         try {
             JSONObject o = new JSONObject(json);
             int nid = o.optInt("id", 1);
