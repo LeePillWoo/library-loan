@@ -21,6 +21,8 @@
 - `src/core/holdings.ts` 권별 상태 → 도서관별 상태(반납예정일, 권 식별자 bookKey/regNo), `routine.ts` 주간 신청(기본 화요일), `needby.ts` 수업일 → 신청일(수업 주 토요일의 N주 전 신청 요일, 기본 2주), `account.ts` 계정별 남은 권수·신청 막기·가족 중복 경고
 - `src/core/batch.ts` 여러 권 식별(점수: 제목·권차·부제·저자·출판사), `curriculum.ts` 커리큘럼 사진 표 복원(OCR 줄 위치), `academy.ts` 학원 커리큘럼 사이트 응답·차이·시즌 알림 날짜, `walkin.ts` 자동 신청 실패 시 직접 빌릴 곳
 - 학원 커리큘럼(`web/src/academy-*.ts`, APK 전용): '확인하기'를 눌렀을 때만 폰에서 사이트로 묻는다(매일 자동 조회 없음). 학생 이름·전화는 보관함 `msc:<id>` 에만, 백업·디버그·서버에 넣지 않는다
+- `src/sources/uiwang-loan.ts` 의왕 무인예약대출(내손 MB·글로벌 MC)·예약: 소장 표·팝업 폼·결과 파서, 기기·보관 규칙. `src/core/loanrule.ts` 대출 규칙(직접 빌릴 책: 무인예약 → 예약, 읽을 목록 책: 예약 숨김·반납예정일 뒤 다시 확인·수업 마감 경고). 로그인 뒤 화면은 가짜 fixture 라 실제와 다르면 fixture 부터 고친다
+- `web/src/back.ts` 안드로이드 뒤로가기 순서(다이얼로그·시트 → 펼친 상세 → 이전 화면 → 찾기 탭 → 두 번 눌러 종료). `web/src/dialog.ts` 짧은 확인·입력은 가운데 다이얼로그(`ask()` 가 `confirm()` 대신, `openSheet(html, { center: true })`), 긴 목록·선택은 바텀시트
 - `src/sources/anyang-mypage.ts` 로그인 후 화면 파서(내 서재·신청 팝업·신청 결과). 실제 구조를 모르는 부분이라 머리글 이름으로 일반적으로 읽는다. 실제 화면과 다르면 fixture(가짜 값)를 실제 구조로 바꾸고 테스트부터 고친다
 - `web/src/library.ts` 앱(APK)에서만: 앱 안 로그인(InAppBrowser), 세션 쿠키 저장·교체(`android/.../SessionCookiesPlugin.java`), 네이티브 HTTP(CapacitorHttp, 0.8초 간격)로 내 서재 읽기·신청
 - `src/server/app.ts` Hono 라우트 (`/api/search`, `/api/availability`, `/api/config`). `worker.ts`(Workers), `node.ts`(내 PC)

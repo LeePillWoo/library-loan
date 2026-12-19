@@ -38,7 +38,7 @@ import org.json.JSONObject;
 /**
  * 백그라운드 자동 신청·알림 확인(BackgroundWorker 의 화면 없는 WebView, auto.html)이 쓰는 자바 쪽 도구.
  * 앱 화면의 플러그인(CapacitorHttp, SessionCookies, AutoLogin) 대신 이걸 쓴다. 웹 쪽: web/src/library.ts 의 useHost
- * - HTTP 는 안양시 주소(https, anyang.go.kr / *.anyang.go.kr)로만, 리다이렉트도 한 단계씩 같은 검사를 한다
+ * - HTTP 는 안양시 주소(https, anyang.go.kr / *.anyang.go.kr)와 의왕시 도서관(www.uwlib.or.kr)으로만, 리다이렉트도 한 단계씩 같은 검사를 한다
  * - 쿠키는 앱과 같은 CookieManager 를 쓴다
  * - 보관함은 세션 쿠키(cookies:*)만 열어 준다. 자동 로그인 정보(cred:*)는 JS 로 꺼낼 수 없다
  * - 쿠키·비밀번호는 로그에 남기지 않는다
@@ -78,7 +78,7 @@ final class AutoHost {
         try {
             URL u = new URL(url);
             String host = u.getHost();
-            return "https".equals(u.getProtocol()) && host != null && (host.equals("anyang.go.kr") || host.endsWith(".anyang.go.kr"));
+            return "https".equals(u.getProtocol()) && host != null && (host.equals("anyang.go.kr") || host.endsWith(".anyang.go.kr") || host.equals("www.uwlib.or.kr") || host.equals("uwlib.or.kr"));
         } catch (Exception e) {
             return false;
         }
@@ -313,7 +313,7 @@ final class AutoHost {
 
     @JavascriptInterface
     public void login(int id, String accountId, String startUrl) {
-        if (!LoginSession.validId(accountId) || startUrl == null || !startUrl.startsWith(LoginSession.LIB_HOST)) {
+        if (!LoginSession.validId(accountId) || !LoginSession.validStart(startUrl)) {
             reply(id, loginResult(false, "invalid", null));
             return;
         }

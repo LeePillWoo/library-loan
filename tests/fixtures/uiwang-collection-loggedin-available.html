@@ -1,0 +1,207 @@
+<!-- 로그인 뒤 버튼 모양은 추정 (kolaseek.js 의 fnUnmannedApplyPop(manageCode, regNo)). 실제 화면을 보면 고친다 -->
+
+<script>
+$(function(){
+	// 소장정보 도서관별 구분 view/hide
+	$('.thisBook-libraryselecter .allLibN').attr("title","선택됨");
+	// 전체도서관 클릭시
+	$('.thisBook-libraryselecter .allLibN').on("click", function(){
+		$(this).addClass("on").attr("title","선택됨");
+		$('.thisBook-libraryList tbody tr').css('display','table-row').removeClass("active");
+		$('.thisBook-libraryselecter > .libN').removeClass('on').removeAttr("title");
+
+		//대출가능도서만 보기 활성화
+		if($('.libListMore').hasClass("on")) {
+			  $(".loanN").hide();
+	    }
+	});
+
+	// 각 도서관 클릭시
+	$('.thisBook-libraryselecter > .libN').on("click", function(){
+		// 전체도서관 체크해제
+		if($('.thisBook-libraryselecter .allLibN').hasClass("on")) {
+			$('.thisBook-libraryselecter .allLibN').removeClass("on").removeAttr("title");
+			$('.thisBook-libraryList tbody tr').css('display','none');
+		}
+		var name = $(this).data("name");
+		if(!$(this).hasClass("on")) {
+			$(this).addClass("on").attr("title","선택됨");
+			$('.thisBook-libraryList tbody tr' + '.' + name).css('display','table-row').addClass("active");
+
+			//대출가능도서만 보기 활성화
+			if($('.libListMore').hasClass("on")) {
+				$('.thisBook-libraryList tbody tr' + '.' + name + '.loanN').css('display','none');
+		    }
+		}
+		else {
+			$(this).removeClass("on").removeAttr("title");
+			$('.thisBook-libraryList tbody tr' + '.' + name).css('display','none').removeClass("active");
+		}
+		// 도서관 체크 없을시 전체도서관 체크
+		if(!$('.thisBook-libraryselecter > .libN').hasClass("on")) {
+			$('.thisBook-libraryselecter .allLibN').addClass("on").attr("title","선택됨");
+			$('.thisBook-libraryList tbody tr').css('display','table-row').removeClass("active");
+
+			//대출가능도서만 보기 활성화
+			if($('.libListMore').hasClass("on")) {
+				$('.thisBook-libraryList tbody tr.loanN').css('display','none');
+		    }
+
+		}
+	});
+
+	// 소장정보 도서관 리스트 높이조절
+	$('.listDropdown').find("span").text("도서관 리스트 더보기 비활성화됨");
+	/*
+	$('.listDropdown').on("click", function(){
+		if(!$(this).hasClass("on")) {
+			$(this).addClass('on').find("span").text("도서관 리스트 더보기 활성화됨");
+			$('.thisBook-libraryselecter').addClass('open');
+		} else {
+			$(this).removeClass('on').find("span").text("도서관 리스트 더보기 비활성화됨");
+			$('.thisBook-libraryselecter').removeClass('open');
+		}
+	});
+	*/
+	/* 대출가능도서만 보기 */
+	$(".libListMore").on("click", function(){
+	    $(this).toggleClass("on");
+	    if($(this).hasClass("on")) {
+	        $(".loanN").hide();
+	    } else if($('.thisBook-libraryList tbody tr.loanN').hasClass("active")) {
+			$(".loanN.active").show();
+		} else {
+	        $(".loanN").show();
+	    }
+	});
+});
+</script>
+<div class="thisBook-libraryselecter">
+	<button type="button" class="listDropdown"><span>도서관 리스트 더보기 비활성화</span></button>
+	<p><button type="button" class="allLibN on">전체 도서관</button></p>
+	
+		<button type="button" class="libN MC" data-name="MC">글로벌</button>
+	
+		<button type="button" class="libN MK" data-name="MK">백운호수</button>
+	
+		<button type="button" class="libN ML" data-name="ML">왕송호수</button>
+	
+		<button type="button" class="libN NF" data-name="NF">이음</button>
+	
+	<div class="loanPossible">
+		<a href="#check" class="libListMore">대출가능도서만 보기</a>
+	</div>
+</div>
+
+<div class="thisBook-libraryList">
+	<div class="tblWrap scrollTable respon">
+		<table class="tbl">
+			<caption>이 책의 정보 및 소장 도서관 정보</caption>
+			<colgroup>
+				<col>
+				<col>
+				<col>
+				<col>
+				<col>
+				<col>
+				<col style="width: 150px;">
+			</colgroup>
+			<thead>
+				<tr>
+					<th scope="col">도서관</th>
+					<th scope="col">대출상태</th>
+					<th scope="col">청구기호</th>
+					<th scope="col">등록번호</th>
+					<th scope="col">딸림자료</th>
+					<th scope="col">반납예정일</th>
+					<th scope="col">서비스</th>
+				</tr>
+			</thead>
+			<tbody>
+				
+					<tr class="MC loanY">
+						<td><strong>[글로벌]</strong><br>[글로벌]에듀룸</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							아 408-사68ㄴ-4
+							<button type="button" onclick="fnCallNoPrintPop(1008567309, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>CLJ000031307</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+													<button type="button" onclick="fnUnmannedApplyPop('MC', 'CLJ000031307'); return false;" class="apply apply-2">무인예약신청</button>
+												
+						</td>
+					</tr>
+				
+					<tr class="MK loanY">
+						<td><strong>[백운호수]</strong><br>[백운호수]어린이자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							아 408-사68ㄴ-4
+							<button type="button" onclick="fnCallNoPrintPop(989004453, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>KBJ000005073</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="ML loanY">
+						<td><strong>[왕송호수]</strong><br>[왕송호수]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							특 563-정82ㄱ
+							<button type="button" onclick="fnCallNoPrintPop(987287083, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>LEM000000430</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NF loanY">
+						<td><strong>[이음]</strong><br>[이음]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							아 500-궁금했어-4
+							<button type="button" onclick="fnCallNoPrintPop(987097922, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NFA000001511</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+			</tbody>
+		</table>
+	</div>
+</div>

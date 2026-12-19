@@ -3,6 +3,7 @@
 // - 책 찾기는 2권씩 동시에, 찾는 대로 카드가 채워진다
 // - 확실하면 '자동 선택', 애매하면 '확인 필요'(후보 펼쳐 고르기), 없으면 '못 찾았어요'(다시 찾기)
 // - 날짜: 수업일이 있으면 수업일 기준 신청일(설정: 신청 요일·몇 주 전), 없으면 한 주에 n권씩 순서대로
+import { ask } from './dialog.ts';
 import { identifyBook, searchQuery, volumeNumbers, assignWeeks, type ListEntry, type ScoredCandidate } from '../../src/core/batch.ts';
 import { mondayOf, needPlan } from '../../src/core/needby.ts';
 import { weekStart, nextOrder, type ReadingItem } from '../../src/core/schedule.ts';
@@ -17,7 +18,7 @@ export interface BatchCtx {
   api: Api;
   esc: (s: unknown) => string;
   icon: (name: string, cls?: string) => string;
-  openSheet: (html: string) => void;
+  openSheet: (html: string, opts?: { center?: boolean }) => void;
   closeSheet: () => void;
   toast: (msg: string) => void;
   render: () => void;
@@ -438,10 +439,10 @@ function refreshHead() {
   }
 }
 
-function act(a: string, key: number, el: HTMLElement) {
+async function act(a: string, key: number, el: HTMLElement) {
   const card = state.cards.find((x) => x.key === key);
   if (a === 'back') {
-    if (!confirm('찾은 책을 담지 않고 닫을까요?')) return;
+    if (!(await ask({ title: '찾은 책을 담지 않고 닫을까요?', ok: '담지 않고 닫기', cancel: '계속 고르기' }))) return;
     cancelBatch();
     document.body.classList.remove('has-batch');
     return ctx.render();
@@ -556,6 +557,8 @@ function save(force: boolean) {
   for (const c of state.cards) {
     if (c.removed) continue;
     const e = c.entry;
+    // 제목이 비거나 글자가 없는 줄(기호·빈칸만)은 항목을 만들지 않는다
+    if (!/[가-힣A-Za-z0-9]/.test(tidyTitle(c.book?.title ?? e.title ?? e.raw))) continue;
     const base: ReadingItem = {
       id: newId(),
       title: tidyTitle(c.book?.title ?? e.title ?? e.raw),

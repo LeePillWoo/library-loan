@@ -2,9 +2,18 @@
   "appId": "io.github.leepillwoo.libraryloan",
   "appName": "콩이의 도서관",
   "webDir": "web/dist",
-  "android": { "allowMixedContent": false },
+  "android": {
+    "allowMixedContent": false
+  },
   "plugins": {
-    "CapacitorHttp": { "enabled": false },
-    "CapacitorCookies": { "enabled": true }
+    "CapacitorHttp": {
+      "enabled": false
+    },
+    "CapacitorCookies": {
+      "enabled": true
+    },
+    "SystemBars": {
+      "insetsHandling": "css"
+    }
   }
 }

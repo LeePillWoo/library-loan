@@ -238,3 +238,28 @@ API 키를 받을 수 없어 도서관 홈페이지를 기본 소스로 쓰기�
 - 자동 신청 실패 안내(직접 빌릴 곳)와 다음 신청일 재시도
 - 앱 안 브라우저로 여는 의왕 링크, 안양 링크의 로그인 유지
 - 자바(공유 받기, 앱 정리 상태)는 CI 컴파일만
+
+## 의왕 무인예약대출·예약 (v0.3.31 다음, 2026-12-19, 로그인 없이 공개 페이지만)
+
+### 조사 요약
+- 기기는 두 곳입니다. 내손도서관 현관 앞(내손초 쪽, 관리코드 MB)과 글로벌도서관 1층 입구(MC)입니다. 1인 3권, '비치중' 책만 신청할 수 있습니다. 전날 17시~당일 17시 신청분을 17시에 넣고 다음 날 17시까지 보관합니다. 알림톡이 오면 회원증과 비밀번호 4자리로 빌리고, 대출 기간은 14일입니다. 기기에 넣기 전에만 취소할 수 있고, 3개월에 3번 안 찾아가면 90일 동안 쓸 수 없습니다(가족 포함). 출처: https://www.uwlib.or.kr 무인예약대출 안내.
+- 소장 표는 검색 목록의 `fnCollectionBookList(bookKey, recKey, publishFormCode, libCode, isbn, setYn)` 를 거쳐 `/jungang/search/include/collectionBookList.do` 가 돌려줍니다. 줄은 `<tr class="MC loanY">` 꼴이고, 칸은 도서관·대출상태·청구기호·등록번호·딸림자료·반납예정일·서비스입니다. 로그아웃 상태에서는 MB·MC 의 비치중 줄에 '무인예약신청', 대출중 줄에 '도서예약신청' 버튼이 `alert('로그인 후…')` 로 나옵니다.
+- 공개 스크립트(kolaseek.js)를 보면 무인예약은 `fnUnmannedApplyPop(manageCode, regNo)` 가 `/unmanned/unmannedApplyPop.do` 팝업을 엽니다. 예약은 `/loan/reservationApplyProc.do` 로 POST 하고 JSON `{msg}` 를 돌려받습니다.
+- 예약은 대출중인 책만 1인 2권, 한 권에 3명까지 됩니다. 수령 안내 뒤 개관일 3일이 지나면 취소되고, 안 찾아가면 14일 동안 예약할 수 없습니다.
+- 로그인 폼은 `/intro/program/memberLogin.do` 의 `loginForm(userId, password)` 이고, `fnLoginProc` 가 `/intro/menu/10002/program/30033/memberLoginProc.do` 로 보냅니다. 앱은 이 화면을 앱 안 브라우저로 열고(`LoginSession.java`), 자동 로그인도 같은 폼을 채웁니다.
+
+### 만든 것과 테스트
+- 파서는 `src/sources/uiwang-loan.ts` 이고 테스트는 `tests/uiwang-loan.test.ts`(12개)입니다. 공개 페이지 두 장은 실제 응답 그대로 두었고, 로그인 뒤 버튼(onclick)과 팝업 폼은 공개 스크립트를 보고 만든 가짜 fixture 입니다. 가짜 이름은 홍길동입니다.
+- 대출 규칙은 `src/core/loanrule.ts` 이고 행렬 테스트는 `tests/loanrule.test.ts`(19개)입니다. 직접 빌릴 책은 무인예약 → 대출중이면 예약 → 소장 안 하면 버튼 없음 순서입니다. 읽을 목록 책은 예약을 숨기고, 반납예정일 다음 날부터 다시 확인합니다. 수업까지 영업일 3일 미만이면 늦음, 5일 미만이면 빠듯함으로 경고하고 대안을 함께 보여 줍니다.
+- 신청 성공·도착·찾아갈 기한 하루 전 알림은 `src/core/notify.ts` 에 있고 테스트는 `tests/notify-applied.test.ts`(8개)입니다.
+- 화면 확인은 `MOCK=1` 샘플 '작별하지 않는다'로 합니다(안양 전부 대출중, 내손 비치중, 글로벌 대출중). 스크립트는 `scripts/screenshots-uiwang.ts` 이고, 결과는 docs/screenshots/412x915-80~85 입니다.
+
+### 실기기에서 아직 확인 못 한 것
+- 로그인한 상태의 소장 표 버튼 onclick 인자(가짜 fixture 와 같은지), 무인예약 팝업 폼의 실제 칸과 동의 항목, 신청 결과 문구.
+- 의왕 로그인 화면에서 자동 로그인 채우기(`userId`·`password`·`fnLoginProc`)가 실제로 되는지, 로그인 유지 쿠키 이름.
+- 의왕 내 서재의 예약·무인예약 목록 칸 이름('무인' 글자로 구분), 찾아갈 기한 칸(`pickupBy`).
+- 예약 신청 JSON 응답(`reservationApplyProc.do`)의 성공·실패 문구.
+- 안양 내 서재의 찾아갈 기한 칸 이름.
+- 안드로이드 시스템 바 인셋(SystemBars `insetsHandling: css`)이 3버튼·제스처 내비게이션에서 탭바·하단 버튼·시트·토스트를 가리지 않는지.
+- 뒤로가기 순서(다이얼로그 → 시트 → 펼친 상세 → 이전 화면 → 찾기 탭 → 두 번 눌러 종료).
+- 키보드가 올라올 때 가운데 다이얼로그가 키보드 위로 올라오는지(앱은 WebView 높이가 줄어드는 경로, 폰 브라우저는 visualViewport 경로).

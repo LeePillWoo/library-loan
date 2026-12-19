@@ -22,6 +22,38 @@ export async function saveStudentSecret(studentId: string, name: string, phone: 
 export async function hasStudentSecret(studentId: string): Promise<boolean> {
   return !!(await Vault.vaultGet({ key: key(studentId) })).value;
 }
+/** 이름만 바꾸기 (번호는 그대로) */
+export async function renameStudentSecret(studentId: string, name: string): Promise<boolean> {
+  const raw = (await Vault.vaultGet({ key: key(studentId) })).value;
+  if (!raw) return false;
+  const v = JSON.parse(raw) as { name: string; phone: string };
+  await Vault.vaultSet({ key: key(studentId), value: JSON.stringify({ ...v, name: name.trim() }) });
+  return true;
+}
+
+/** 화면 표시용 이름 (보관함에서 꺼내 메모리에만 둔다. 저장소·백업·디버그에는 안 들어감) */
+const names = new Map<string, string>();
+export const studentName = (id: string): string | null => names.get(id) ?? null;
+export async function loadStudentNames(ids: string[]): Promise<boolean> {
+  let changed = false;
+  for (const id of ids) {
+    if (names.has(id)) continue;
+    try {
+      const raw = (await Vault.vaultGet({ key: key(id) })).value;
+      const n = raw ? (JSON.parse(raw) as { name?: string }).name?.trim() : '';
+      if (n) {
+        names.set(id, n);
+        changed = true;
+      }
+    } catch {
+      /* 보관함을 못 읽으면 '학생'으로 표시 */
+    }
+  }
+  return changed;
+}
+export const forgetStudentName = (id: string) => names.delete(id);
+export const rememberStudentName = (id: string, name: string) => names.set(id, name.trim());
+
 export const removeStudentSecret = (studentId: string) => Vault.vaultRemove({ key: key(studentId) });
 
 /** 사이트에 한 번 묻는다. 이름·전화는 보관함에서 꺼내 바로 보낸다 */

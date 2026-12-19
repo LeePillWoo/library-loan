@@ -189,7 +189,12 @@ export interface InterloanItem {
   status: string | null;
   /** 아직 진행 중(신청·발송·도착 대기)인지. 대출로 넘어갔거나 취소·반송·완료면 false */
   active: boolean;
+  /** 찾아갈 마지막 날 (화면에 칸이 있을 때만) */
+  pickupBy?: string | null;
 }
+
+/** 찾아갈 기한 칸 (수령기한·보관기한·대출가능기한 …) */
+const PICKUP_BY = /수령\s*기한|보관\s*기한|대출\s*가능\s*기한|대출\s*대기\s*기한|찾아갈|수령\s*마감|예약\s*만기|만기일/;
 
 /** 상호대차 상태 → 진행 중? 모르는 값은 진행 중으로 본다(한도를 넉넉히 잡지 않도록) */
 export function interloanActive(status: string | null): boolean {
@@ -208,6 +213,7 @@ export function parseInterloans(html: string): InterloanItem[] {
         requestedAt: dotDate(pick(r, /신청일|요청일|신청일자/)),
         status,
         active: interloanActive(status),
+        pickupBy: dotDate(pick(r, PICKUP_BY)),
       };
     })
     .filter((x) => x.title);
@@ -219,6 +225,10 @@ export interface ReservationItem {
   reservedAt: string | null;
   status: string | null;
   active: boolean;
+  /** 찾아갈 마지막 날 (칸이 있을 때만) */
+  pickupBy?: string | null;
+  /** 의왕 무인예약 줄 (구분 칸이나 글자에 '무인'이 있음) */
+  unmanned?: boolean;
 }
 
 export function parseReservations(html: string): ReservationItem[] {
@@ -231,6 +241,8 @@ export function parseReservations(html: string): ReservationItem[] {
         reservedAt: dotDate(pick(r, /예약일|신청일/)),
         status,
         active: !status || !/취소|대출(?!대기)|만료|완료/.test(status),
+        pickupBy: dotDate(pick(r, PICKUP_BY)),
+        unmanned: /무인/.test(r._html),
       };
     })
     .filter((x) => x.title);

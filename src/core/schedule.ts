@@ -1,5 +1,6 @@
 import { toIsoDate } from './libraries.ts';
 import { parseIso } from './quota.ts';
+import type { Recheck } from './loanrule.ts';
 
 /** 읽을 책 목록의 한 항목. 순서(order)와 읽을 주(week, 그 주 월요일 날짜)를 가진다. */
 export interface ReadingItem {
@@ -28,6 +29,8 @@ export interface ReadingItem {
   source?: { kind: 'academy'; studentId: string } | null;
   /** 커리큘럼 바뀜·빠짐 표시 */
   flag?: string | null;
+  /** 신청일이 지났는데 안양에 대출가능이 없을 때: 반납예정일 뒤 다시 확인 (백그라운드 하루 동기화에 얹음) */
+  recheck?: Recheck | null;
 }
 
 /** 날짜가 속한 주의 월요일 */

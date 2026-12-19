@@ -35,6 +35,31 @@ import {
   type ApplyResult,
 } from '../../src/sources/anyang-mypage.ts';
 import { ACTION_NAMES, buildAction, isAnyangUrl, parseActionResult, type ActionKind, type ActionRequest } from '../../src/sources/anyang-actions.ts';
+import {
+  UW_HOST,
+  UW_PAGES,
+  UW_RESERVE_URL,
+  UW_RESERVE_URL2,
+  collectionForm,
+  collectionLoggedOut,
+  isUiwangUrl,
+  parseUiwangCollection,
+  parseUwForm,
+  parseUwResult,
+  popupBlock,
+  reserveCopy,
+  unmannedCopy,
+  unmannedPopupUrl,
+  uwLoginUrl,
+  type UwRef,
+  type UwRow,
+} from '../../src/sources/uiwang-loan.ts';
+
+import { matchesBook, parseUiwangSearch, uiwangSearchUrl } from '../../src/sources/uiwang.ts';
+import { libraryBySiteName } from '../../src/core/libraries.ts';
+
+export type Site = 'anyang' | 'uiwang';
+export const siteOf = (a: Pick<LibraryAccount, 'site'> | null | undefined): Site => (a?.site === 'uiwang' ? 'uiwang' : 'anyang');
 
 export const isNative = () => Capacitor.isNativePlatform();
 
@@ -65,6 +90,12 @@ let SessionCookies: SessionCookiesPlugin = registerPlugin<SessionCookiesPlugin>(
 /** 세션 쿠키를 보관할 도메인: 도서관 + 안양시 통합로그인(SSO) */
 // newsso: 안양시 통합로그인 세션. 이게 살아 있으면 도서관 세션이 끊겨도 비밀번호 없이 다시 들어간다
 const COOKIE_URLS = [ANYANG_HOST, 'https://www.anyang.go.kr', 'https://newsso.anyang.go.kr'];
+/** 의왕시 도서관: 자체 회원 로그인 (www.uwlib.or.kr 세션 하나) */
+const UW_COOKIE_URLS = [UW_HOST];
+const cookieUrls = (site: Site) => (site === 'uiwang' ? UW_COOKIE_URLS : COOKIE_URLS);
+const libHost = (site: Site) => (site === 'uiwang' ? UW_HOST : ANYANG_HOST);
+/** 로그인 화면 주소 (로그인 뒤 내 정보로 돌아옴) */
+const loginStart = (site: Site) => (site === 'uiwang' ? uwLoginUrl() : `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(btoa(new URL(ANYANG_MYPAGE.myInfo).pathname))}`);
 
 /** 마지막으로 '로그인 풀림'으로 본 이유 (진단용, 값 없음) */
 let lastExpiry: { at: string; step: string; path: string; why: string } | null = null;
@@ -91,7 +122,7 @@ const recentPages: PageShape[] = [];
 async function sessionInfo(accountId: string | null): Promise<string> {
   const names = (list: string[]) => list.map((c) => c.split('=')[0]!.trim()).filter(Boolean).join(',') || '-';
   const lines: string[] = [`활성 계정 일치: ${accountId ? activeId === accountId : '-'}`];
-  for (const url of COOKIE_URLS) {
+  for (const url of [...COOKIE_URLS, ...UW_COOKIE_URLS]) {
     const { cookie } = await SessionCookies.get({ url });
     lines.push(`지금 쿠키 ${new URL(url).host}: ${names(cookie ? cookie.split(/;\s*/) : [])}`);
   }
@@ -204,9 +235,9 @@ async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<
 }
 
 /** 지금 앱 쿠키 → 계정에 보관할 값 */
-async function captureCookies(): Promise<Record<string, string[]>> {
+async function captureCookies(site: Site = 'anyang'): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
-  for (const url of COOKIE_URLS) {
+  for (const url of cookieUrls(site)) {
     const { cookie } = await SessionCookies.get({ url });
     out[url] = cookie ? cookie.split(/;\s*/).filter(Boolean) : [];
   }
@@ -250,8 +281,8 @@ export async function activate(account: LibraryAccount, force = false) {
 }
 
 /** 지금 앱 쿠키에 도서관 세션이 있는지 (값은 보지 않음) */
-async function hasLibSession(): Promise<boolean> {
-  const { cookie } = await SessionCookies.get({ url: ANYANG_HOST });
+async function hasLibSession(site: Site = 'anyang'): Promise<boolean> {
+  const { cookie } = await SessionCookies.get({ url: libHost(site) });
   return /(^|;\s*)JSESSIONID=/.test(cookie ?? '');
 }
 
@@ -272,25 +303,25 @@ const WEBVIEW_OPTIONS = {
  * 도서관 로그인 화면을 앱 안에서 연다. 로그인을 마치면(내 정보 화면이 열리면) 자동으로 닫히고,
  * 사용자가 닫아도 된다. 닫힌 뒤 세션 쿠키를 읽어 돌려준다. 로그인됐는지는 checkSession 으로 확인.
  */
-export async function loginInApp(accountId: string): Promise<void> {
+export async function loginInApp(accountId: string, site: Site = 'anyang'): Promise<void> {
   await SessionCookies.clear();
   activeId = null;
-  const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
+  const host = libHost(site);
   const done = new Promise<void>((resolve) => {
     void InAppBrowser.addListener('browserClosed', () => resolve());
     void InAppBrowser.addListener('browserPageNavigationCompleted', (e) => {
       // 로그인 뒤 돌아온 내 정보 화면이면 닫는다
-      if (e.url && e.url.startsWith(ANYANG_HOST) && e.url.includes('/mypage/myInfo.do')) void InAppBrowser.close();
+      if (e.url && e.url.startsWith(host) && e.url.includes('/mypage/myInfo.do')) void InAppBrowser.close();
     });
   });
   await InAppBrowser.openInWebView({
-    url: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}`,
+    url: loginStart(site),
     // 앱과 같은 쿠키 저장소를 써야 로그인 세션을 이어받는다
     options: WEBVIEW_OPTIONS,
   });
   await done;
   InAppBrowser.removeAllListeners();
-  if (await hasLibSession()) await saveSession(accountId, await captureCookies());
+  if (await hasLibSession(site)) await saveSession(accountId, await captureCookies(site));
   activeId = accountId;
 }
 
@@ -313,9 +344,10 @@ export async function openPopupInApp(account: LibraryAccount, url: string) {
  * 열기 직전에 그 계정 쿠키를 심고, 열린 화면이 로그인 화면으로 넘어가면 닫고 자동 재로그인 뒤 한 번 다시 연다.
  */
 export async function openInApp(account: LibraryAccount, url: string, retried = false): Promise<void> {
-  if (!url.startsWith(`${ANYANG_HOST}/`)) throw new Error('안양시 도서관 주소만 열어요');
+  const site = siteOf(account);
+  if (!url.startsWith(`${libHost(site)}/`)) throw new Error(site === 'uiwang' ? '의왕시 도서관 주소만 열어요' : '안양시 도서관 주소만 열어요');
   await activate(account, true);
-  if (!(await hasLibSession())) debugDecision('앱 안 화면 열기: 보관된 도서관 세션 쿠키 없음');
+  if (!(await hasLibSession(site))) debugDecision('앱 안 화면 열기: 보관된 도서관 세션 쿠키 없음');
   let bounced = false;
   const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
   void InAppBrowser.addListener('browserPageNavigationCompleted', (e) => {
@@ -340,7 +372,7 @@ export async function openInApp(account: LibraryAccount, url: string, retried = 
     return openInApp(account, url, true);
   }
   // 로그인이 살아 있을 때만 바뀐 쿠키를 보관 (풀린 쿠키로 보관함을 덮지 않는다)
-  if (!bounced && (await hasLibSession())) await saveSession(account.id, await captureCookies());
+  if (!bounced && (await hasLibSession(site))) await saveSession(account.id, await captureCookies(site));
 }
 
 export class SessionExpired extends Error {
@@ -369,7 +401,7 @@ export const hasAutoLogin = async (accountId: string) => (await AutoLoginFull.ha
 
 export const AUTO_LOGIN_REASON: Record<string, string> = {
   no_credentials: '저장된 로그인 정보가 없어요',
-  need_password: '통합로그인도 끊겨 비밀번호가 필요해요',
+  need_password: '로그인이 끊겨 비밀번호가 필요해요',
   login_failed: '로그인 화면에서 넘어가지 못했어요 (보안문자나 비밀번호 변경일 수 있어요)',
   alert: '도서관이 로그인을 거절했어요',
   structure: '로그인 화면 모양이 예상과 달라요',
@@ -379,15 +411,14 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
 };
 
 /** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */
-export async function autoLogin(accountId: string, keepCookies = false): Promise<string | null> {
+export async function autoLogin(accountId: string, keepCookies = false, site: Site = 'anyang'): Promise<string | null> {
   if (!keepCookies) {
     await SessionCookies.clear();
     activeId = null;
   }
-  const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
-  const r = await AutoLogin.login({ accountId, startUrl: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}` });
+  const r = await AutoLogin.login({ accountId, startUrl: loginStart(site) });
   if (!r.ok) return [AUTO_LOGIN_REASON[r.reason] ?? r.reason, r.message].filter(Boolean).join(': ');
-  await saveSession(accountId, await captureCookies());
+  await saveSession(accountId, await captureCookies(site));
   activeId = accountId;
   return null;
 }
@@ -412,11 +443,11 @@ export async function relogin(account: LibraryAccount): Promise<string | null> {
     if (i) await new Promise((r) => setTimeout(r, 1000 * 2 ** (i - 1)));
     // 통합로그인 쿠키가 남아 있도록 보관함 쿠키를 그대로 올린 채 들어간다
     await activate(account, true);
-    const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
-    const r = await AutoLogin.login({ accountId: account.id, startUrl: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}` });
-    debugNote({ step: '로그인', path: 'lib.anyang.go.kr/intro/memberLogin.do (자동)', status: null, kind: 'login', length: 0, messages: [r.ok ? '성공' : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`] });
+    const site = siteOf(account);
+    const r = await AutoLogin.login({ accountId: account.id, startUrl: loginStart(site) });
+    debugNote({ step: '로그인', path: `${site === 'uiwang' ? 'www.uwlib.or.kr/intro/program' : 'lib.anyang.go.kr/intro'}/memberLogin.do (자동)`, status: null, kind: 'login', length: 0, messages: [r.ok ? '성공' : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`] });
     if (r.ok) {
-      await saveSession(account.id, await captureCookies());
+      await saveSession(account.id, await captureCookies(site));
       activeId = account.id;
       bumpRelogin('ok');
       return null;
@@ -446,6 +477,7 @@ export async function withSession<T>(account: LibraryAccount, fn: () => Promise<
 
 /** 내 서재 4쪽(대출·상호대차·예약·내 정보)을 차례로 읽는다. 세션이 끊겼으면 SessionExpired */
 export async function readMyLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus }> {
+  if (siteOf(account) === 'uiwang') return readUiwangLibrary(account, todayIso);
   await activate(account);
   let seenLoggedIn = false;
   const get = async (url: string) => {
@@ -637,3 +669,153 @@ export async function runAction(account: LibraryAccount, req: ActionRequest): Pr
   await saveSession(account.id, await captureCookies());
   return res;
 }
+
+// ---------- 의왕시 도서관 (무인예약대출·도서예약·내 서재) ----------
+// 의왕 계정은 의왕 자체 회원 로그인(www.uwlib.or.kr). 세션 쿠키는 안양과 같은 보관함(cookies:<계정>)에, 비밀번호는 같은 키스토어(cred:<계정>)에.
+// 신청 순서(사용자가 확인 화면에서 '신청'을 한 번 눌렀을 때만): 권별 표 읽기(조회) → 신청 팝업 읽기(조회) → 보내기.
+// 앱이 확실히 채우지 못하면(고를 칸이 있거나 보낼 주소를 못 찾음) 보내지 않고 홈페이지 신청 화면을 앱 안에서 연다.
+
+/** 의왕 계정 내 서재: 대출현황·예약현황(무인예약 포함으로 봄)·내 정보 */
+async function readUiwangLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus }> {
+  await activate(account);
+  let seenLoggedIn = false;
+  const get = async (url: string) => {
+    const page = new URL(url).pathname.split('/').pop()!;
+    const r = await http(url, { referer: `${UW_HOST}/jungang/index.do`, step: `mypage:의왕 ${page}` });
+    const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const, why: '로그인 화면으로 넘어감' } : loginEvidence(r.body);
+    debugDecision(`의왕 로그인 판정 ${page}: ${ev.state === 'in' ? '됨' : ev.state === 'out' ? '안 됨' : '모름'} (${ev.why})`);
+    if (ev.state === 'out') {
+      lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: new URL(r.url).pathname, why: ev.why };
+      throw new SessionExpired();
+    }
+    if (ev.state === 'in') seenLoggedIn = true;
+    keepText(`의왕 목록 구조 ${page}`, listStructure(r.body).join('\n'));
+    return r.body;
+  };
+  const loansHtml = await get(UW_PAGES.loans);
+  const reservationHtml = await get(UW_PAGES.reservations);
+  const infoHtml = await get(UW_PAGES.myInfo);
+  if (!seenLoggedIn) {
+    lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: 'uiwang mypage', why: '내 서재 어디에도 로그아웃 표시 없음' };
+    throw new SessionExpired();
+  }
+  const unreadable: Array<'loans' | 'interloans' | 'reservations'> = [];
+  if (!listReadable(loansHtml)) unreadable.push('loans');
+  if (!listReadable(reservationHtml)) unreadable.push('reservations');
+  const member = parseMemberState(infoHtml + loansHtml);
+  const status: MyLibraryStatus = {
+    fetchedAt: new Date().toISOString(),
+    loans: parseLoans(loansHtml, todayIso),
+    interloans: [],
+    reservations: parseReservations(reservationHtml),
+    suspendedUntil: member.suspendedUntil,
+    notes: member.notes,
+    unreadable,
+  };
+  await saveSession(account.id, await captureCookies('uiwang'));
+  return { status };
+}
+
+/** 권별 표를 읽는다 (조회만). 로그인 안내 버튼만 있으면 SessionExpired */
+async function uwRows(account: LibraryAccount, ref: UwRef): Promise<UwRow[]> {
+  await activate(account);
+  const r = await http(UW_PAGES.collection, { method: 'POST', data: collectionForm(ref), referer: UW_PAGES.search, ajax: true, step: '의왕 권별 표' });
+  const rows = parseUiwangCollection(r.body);
+  keepText('의왕 권별 표 서비스 칸', rows.map((x) => `${x.manageCode} ${x.loanable ? '대출가능' : '대출중'} ${x.service.kind}${'fn' in x.service ? ` ${x.service.fn}` : ''}`).join('\n') || '(줄 없음)');
+  if (collectionLoggedOut(rows)) {
+    debugDecision('의왕 권별 표에 로그인 안내 버튼만 있음 → 로그인 풀림');
+    throw new SessionExpired();
+  }
+  return rows;
+}
+
+export interface UwPlan {
+  kind: 'unmanned' | 'uwReserve';
+  url: string;
+  method: 'GET' | 'POST';
+  fields: Record<string, string>;
+  referer: string;
+  /** 신청 화면 안내 (보관 기간 등) */
+  notes: string[];
+  regNo: string;
+  manageCode: string;
+  /** 홈페이지 신청 화면 (앱이 못 보낼 때 앱 안에서 열기) */
+  popupUrl: string | null;
+}
+export type UwPrepare = { ok: true; plan: UwPlan } | { ok: false; reason: string; popupUrl?: string; fallback?: boolean };
+
+/** 무인예약 준비 (조회만): 권별 표 → 그 기기 도서관의 대출가능 권 → 신청 팝업 → 보낼 폼 */
+export async function prepareUnmanned(account: LibraryAccount, ref: UwRef, manageCode: string): Promise<UwPrepare> {
+  const rows = await uwRows(account, ref);
+  const copy = unmannedCopy(rows, manageCode);
+  if (!copy || copy.service.kind !== 'unmanned') {
+    const any = rows.find((x) => x.manageCode === manageCode);
+    const reason = !any ? '이 도서관에 이 책이 없어요' : any.loanable ? '무인예약 버튼이 없어요 (무인예약 대상이 아닌 자료일 수 있어요)' : '방금 다른 사람이 빌려 갔어요';
+    debugDecision(`의왕 무인예약 권 없음: ${reason}`);
+    return { ok: false, reason };
+  }
+  const popupUrl = unmannedPopupUrl(copy.service.manageCode, copy.service.regNo);
+  const p = await http(popupUrl, { referer: UW_PAGES.search, step: '의왕 무인예약 팝업' });
+  keepForm('의왕 무인예약 팝업', p.body);
+  if (p.url.includes('memberLogin.do') || loginEvidence(p.body).state === 'out') throw new SessionExpired();
+  const block = popupBlock(p.body);
+  if (block) {
+    debugDecision(`의왕 무인예약 팝업 안내로 멈춤: ${maskNames(block)}`);
+    return { ok: false, reason: block, popupUrl };
+  }
+  const form = parseUwForm(p.body);
+  if (!form.action || !isUiwangUrl(form.action)) {
+    debugDecision('의왕 무인예약: 보낼 주소를 못 찾음 → 홈페이지 화면으로');
+    return { ok: false, reason: '신청 화면에서 보낼 주소를 찾지 못했어요', popupUrl, fallback: true };
+  }
+  if (form.choices.length) {
+    debugDecision(`의왕 무인예약: 골라야 할 칸 ${form.choices.map((c) => c.name).join(',')} → 홈페이지 화면으로`);
+    return { ok: false, reason: '신청 화면에서 골라야 할 것이 있어요', popupUrl, fallback: true };
+  }
+  const fields: Record<string, string> = { ...form.fields, regNo: form.fields.regNo ?? copy.service.regNo, manageCode: form.fields.manageCode ?? copy.service.manageCode };
+  for (const a of form.agrees) fields[a] = 'Y';
+  debugDecision(`의왕 무인예약 보낼 준비 됨: ${safePath(form.action)} (값 ${Object.keys(fields).length}개, 동의 ${form.agrees.length}개)`);
+  return { ok: true, plan: { kind: 'unmanned', url: form.action, method: form.method, fields, referer: popupUrl, notes: form.messages, regNo: copy.regNo, manageCode, popupUrl } };
+}
+
+/** 의왕 도서예약 준비 (조회만): 권별 표 → 그 도서관 대출중 권의 예약 버튼 값 */
+export async function prepareUwReserve(account: LibraryAccount, ref: UwRef, manageCode: string): Promise<UwPrepare> {
+  const rows = await uwRows(account, ref);
+  const copy = reserveCopy(rows, manageCode);
+  if (!copy || copy.service.kind !== 'reserve') {
+    const any = rows.filter((x) => x.manageCode === manageCode);
+    const reason = !any.length ? '이 도서관에 이 책이 없어요' : any.some((x) => x.loanable) ? '지금 대출가능해서 예약할 수 없어요 (바로 빌리세요)' : any.every((x) => x.reservationMax != null && (x.reservations ?? 0) >= x.reservationMax) ? '예약이 꽉 찼어요 (한 권에 3명까지)' : '예약 버튼이 없어요';
+    debugDecision(`의왕 예약 권 없음: ${reason}`);
+    return { ok: false, reason };
+  }
+  const s = copy.service;
+  const url = /LoanReservationApplyProc/i.test(s.fn) ? UW_RESERVE_URL2 : UW_RESERVE_URL;
+  return {
+    ok: true,
+    plan: { kind: 'uwReserve', url, method: 'POST', fields: { regCode: s.regCode, regNo: s.regNo, manageCode: s.manageCode, publishFormCode: s.publishFormCode }, referer: UW_PAGES.search, notes: [], regNo: copy.regNo, manageCode, popupUrl: null },
+  };
+}
+
+/** 실제로 보낸다 (사용자가 확인 화면에서 '신청'을 누른 뒤에만) */
+export async function submitUw(account: LibraryAccount, plan: UwPlan): Promise<{ ok: boolean; message: string; loginRequired: boolean }> {
+  if (!isUiwangUrl(plan.url)) return { ok: false, message: '의왕시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
+  await activate(account);
+  const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: plan.kind === 'uwReserve', step: plan.kind === 'unmanned' ? '의왕 무인예약 전송' : '의왕 예약 전송' });
+  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  const res = parseUwResult(r.body);
+  debugDecision(res.ok ? '의왕 신청 성공으로 판단' : `의왕 신청 실패로 판단: ${maskNames(res.message)}`);
+  if (!res.loginRequired) await saveSession(account.id, await captureCookies('uiwang'));
+  return res;
+}
+
+/** 서버 결과에 권별 표 값이 없을 때(예전 캐시): 폰에서 의왕 검색을 한 번 해서 그 도서관 권의 값을 찾는다 */
+export async function findUwRef(account: LibraryAccount, book: { title: string; authors: string[]; isbn13: string | null }, libraryId: string): Promise<UwRef | null> {
+  await activate(account);
+  const r = await http(uiwangSearchUrl(book.title), { referer: `${UW_HOST}/jungang/index.do`, step: '의왕 검색' });
+  const same = parseUiwangSearch(r.body).items.filter((c) => matchesBook(c, book));
+  const hit = same.find((c) => c.ref && libraryBySiteName(c.library, 'uiwang')?.id === libraryId) ?? same.find((c) => c.ref);
+  return hit?.ref ?? null;
+}
+
+/** 의왕 홈페이지 화면을 그 계정 로그인으로 앱 안에서 연다 (앱이 못 할 때) */
+export const openUiwangInApp = (account: LibraryAccount, url: string) => openInApp(account, url);

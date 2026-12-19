@@ -169,11 +169,13 @@ export function planAutoApply(
 }
 
 /** 알림 한 줄 요약: "소년이 온다 · 혼모노 신청했어요, 12/24쯤 도착 / 1권은 다음 주로" */
-export function summarizeRun(results: { title: string; done: 'applied' | 'reserved' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped'; note?: string }[], arrival: string | null): string {
+export function summarizeRun(results: { title: string; done: 'applied' | 'reserved' | 'unmanned' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped'; note?: string }[], arrival: string | null): string {
   const pick = (k: string) => results.filter((r) => r.done === k);
   const parts: string[] = [];
   const applied = pick('applied');
   if (applied.length) parts.push(`${applied.map((r) => r.title).join(' · ')} 신청했어요${arrival ? `, ${arrival}` : ''}`);
+  const un = pick('unmanned');
+  if (un.length) parts.push(`${un.map((r) => r.title).join(' · ')} 의왕 무인예약했어요`);
   const reserved = pick('reserved');
   if (reserved.length) parts.push(`${reserved.map((r) => r.title).join(' · ')} 예약했어요`);
   const walk = pick('walkIn');

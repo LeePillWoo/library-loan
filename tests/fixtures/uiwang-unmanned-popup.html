@@ -1,0 +1,15 @@
+<!-- 가짜 무인예약 신청 팝업 (실제 구조는 로그인 뒤에만 보임 — 기기에서 디버그 기록으로 확인 후 고친다). 이름·번호는 지어낸 값 -->
+<html><head><script>
+function fnUnmannedApplyProc(){ if(!$('#agreeYn').is(':checked')){ alert('유의사항에 동의해 주세요.'); return; } var f=document.applyForm; f.action='/unmanned/unmannedApplyProc.do'; f.submit(); }
+</script></head><body>
+<h2>무인예약신청</h2>
+<form name="applyForm" id="applyForm" method="post">
+<input type="hidden" name="regNo" value="CLJ000031307">
+<input type="hidden" name="manageCode" value="MC">
+<input type="hidden" name="userKey" value="1234567">
+<table><tr><th>신청자</th><td>홍길동</td></tr><tr><th>휴대폰</th><td><input type="text" name="handPhone" value="010-0000-0000"></td></tr>
+<tr><th>수령 도서관</th><td>글로벌도서관 무인예약대출기</td></tr></table>
+<p>전날 17시부터 당일 17시까지 신청한 도서는 17시에 넣어 다음 날 17시까지 보관합니다.</p>
+<label><input type="checkbox" name="agreeYn" id="agreeYn" value="Y"> 유의사항에 동의합니다</label>
+<button type="button" onclick="fnUnmannedApplyProc(); return false;">신청</button>
+</form></body></html>

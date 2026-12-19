@@ -16,7 +16,6 @@ import org.json.JSONObject;
  */
 @CapacitorPlugin(name = "AutoLogin")
 public class AutoLoginPlugin extends Plugin {
-    private static final String LIB_HOST = LoginSession.LIB_HOST;
 
     private static String credKey(String accountId) {
         return LoginSession.credKey(accountId);
@@ -65,7 +64,7 @@ public class AutoLoginPlugin extends Plugin {
     public void login(PluginCall call) {
         String accountId = call.getString("accountId");
         String startUrl = call.getString("startUrl", "");
-        if (!validId(accountId) || startUrl == null || !startUrl.startsWith(LIB_HOST)) {
+        if (!validId(accountId) || !LoginSession.validStart(startUrl)) {
             call.reject("잘못된 요청");
             return;
         }

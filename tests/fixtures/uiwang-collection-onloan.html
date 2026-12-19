@@ -1,0 +1,910 @@
+
+<script>
+$(function(){
+	// 소장정보 도서관별 구분 view/hide
+	$('.thisBook-libraryselecter .allLibN').attr("title","선택됨");
+	// 전체도서관 클릭시
+	$('.thisBook-libraryselecter .allLibN').on("click", function(){
+		$(this).addClass("on").attr("title","선택됨");
+		$('.thisBook-libraryList tbody tr').css('display','table-row').removeClass("active");
+		$('.thisBook-libraryselecter > .libN').removeClass('on').removeAttr("title");
+
+		//대출가능도서만 보기 활성화
+		if($('.libListMore').hasClass("on")) {
+			  $(".loanN").hide();
+	    }
+	});
+
+	// 각 도서관 클릭시
+	$('.thisBook-libraryselecter > .libN').on("click", function(){
+		// 전체도서관 체크해제
+		if($('.thisBook-libraryselecter .allLibN').hasClass("on")) {
+			$('.thisBook-libraryselecter .allLibN').removeClass("on").removeAttr("title");
+			$('.thisBook-libraryList tbody tr').css('display','none');
+		}
+		var name = $(this).data("name");
+		if(!$(this).hasClass("on")) {
+			$(this).addClass("on").attr("title","선택됨");
+			$('.thisBook-libraryList tbody tr' + '.' + name).css('display','table-row').addClass("active");
+
+			//대출가능도서만 보기 활성화
+			if($('.libListMore').hasClass("on")) {
+				$('.thisBook-libraryList tbody tr' + '.' + name + '.loanN').css('display','none');
+		    }
+		}
+		else {
+			$(this).removeClass("on").removeAttr("title");
+			$('.thisBook-libraryList tbody tr' + '.' + name).css('display','none').removeClass("active");
+		}
+		// 도서관 체크 없을시 전체도서관 체크
+		if(!$('.thisBook-libraryselecter > .libN').hasClass("on")) {
+			$('.thisBook-libraryselecter .allLibN').addClass("on").attr("title","선택됨");
+			$('.thisBook-libraryList tbody tr').css('display','table-row').removeClass("active");
+
+			//대출가능도서만 보기 활성화
+			if($('.libListMore').hasClass("on")) {
+				$('.thisBook-libraryList tbody tr.loanN').css('display','none');
+		    }
+
+		}
+	});
+
+	// 소장정보 도서관 리스트 높이조절
+	$('.listDropdown').find("span").text("도서관 리스트 더보기 비활성화됨");
+	/*
+	$('.listDropdown').on("click", function(){
+		if(!$(this).hasClass("on")) {
+			$(this).addClass('on').find("span").text("도서관 리스트 더보기 활성화됨");
+			$('.thisBook-libraryselecter').addClass('open');
+		} else {
+			$(this).removeClass('on').find("span").text("도서관 리스트 더보기 비활성화됨");
+			$('.thisBook-libraryselecter').removeClass('open');
+		}
+	});
+	*/
+	/* 대출가능도서만 보기 */
+	$(".libListMore").on("click", function(){
+	    $(this).toggleClass("on");
+	    if($(this).hasClass("on")) {
+	        $(".loanN").hide();
+	    } else if($('.thisBook-libraryList tbody tr.loanN').hasClass("active")) {
+			$(".loanN.active").show();
+		} else {
+	        $(".loanN").show();
+	    }
+	});
+});
+</script>
+<div class="thisBook-libraryselecter">
+	<button type="button" class="listDropdown"><span>도서관 리스트 더보기 비활성화</span></button>
+	<p><button type="button" class="allLibN on">전체 도서관</button></p>
+	
+		<button type="button" class="libN MA" data-name="MA">중앙책마루</button>
+	
+		<button type="button" class="libN MB" data-name="MB">내손글마루</button>
+	
+		<button type="button" class="libN MC" data-name="MC">글로벌</button>
+	
+		<button type="button" class="libN MD" data-name="MD">오전빛고운</button>
+	
+		<button type="button" class="libN ME" data-name="ME">부곡글고운</button>
+	
+		<button type="button" class="libN MF" data-name="MF">내손책고운</button>
+	
+		<button type="button" class="libN MG" data-name="MG">청계참고운</button>
+	
+		<button type="button" class="libN MH" data-name="MH">청계숲고운</button>
+	
+		<button type="button" class="libN MJ" data-name="MJ">포일어울림</button>
+	
+		<button type="button" class="libN MK" data-name="MK">백운호수</button>
+	
+		<button type="button" class="libN ML" data-name="ML">왕송호수</button>
+	
+		<button type="button" class="libN NB" data-name="NB">행복</button>
+	
+		<button type="button" class="libN NC" data-name="NC">더샵캐슬</button>
+	
+		<button type="button" class="libN ND" data-name="ND">백합작은</button>
+	
+		<button type="button" class="libN NE" data-name="NE">대명구름채</button>
+	
+		<button type="button" class="libN NF" data-name="NF">이음</button>
+	
+		<button type="button" class="libN NG" data-name="NG">사통이네</button>
+	
+		<button type="button" class="libN NH" data-name="NH">숲속옹달샘</button>
+	
+		<button type="button" class="libN NI" data-name="NI">라포레푸른</button>
+	
+		<button type="button" class="libN NJ" data-name="NJ">초평엘리프</button>
+	
+		<button type="button" class="libN NK" data-name="NK">진달래아파트</button>
+	
+	<div class="loanPossible">
+		<a href="#check" class="libListMore">대출가능도서만 보기</a>
+	</div>
+</div>
+
+<div class="thisBook-libraryList">
+	<div class="tblWrap scrollTable respon">
+		<table class="tbl">
+			<caption>이 책의 정보 및 소장 도서관 정보</caption>
+			<colgroup>
+				<col>
+				<col>
+				<col>
+				<col>
+				<col>
+				<col>
+				<col style="width: 150px;">
+			</colgroup>
+			<thead>
+				<tr>
+					<th scope="col">도서관</th>
+					<th scope="col">대출상태</th>
+					<th scope="col">청구기호</th>
+					<th scope="col">등록번호</th>
+					<th scope="col">딸림자료</th>
+					<th scope="col">반납예정일</th>
+					<th scope="col">서비스</th>
+				</tr>
+			</thead>
+			<tbody>
+				
+					<tr class="MA loanN">
+						<td><strong>[중앙책마루]</strong><br>[중앙]문헌정보실</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)<br>예약: 0명/3명
+						</td>
+						<td>
+							813.7-한12ㅅ=3
+							<button type="button" onclick="fnCallNoPrintPop(976718567, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>AUM000141868</td>
+						<td></td>
+						<td>
+							2027-01-02
+						</td>
+						<td>
+							
+												<button type="button" onclick="alert('로그인 후 이용하시기 바랍니다.'); return false;" class="apply apply-3">도서예약신청</button>
+											
+						</td>
+					</tr>
+				
+					<tr class="MB loanN">
+						<td><strong>[내손글마루]</strong><br>[내손]문헌정보실2(4층)</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)<br>예약: 0명/3명
+						</td>
+						<td>
+							813.7-한12ㅅ=4
+							<button type="button" onclick="fnCallNoPrintPop(1018873993, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>BEM000180289</td>
+						<td></td>
+						<td>
+							2026-12-22
+						</td>
+						<td>
+							
+												<button type="button" onclick="alert('로그인 후 이용하시기 바랍니다.'); return false;" class="apply apply-3">도서예약신청</button>
+											
+						</td>
+					</tr>
+				
+					<tr class="MC loanN">
+						<td><strong>[글로벌]</strong><br>[글로벌]에듀룸</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)<br>예약: 0명/3명
+						</td>
+						<td>
+							813.7-한12ㅅ=6
+							<button type="button" onclick="fnCallNoPrintPop(1019940464, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>CLM000016266</td>
+						<td></td>
+						<td>
+							2027-01-02
+						</td>
+						<td>
+							
+												<button type="button" onclick="alert('로그인 후 이용하시기 바랍니다.'); return false;" class="apply apply-3">도서예약신청</button>
+											
+						</td>
+					</tr>
+				
+					<tr class="MC loanN">
+						<td><strong>[글로벌]</strong><br>[글로벌]에듀룸</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)<br>예약: 0명/3명
+						</td>
+						<td>
+							813.7-한12ㅅ=5
+							<button type="button" onclick="fnCallNoPrintPop(1019940150, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>CLM000016265</td>
+						<td></td>
+						<td>
+							2027-01-02
+						</td>
+						<td>
+							
+												<button type="button" onclick="alert('로그인 후 이용하시기 바랍니다.'); return false;" class="apply apply-3">도서예약신청</button>
+											
+						</td>
+					</tr>
+				
+					<tr class="MD loanY">
+						<td><strong>[오전빛고운]</strong><br>[오전빛고운]오전빛고운</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ=3
+							<button type="button" onclick="fnCallNoPrintPop(1018668879, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>DOM000004794</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MD loanY">
+						<td><strong>[오전빛고운]</strong><br>[오전빛고운]오전빛고운</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(909134527, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>DOM000001373</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MD loanY">
+						<td><strong>[오전빛고운]</strong><br>[오전빛고운]오전빛고운</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(953439664, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>DOM000003484</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="ME loanY">
+						<td><strong>[부곡글고운]</strong><br>[부곡글고운]부곡글고운</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(1018669666, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>EBJ000040688</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="ME loanY">
+						<td><strong>[부곡글고운]</strong><br>[부곡글고운]부곡글고운</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(911328507, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>EBJ000028329</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MF loanY">
+						<td><strong>[내손책고운]</strong><br>[내손책고운]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(911587513, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>FNM000002527</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MG loanY">
+						<td><strong>[청계참고운]</strong><br>[청계참고운]아동실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(909852901, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>GCM000002195</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MH loanY">
+						<td><strong>[청계숲고운]</strong><br>[청계숲고운]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(943156348, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>HAM000001183</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MH loanY">
+						<td><strong>[청계숲고운]</strong><br>[청계숲고운]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(1018906452, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>HAM000003519</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MJ loanN">
+						<td><strong>[포일어울림]</strong><br>[포일어울림]스마트도서관</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)
+						</td>
+						<td>
+							스마트일반 813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(965808151, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>JSB000000182</td>
+						<td></td>
+						<td>
+							2026-12-14
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MJ loanN">
+						<td><strong>[포일어울림]</strong><br>[포일어울림]일반자료실</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)<br>예약: 0명/3명
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(959299775, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>IPM000002903</td>
+						<td></td>
+						<td>
+							2027-01-02
+						</td>
+						<td>
+							
+												<button type="button" onclick="alert('로그인 후 이용하시기 바랍니다.'); return false;" class="apply apply-3">도서예약신청</button>
+											
+						</td>
+					</tr>
+				
+					<tr class="MJ loanN">
+						<td><strong>[포일어울림]</strong><br>[포일어울림]일반자료실</td>
+						<td>
+							<strong>대출불가</strong>
+							(대출중)<br>예약: 0명/3명
+						</td>
+						<td>
+							813.7-한12ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(1018748487, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>IPM000011674</td>
+						<td></td>
+						<td>
+							2026-12-24
+						</td>
+						<td>
+							
+												<button type="button" onclick="alert('로그인 후 이용하시기 바랍니다.'); return false;" class="apply apply-3">도서예약신청</button>
+											
+						</td>
+					</tr>
+				
+					<tr class="MK loanY">
+						<td><strong>[백운호수]</strong><br>[백운호수]보존서고</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(977229352, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>KBM000001551</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="MK loanY">
+						<td><strong>[백운호수]</strong><br>[백운호수]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(1019388378, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>KBM000008477</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="ML loanY">
+						<td><strong>[왕송호수]</strong><br>[왕송호수]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1018466693, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>LEM000001401</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NB loanY">
+						<td><strong>[행복]</strong><br>[행복]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1018932171, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NBA000003817</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NB loanY">
+						<td><strong>[행복]</strong><br>[행복]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1018932194, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NBA000003821</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NB loanY">
+						<td><strong>[행복]</strong><br>[행복]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(996369793, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NBA000001812</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NB loanY">
+						<td><strong>[행복]</strong><br>[행복]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1018932182, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NBA000003819</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NB loanY">
+						<td><strong>[행복]</strong><br>[행복]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1018932189, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NBA000003820</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NB loanY">
+						<td><strong>[행복]</strong><br>[행복]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1018932177, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NBA000003818</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NC loanY">
+						<td><strong>[더샵캐슬]</strong><br>[의왕더샵]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.7-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1034428680, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NLA000000658</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="ND loanY">
+						<td><strong>[백합작은]</strong><br>[백합]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1022508924, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NDA000005475</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NE loanY">
+						<td><strong>[대명구름채]</strong><br>[대명구름채]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1021015690, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NEA000008244</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NF loanY">
+						<td><strong>[이음]</strong><br>[이음]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.6-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1026338695, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NFA000005070</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NG loanY">
+						<td><strong>[사통이네]</strong><br>[사통이네]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1015180799, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NGA000002933</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NH loanY">
+						<td><strong>[숲속옹달샘]</strong><br>[숲속옹달샘]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(1018905359, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NHM000002696</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NH loanY">
+						<td><strong>[숲속옹달샘]</strong><br>[숲속옹달샘]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(987115978, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NHM000000381</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NI loanY">
+						<td><strong>[라포레푸른]</strong><br>[푸른]일반자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1007158003, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NIA000000593</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NJ loanY">
+						<td><strong>[초평엘리프]</strong><br>[초평엘리프]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.62-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1010841993, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NJA000000269</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NK loanY">
+						<td><strong>[진달래아파트]</strong><br>[진달래]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.6-지67ㅅ=2
+							<button type="button" onclick="fnCallNoPrintPop(1031328451, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NKA000008210</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NK loanY">
+						<td><strong>[진달래아파트]</strong><br>[진달래]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813-한12ㅅ
+							<button type="button" onclick="fnCallNoPrintPop(1031308286, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NKA000004378</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+					<tr class="NK loanY">
+						<td><strong>[진달래아파트]</strong><br>[진달래]자료실</td>
+						<td>
+							<strong>대출가능</strong>
+							(비치중)
+						</td>
+						<td>
+							813.6-지67ㅅ=3
+							<button type="button" onclick="fnCallNoPrintPop(1031328469, 'BO', 'WEB'); return false;" title="새창열림" class="print"><span class="blind">위치출력</span></button>
+						</td>
+						<td>NKA000008213</td>
+						<td></td>
+						<td>
+							-
+						</td>
+						<td>
+							
+						</td>
+					</tr>
+				
+			</tbody>
+		</table>
+	</div>
+</div>
