@@ -6,19 +6,34 @@
 import { text, normTitle } from './html.ts';
 import { ANYANG_HOST, TITLE, alerts, isLoginRequired, maskNames, parseRows, pick, type ApplyResult } from './anyang-mypage.ts';
 
-export type ActionKind = 'renew' | 'cancelInterloan' | 'cancelReservation';
+export type ActionKind = 'renew' | 'cancelInterloan' | 'cancelReservation' | 'cancelUnmanned';
 
 /** 스크립트가 보내는 곳 (경로는 화면 스크립트에서 읽는다. 여기엔 파일 이름만) */
 export const ACTION_FILES: Record<ActionKind, string> = {
   renew: 'returnDelayProc.do',
   cancelInterloan: 'mutualLoanCancelProc.do',
   cancelReservation: 'reservationCancelProc.do',
+  /** 의왕 무인예약 취소 (실제 이름 모름. 아래 ACTION_FILE_RE 로 비슷한 이름도 본다) */
+  cancelUnmanned: 'unmannedCancelProc.do',
 };
+
+/**
+ * 같은 동작으로 보는 주소 글자. 안양과 의왕은 같은 솔루션이라 이름이 같을 것으로 보지만,
+ * 의왕 로그인 뒤 화면은 아직 못 봤으므로 흔한 변형까지 받는다(앞에 다른 낱말이 붙으면 다른 동작: unmannedReservationCancel ≠ reservationCancel).
+ */
+const ACTION_FILE_RE: Record<ActionKind, RegExp> = {
+  renew: /(?:^|\/)(?:returnDelay|loanDelay|loanExtend|returnExtend)\w*Proc\.do/i,
+  cancelInterloan: /(?:^|\/)mutualLoanCancelProc\.do/i,
+  cancelReservation: /(?:^|\/)(?:loanReservation|reservation)Cancel\w*Proc\.do/i,
+  cancelUnmanned: /(?:^|\/)unmanned\w*Cancel\w*\.do|(?:^|\/)\w*Cancel\w*Unmanned\w*\.do/i,
+};
+const isActionFile = (kind: ActionKind, s: string | null | undefined) => !!s && ACTION_FILE_RE[kind].test(s);
 
 export const ACTION_NAMES: Record<ActionKind, string> = {
   renew: '반납연기',
   cancelInterloan: '상호대차 취소',
   cancelReservation: '예약 취소',
+  cancelUnmanned: '무인예약 취소',
 };
 
 // ---------- 작은 JS 읽기 도구 (문자열 안의 괄호·쉼표는 건너뛴다) ----------
@@ -473,7 +488,6 @@ function contextOf(before: string): { via: ScriptAction['via'] | 'var'; method?:
 }
 
 function analyze(def: FnDef, kind: ActionKind, html: string, forms: PageForm[], pageUrl: string): ScriptAction | null {
-  const file = ACTION_FILES[kind];
   const body = def.body;
   // 지역 변수 · 폼 별칭
   const locals = new Map<string, string>();
@@ -488,7 +502,7 @@ function analyze(def: FnDef, kind: ActionKind, html: string, forms: PageForm[], 
   const refs = formRefs(body, aliasForms);
 
   // 주소 글자
-  const lit = stringLiterals(body).find((s) => s.value.includes(file)) ?? null;
+  const lit = stringLiterals(body).find((s) => isActionFile(kind, s.value)) ?? null;
   let urlExpr: string | null = null;
   let ctxInfo: ReturnType<typeof contextOf> = null;
   let urlEnd = -1;
@@ -510,7 +524,7 @@ function analyze(def: FnDef, kind: ActionKind, html: string, forms: PageForm[], 
   } else {
     // 주소가 폼 action 에만 있고 함수는 그 폼을 보낸다
     const f = findForm(refs.submit);
-    if (!f || !f.action?.includes(file)) return null;
+    if (!f || !isActionFile(kind, f.action)) return null;
     urlExpr = JSON.stringify(f.action);
     ctxInfo = { via: 'form' };
   }
@@ -637,9 +651,13 @@ function findRow(rows: RowActions[], row: string | number): RowActions[] | strin
  * 화면 HTML + 책(제목 또는 줄 번호) + 동작 → 보낼 요청.
  * 모든 값을 확실히 채웠을 때만 ok. 아니면 짧은 이유 (→ 앱은 홈페이지 화면을 앱 안 브라우저로 연다).
  */
-export function buildAction(html: string, row: string | number, kind: ActionKind, pageUrl = `${ANYANG_HOST}/`): BuiltAction {
+export function buildAction(html: string, row: string | number, kind: ActionKind, pageUrl = `${ANYANG_HOST}/`, opts: { allowUrl?: (url: string) => boolean } = {}): BuiltAction {
   const name = ACTION_NAMES[kind];
-  const defs = scriptActions(html, pageUrl).filter((a) => a.kind === kind);
+  const allowUrl = opts.allowUrl ?? isAnyangUrl;
+  const all = scriptActions(html, pageUrl);
+  let defs = all.filter((a) => a.kind === kind);
+  // 무인예약 줄에 따로 취소 함수가 없으면 예약 취소 함수를 같이 쓰는 것으로 본다 (그 줄에 그 버튼이 있을 때만)
+  if (!defs.length && kind === 'cancelUnmanned') defs = all.filter((a) => a.kind === 'cancelReservation');
   if (!defs.length) return { ok: false, reason: `화면에서 ${name} 기능을 찾지 못했어요` };
   const found = findRow(rowActions(html), row);
   if (typeof found === 'string') return { ok: false, reason: found };
@@ -649,7 +667,7 @@ export function buildAction(html: string, row: string | number, kind: ActionKind
   const target = candidates[0]!;
   const call = target.calls.find((c) => defs.some((d) => d.fn === c.fn))!;
   const def = defs.find((d) => d.fn === call.fn)!;
-  if (!isAnyangUrl(def.url)) return { ok: false, reason: '도서관 홈페이지가 아닌 주소라 보내지 않아요' };
+  if (!allowUrl(def.url)) return { ok: false, reason: '도서관 홈페이지가 아닌 주소라 보내지 않아요' };
   if (!def.fields.length) return { ok: false, reason: '보낼 값을 스크립트에서 찾지 못했어요' };
   const fields: Record<string, string> = {};
   for (const f of def.fields) {

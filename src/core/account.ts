@@ -46,31 +46,115 @@ export interface AccountQuota {
   /** 상호대차 신청을 막는 이유 (비어 있으면 신청 가능) */
   interloanBlocks: string[];
   reservationBlocks: string[];
+  /** 무인예약대출 (의왕만. 안양은 0) */
+  activeUnmanned: number;
+  unmannedLeft: number;
+  unmannedBlocks: string[];
+  /** 대출 한도가 찬 도서관 이름 (의왕: 도서관마다 한도. 대출 + 진행 중 무인예약) */
+  fullLibraries: string[];
 }
+
+/** 의왕 무인예약 줄이 아직 진행 중인지 (취소·대출 끝난 건 빼고) */
+const unmannedActive = (r: ReservationItem) => r.active && !/취소|거절|반려|미수령|만료|대출완료|대출됨|수령완료/.test(r.status ?? '');
 
 /**
  * 규정(config/rules.json):
- * - 상호대차 1인 3권 이하, 대출 한도 5권에 포함 (대출 + 진행 중 상호대차 ≤ 5)
- * - 예약 1인 2권
+ * - 안양: 상호대차 1인 3권 이하, 대출 한도 5권에 포함 (대출 + 진행 중 상호대차 ≤ 5), 예약 1인 2권
+ * - 의왕(rules.site 'uiwang'): 도서관마다 1인 5권, 예약 1인 2권(무인예약 줄은 빼고), 무인예약 1인 3권, 상호대차는 앱에서 안 함
  * - 연체 중이거나 대출 정지면 신청 불가
  */
 export function accountQuota(s: MyLibraryStatus, todayIso: string, rules: Rules = RULES): AccountQuota {
+  const uw = rules.site === 'uiwang';
   const loans = s.loans.length;
   const overdue = s.loans.filter((l) => l.overdueDays > 0 || (l.dueDate != null && l.dueDate < todayIso));
   const activeInterloans = s.interloans.filter((i) => i.active).length;
-  const activeReservations = s.reservations.filter((r) => r.active).length;
-  const interloanLeft = Math.max(0, Math.min(rules.interloanMax - activeInterloans, rules.loanMax - loans - activeInterloans));
-  const reservationLeft = Math.max(0, rules.reservationMax - activeReservations);
+  const activeReservations = s.reservations.filter((r) => r.active && !(uw && r.unmanned)).length;
+  const unmannedRows = uw ? s.reservations.filter((r) => r.unmanned && unmannedActive(r)) : [];
+  const activeUnmanned = unmannedRows.length;
   const common: string[] = [];
   if (s.suspendedUntil && s.suspendedUntil >= todayIso)
     common.push(s.suspendedUntil.startsWith('9999') ? '대출 정지 중이에요' : `대출 정지 중이에요 (${s.suspendedUntil}까지)`);
   if (overdue.length) common.push(`연체 중인 책이 ${overdue.length}권 있어요 (${overdue[0]!.title}${overdue.length > 1 ? ' 외' : ''})`);
+  const reservationLeft = Math.max(0, rules.reservationMax - activeReservations);
+  const reservationBlocks = [...common];
+  if (activeReservations >= rules.reservationMax) reservationBlocks.push(`예약은 1인 ${rules.reservationMax}권까지예요`);
+
+  if (uw) {
+    // 도서관마다 한도: 그 도서관 대출 + 진행 중 무인예약(기기에서 빌리면 대출이 된다)
+    const per = new Map<string, number>();
+    for (const l of s.loans) if (l.library) per.set(l.library, (per.get(l.library) ?? 0) + 1);
+    for (const r of unmannedRows) if (r.library) per.set(r.library, (per.get(r.library) ?? 0) + 1);
+    const fullLibraries = [...per].filter(([, n]) => n >= rules.loanMax).map(([k]) => k);
+    const max = rules.unmannedMax ?? 0;
+    const unmannedBlocks = [...common];
+    if (activeUnmanned >= max) unmannedBlocks.push(`무인예약은 1인 ${max}권까지예요 (지금 ${activeUnmanned}권)`);
+    return {
+      loans,
+      overdue,
+      activeInterloans: 0,
+      activeReservations,
+      interloanLeft: 0,
+      reservationLeft,
+      interloanBlocks: ['의왕 계정은 앱에서 상호대차를 하지 않아요'],
+      reservationBlocks,
+      activeUnmanned,
+      unmannedLeft: Math.max(0, max - activeUnmanned),
+      unmannedBlocks,
+      fullLibraries,
+    };
+  }
+
+  const interloanLeft = Math.max(0, Math.min(rules.interloanMax - activeInterloans, rules.loanMax - loans - activeInterloans));
   const interloanBlocks = [...common];
   if (activeInterloans >= rules.interloanMax) interloanBlocks.push(`상호대차는 1인 ${rules.interloanMax}권까지예요 (진행 ${activeInterloans}권)`);
   else if (loans + activeInterloans >= rules.loanMax) interloanBlocks.push(`대출 한도 ${rules.loanMax}권이 찼어요 (대출 ${loans} + 상호대차 ${activeInterloans})`);
-  const reservationBlocks = [...common];
-  if (activeReservations >= rules.reservationMax) reservationBlocks.push(`예약은 1인 ${rules.reservationMax}권까지예요`);
-  return { loans, overdue, activeInterloans, activeReservations, interloanLeft, reservationLeft, interloanBlocks, reservationBlocks };
+  return {
+    loans,
+    overdue,
+    activeInterloans,
+    activeReservations,
+    interloanLeft,
+    reservationLeft,
+    interloanBlocks,
+    reservationBlocks,
+    activeUnmanned: 0,
+    unmannedLeft: 0,
+    unmannedBlocks: [],
+    fullLibraries: loans + activeInterloans >= rules.loanMax ? ['안양시 도서관'] : [],
+  };
+}
+
+/** 그 도서관 대출 한도가 찼는지 (의왕 도서관 이름은 '내손도서관'·'내손글마루'처럼 달라서 앞 두 글자로도 맞춘다) */
+export function libraryFull(q: AccountQuota, libraryName: string | null | undefined): string | null {
+  if (!libraryName) return null;
+  const short = (s: string) => s.replace(/\s/g, '').replace(/(시립|공공)?(도서관|책마루|글마루|책고운|글고운|빛고운)$/, '');
+  const hit = q.fullLibraries.find((n) => n === libraryName || (short(n).length >= 2 && short(n) === short(libraryName)));
+  return hit ? `${hit} 대출 한도가 찼어요` : null;
+}
+
+export interface RenewInfo {
+  /** 연장할 수 없는 이유 (null 이면 홈페이지 버튼이 있을 때 연장 가능) */
+  block: string | null;
+  /** 연장하면 바뀌는 반납예정일 (renewDays 를 알 때만) */
+  newDue: string | null;
+}
+
+/**
+ * 반납연기(대출 연장) 미리 보기. 실제로 되는지는 홈페이지 버튼이 정한다(예약자 있음 등은 화면만 안다).
+ * 의왕: 권당 1회 7일(반납예정일부터), 대출 당일·연체·다른 사람이 예약한 책은 안 됨.
+ */
+export function renewInfo(l: LoanItem, todayIso: string, rules: Rules = RULES): RenewInfo {
+  const plus = (iso: string, n: number) => {
+    const d = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n));
+    return d.toISOString().slice(0, 10);
+  };
+  const newDue = l.dueDate && rules.renewDays ? plus(l.dueDate, rules.renewDays) : null;
+  let block: string | null = null;
+  if (l.overdueDays > 0 || (l.dueDate != null && l.dueDate < todayIso)) block = '연체 중이라 연장할 수 없어요';
+  else if (rules.noRenewOnLoanDay && l.loanDate === todayIso) block = '빌린 날에는 연장할 수 없어요';
+  else if (rules.renewMax === 1 && /연기|연장/.test(l.status ?? '')) block = '이미 한 번 연장했어요';
+  else if (/예약/.test(l.status ?? '')) block = '다른 사람이 예약한 책이라 연장할 수 없어요';
+  return { block, newDue };
 }
 
 /** 비교용 제목 (공백·부제·문장부호 무시) */

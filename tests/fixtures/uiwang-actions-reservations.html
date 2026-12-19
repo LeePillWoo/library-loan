@@ -1,0 +1,26 @@
+<!-- 가짜 데이터: 의왕시 도서관 실제 계정 화면이 아님. 예약현황(도서예약 + 무인예약 같은 화면) + 취소 버튼 구조만 흉내.
+     마이페이지 메뉴에 무인예약 현황이 따로 없어(공개 메뉴, 2026-12-19) 예약현황에 함께 나온다고 본다.
+     무인예약은 기기에 넣기 전(신청)에만 취소 버튼이 있다고 본다. -->
+<a href="/intro/logout.do">로그아웃</a>
+<table class="tbl_list">
+  <caption>예약현황</caption>
+  <thead><tr><th>번호</th><th>구분</th><th>서명</th><th>소장도서관</th><th>예약일</th><th>예약상태</th><th>취소</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>도서예약</td><td><a href="#">마당을 나온 암탉</a></td><td>중앙책마루</td><td>2026.12.15</td><td>예약중(1순위)</td>
+      <td><button type="button" onclick="fnReservationCancel('RV70001', 'MA'); return false;">예약취소</button></td></tr>
+    <tr><td>2</td><td>무인예약</td><td><a href="#">긴긴밤</a></td><td>글로벌</td><td>2026.12.19</td><td>신청</td>
+      <td><button type="button" onclick="fnUnmannedCancel('UM50001'); return false;">신청취소</button></td></tr>
+    <tr><td>3</td><td>무인예약</td><td><a href="#">푸른 사자 와니니</a></td><td>내손글마루</td><td>2026.12.18</td><td>투입완료</td><td>-</td></tr>
+  </tbody>
+</table>
+<script type="text/javascript">
+  function fnReservationCancel(reservationKey, manageCode) {
+    if (!confirm('예약을 취소하시겠습니까?')) return false;
+    $.post("/loan/reservationCancelProc.do", { reservationKey: reservationKey, manageCode: manageCode }, function (res) { alert(res.msg); location.reload(); }, "json");
+  }
+  function fnUnmannedCancel(unmannedKey) {
+    if (!confirm('무인예약 신청을 취소하시겠습니까?')) return false;
+    $.ajax({ url: "/unmanned/unmannedApplyCancelProc.do", type: "post", data: { unmannedKey: unmannedKey }, dataType: "json",
+      success: function (res) { alert(res.msg); location.reload(); } });
+  }
+</script>

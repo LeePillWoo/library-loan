@@ -8,6 +8,8 @@
 //   fnLoanReservationApply(regCode, regNo, manageCode, publishFormCode) → POST /loan/reservationApplyProc.do (JSON {msg}).
 // 로그인 뒤 실제 버튼·팝업 구조는 아직 못 봤다 → 버튼은 onclick 함수 이름으로, 팝업은 일반 폼으로 읽고 구조는 디버그 기록에 남긴다.
 import { dotDate, text } from './html.ts';
+import { UIWANG_RULES } from '../core/quota.ts';
+import { buildAction, type ActionKind, type BuiltAction } from './anyang-actions.ts';
 
 export const UW_HOST = 'https://www.uwlib.or.kr';
 
@@ -60,16 +62,16 @@ export const UW_MANAGE: Record<string, string> = {
 };
 export const manageCodeOf = (libraryId: string) => Object.entries(UW_MANAGE).find(([, id]) => id === libraryId)?.[0] ?? null;
 
-/** 무인예약대출 규정 (안내 화면, 2026-12-19) */
+/** 무인예약대출 규정 (안내 화면, 2026-12-19). 권수·대출 일수는 config/rules.json 의 uiwang 칸 */
 export const UNMANNED_RULES = {
-  max: 3,
+  max: UIWANG_RULES.unmannedMax!,
   /** 전날 17시 ~ 오늘 17시 신청분을 17시에 넣고, 다음 날 17시까지 보관 */
   loadHour: 17,
   noShowBan: '3개월 안에 3번 안 찾아가면 90일 동안 못 써요 (가족 포함)',
-  loanDays: 14,
+  loanDays: UIWANG_RULES.loanDays,
 };
-/** 의왕 도서예약 규정 */
-export const UW_RESERVE_RULES = { max: 2, perBook: 3, keepOpenDays: 3 };
+/** 의왕 도서예약 규정 (config/rules.json 의 uiwang 칸) */
+export const UW_RESERVE_RULES = { max: UIWANG_RULES.reservationMax, perBook: UIWANG_RULES.reservationPerBook!, keepOpenDays: UIWANG_RULES.reservationKeepOpenDays! };
 
 /** 검색 결과 한 권의 권별 표를 받을 값 (fnCollectionBookList 인자) */
 export interface UwRef {
@@ -308,4 +310,27 @@ export function unmannedLoadDay(at: Date): string {
   if (kst.getUTCHours() < UNMANNED_RULES.loadHour) return day;
   const [y, m, d] = day.split('-').map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+}
+
+// ---------- 내 서재 버튼: 반납연기·예약 취소·무인예약 취소 (앱 안에서) ----------
+// 조사(2026-12-19, 공개 안내 화면): '홈페이지 내서재 > 대출현황의 반납연기 버튼으로 연장'(권당 1회 7일, 대출 당일·연체·예약된 책 안 됨).
+// 예약·무인예약은 '예약현황' 한 화면(마이페이지에 무인예약 현황 메뉴가 따로 없음). 무인예약은 기기에 넣기 전에만 취소된다.
+// 로그인 뒤 화면은 아직 못 봤다 → 안양과 같은 솔루션으로 보고 같은 읽기(anyang-actions.ts buildAction)를 의왕 주소로만 쓴다.
+// 확실히 못 채우면 보내지 않고 그 화면을 앱 안에서 연다. 가짜 fixture: tests/fixtures/uiwang-actions-*.html
+
+/** 의왕에서 앱이 하는 내 서재 동작 (상호대차는 앱에서 안 함) */
+export const UW_ACTION_KINDS: ActionKind[] = ['renew', 'cancelReservation', 'cancelUnmanned'];
+
+/** 동작별로 버튼이 있는 의왕 내 서재 화면 */
+export const UW_ACTION_PAGES: Record<ActionKind, string> = {
+  renew: UW_PAGES.loans,
+  cancelInterloan: UW_PAGES.reservations,
+  cancelReservation: UW_PAGES.reservations,
+  cancelUnmanned: UW_PAGES.reservations,
+};
+
+/** 의왕 화면 HTML → 보낼 요청. 의왕 주소(www.uwlib.or.kr, https)로만 */
+export function buildUwAction(html: string, row: string | number, kind: ActionKind): BuiltAction {
+  if (!UW_ACTION_KINDS.includes(kind)) return { ok: false, reason: '의왕 계정은 앱에서 상호대차를 하지 않아요' };
+  return buildAction(html, row, kind, UW_ACTION_PAGES[kind], { allowUrl: (u) => isUiwangUrl(u) && u.startsWith(`${UW_HOST}/`) });
 }

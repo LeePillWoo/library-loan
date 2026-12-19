@@ -266,14 +266,17 @@ export function parseReservations(html: string): ReservationItem[] {
   return parseRows(html)
     .map((r) => {
       const status = pick(r, /상태/);
+      const unmanned = /무인/.test(r._html);
+      // 의왕 무인예약: '투입완료'·'보관' 은 기기에 들어가 찾아갈 차례 (끝난 것 아님). 취소·대출·수령 끝만 끝으로 본다 (uiwang-loan.ts unmannedState 와 같은 글자)
+      const done = unmanned ? /취소|거절|반려|미수령|만료|대출완료|대출됨|수령완료|대출\s*처리/ : /취소|대출(?!대기)|만료|완료/;
       return {
         title: pick(r, TITLE) ?? '',
         library: pick(r, /소장|도서관/),
         reservedAt: dotDate(pick(r, /예약일|신청일/)),
         status,
-        active: !status || !/취소|대출(?!대기)|만료|완료/.test(status),
+        active: !status || !done.test(status),
         pickupBy: dotDate(pick(r, PICKUP_BY)),
-        unmanned: /무인/.test(r._html),
+        unmanned,
       };
     })
     .filter((x) => x.title);
