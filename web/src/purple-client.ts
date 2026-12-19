@@ -76,6 +76,11 @@ export async function removePurpleSecret(accountId: string): Promise<void> {
   if (sessionOwner() === accountId) setSessionOwner(null);
   tokens.delete(accountId);
 }
+/** 같은 아이디 계정 알아보기·구분용 (화면에서 비교만 하고 저장하지 않음) */
+export async function purpleLoginOf(accountId: string): Promise<{ login: string; hasPassword: boolean } | null> {
+  const s = await readSecret(accountId);
+  return s?.id ? { login: s.id, hasPassword: !!s.pw } : null;
+}
 export async function purpleSecretState(accountId: string): Promise<{ saved: boolean; password: boolean }> {
   const s = await readSecret(accountId);
   return { saved: !!s?.id, password: !!s?.pw };

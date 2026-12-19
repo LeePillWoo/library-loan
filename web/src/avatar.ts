@@ -119,3 +119,6 @@ export function bindAvatars() {
 export function forgetAvatar(id: string) {
   store.set(key, regroup(people(), id, '', ''));
 }
+
+/** 같은 사람 묶음 (로그인 관리 화면에서 사람별로 모을 때) */
+export const familyGroups = (): Array<{ ids: string[]; icon: string }> => people();

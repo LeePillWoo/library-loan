@@ -106,6 +106,8 @@ export interface Settings {
   cardSymbology?: Record<string, 'code128' | 'code39'>;
   /** 마지막으로 켠 앱 버전 (업데이트 뒤 로그인 다시 확인·안내를 한 번만 하려고) */
   lastAppVersion?: string | null;
+  /** 로그인 관리 화면의 사람 순서 (사람마다 계정 id 하나). 내 서재 계정 순서도 이 순서를 따른다 */
+  personOrder?: string[];
 }
 
 /** 학원 커리큘럼에 연결한 학생 (연결 계정만. 이름·전화는 보관함 'msc:<id>' 에만, 화면엔 거기서 꺼낸 이름) */
@@ -136,6 +138,8 @@ export interface PurpleAccount {
   lastFetchedAt?: string | null;
   lastCount?: number | null;
   lastError?: string | null;
+  /** 마지막 실패가 로그인 문제인지 (비밀번호 확인 / 풀림). 인터넷·서버 문제면 null */
+  loginIssue?: 'needPassword' | 'expired' | null;
 }
 export interface AcademyVersion {
   studentId: string;
@@ -274,7 +278,10 @@ export class Repo {
     const list = this.accounts();
     const a = list.find((x) => x.id === id);
     if (!a) return null;
-    Object.assign(a, patch);
+    // 로그인 상태가 바뀌면 확인 시각을 같이 적고, 로그인되면 지난 실패를 지운다 (로그인 관리 화면)
+    const login: Partial<LibraryAccount> = patch.sessionState ? { loginCheckedAt: new Date().toISOString() } : {};
+    if (patch.sessionState === 'ok') Object.assign(login, { loginFail: null });
+    Object.assign(a, login, patch);
     this.saveAccounts(list);
     // 내 서재를 새로 읽었으면 대출 이력에 쌓는다 (반납 = 목록에서 빠짐)
     if (patch.status) this.saveLoanHistory(mergeLoanHistory(this.loanHistory(), a, patch.status, localToday()));
