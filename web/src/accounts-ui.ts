@@ -10,6 +10,7 @@ import { forgetStudentName, loadStudentNames, removeStudentSecret, studentLoginO
 import { avatar, avatarPicker, familyGroups, saveAvatar } from './avatar.ts';
 import type { BatchCtx } from './batch-ui.ts';
 import { forgetSession, isNative, removeAutoLogin, savedLoginId } from './library.ts';
+import { dragSort } from './drag-sort.ts';
 import { mascot } from './mascot.ts';
 import { purpleLoginOf, removePurpleSecret, setPurplePassword } from './purple-client.ts';
 import { accountSheet as purpleSheet, deletePurpleAccount, fetchBooks, isFetching } from './purple-ui.ts';
@@ -134,18 +135,19 @@ export function accountsViewHtml(): string {
   const dup = sameNameIds(list);
   const cards = people
     .map((p, i) => {
+      // 순서는 카드를 길게 눌러 끌어 옮긴다(drag-sort.ts). 화살표 없이, 화면 읽기 프로그램용 숨은 버튼만
       const moves = people.length > 1
-        ? `<div class="lb-move"><button class="btn small ghost" data-lb-move="-1" data-key="${esc(p.key)}" ${i === 0 ? 'disabled' : ''} aria-label="${esc(p.name)} 위로">${icon('chevron', 'up')}</button><button class="btn small ghost" data-lb-move="1" data-key="${esc(p.key)}" ${i === people.length - 1 ? 'disabled' : ''} aria-label="${esc(p.name)} 아래로">${icon('chevron', 'down')}</button></div>`
+        ? `${i > 0 ? `<button type="button" class="sr-only" data-lb-move="-1" data-key="${esc(p.key)}">${esc(p.name)} 한 칸 위로 옮기기</button>` : ''}${i < people.length - 1 ? `<button type="button" class="sr-only" data-lb-move="1" data-key="${esc(p.key)}">${esc(p.name)} 한 칸 아래로 옮기기</button>` : ''}`
         : '';
-      return `<section class="card lb-person">
+      return `<section class="card lb-person" data-sort-id="${esc(p.key)}">
         <div class="lb-head"><h2>${avatar(p.faceId, p.name, 48)}<span>${esc(p.name)}</span></h2>${moves}</div>
         <ul class="lb-items">${p.items.map((it) => itemHtml(it, it.name !== p.name, dup.has(it.id))).join('')}</ul>
       </section>`;
     })
     .join('');
   return `<div class="lb-top"><a class="link inline" href="#settings">${icon('chevron', 'back')} 설정</a></div>
-    <div class="sheet-head lb-intro">${mascot('read', 56)}<div><h1 class="lb-title">로그인 관리</h1><p class="meta">가족 계정을 사람별로 모았어요. 같은 사람 연결은 '수정'의 가족 아이콘에서 해요</p></div></div>
-    ${cards || `<section class="card">${mascot('sleepy', 64)}<p class="meta">아직 계정이 없어요. 아래에서 추가해 주세요</p></section>`}
+    <div class="sheet-head lb-intro">${mascot('read', 56)}<div><h1 class="lb-title">로그인 관리</h1><p class="meta">가족 계정을 사람별로 모았어요. 같은 사람 연결은 '수정'의 가족 아이콘에서 해요${people.length > 1 ? '. 카드를 길게 눌러 끌면 순서를 바꿀 수 있어요' : ''}</p></div></div>
+    ${cards ? `<div class="lb-people">${cards}</div>` : `<section class="card">${mascot('sleepy', 64)}<p class="meta">아직 계정이 없어요. 아래에서 추가해 주세요</p></section>`}
     <section class="card lb-add">
       <h2>계정 추가</h2>
       <div class="lb-add-row"><button class="btn small" data-lb-add="anyang">${icon('plus')} 안양</button><button class="btn small" data-lb-add="uiwang">${icon('plus')} 의왕</button><button class="btn small" data-lb-add="purple">${icon('plus')} 퍼플</button><button class="btn small" data-lb-add="academy">${icon('plus')} 학원</button></div>
@@ -155,18 +157,25 @@ export function accountsViewHtml(): string {
 
 export function bindAccountsView(view: HTMLElement) {
   const { repo, render, toast } = hooks.ctx();
+  // 사람 순서 저장: 내 서재 계정 칩·퍼플·학생 목록도 같은 순서로
+  const saveOrder = (order: string[]) => {
+    repo.saveSettings({ personOrder: order });
+    const rows = groupPeople(items(), familyGroups(), order);
+    repo.saveAccounts(sortByPeople(repo.accounts(), rows));
+    repo.savePurpleAccounts(sortByPeople(repo.purpleAccounts(), rows));
+    repo.saveStudents(sortByPeople(repo.students(), rows));
+    render();
+  };
+  // 길게 누르면 카드가 떠오르고(톡), 끌면 다른 카드가 비켜 준다. 짧게 누르기는 원래 버튼 그대로
+  const box = view.querySelector<HTMLElement>('.lb-people');
+  // 사람 카드는 높이가 제각각이라 손가락 위치로 자리를 정한다
+  if (box) dragSort(box, { onOrder: saveOrder, by: 'pointer' });
+  // 화면 읽기 프로그램용 숨은 '위로·아래로'
   view.querySelectorAll<HTMLButtonElement>('[data-lb-move]').forEach((b) => {
     b.onclick = () => {
       const people = groupPeople(items(), familyGroups(), repo.settings().personOrder);
-      const order = movePerson(people, b.dataset.key!, Number(b.dataset.lbMove) as -1 | 1);
-      repo.saveSettings({ personOrder: order });
-      // 내 서재 계정 칩·퍼플·학생 목록도 같은 순서로
-      const rows = groupPeople(items(), familyGroups(), order);
-      repo.saveAccounts(sortByPeople(repo.accounts(), rows));
-      repo.savePurpleAccounts(sortByPeople(repo.purpleAccounts(), rows));
-      repo.saveStudents(sortByPeople(repo.students(), rows));
-      render();
-      view.querySelector<HTMLElement>(`[data-lb-move="${b.dataset.lbMove}"][data-key="${CSS.escape(b.dataset.key!)}"]`)?.focus({ preventScroll: false });
+      saveOrder(movePerson(people, b.dataset.key!, Number(b.dataset.lbMove) as -1 | 1));
+      view.querySelector<HTMLElement>(`[data-sort-id="${CSS.escape(b.dataset.key!)}"] [data-lb-move]`)?.focus({ preventScroll: false });
     };
   });
   view.querySelectorAll<HTMLElement>('[data-lb]').forEach((b) => {

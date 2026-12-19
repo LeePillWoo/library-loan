@@ -1,18 +1,12 @@
 /* 로그인 관리 (설정 > 로그인 관리). 사람마다 둥근 카드, 계정은 그 안 한 줄씩. 상태는 작은 칩. 버튼은 small 그대로 */
 .lb-top { margin: 4px 0 8px; }
-.lb-top .i.back, .lb-move .i.up, .lb-move .i.down { transition: none; }
 .i.back { transform: rotate(180deg); }
-.i.up { transform: rotate(-90deg); }
-.i.down { transform: rotate(90deg); }
 .lb-intro { margin: 0 0 12px; align-items: center; }
 .lb-title { font-family: var(--display); font-weight: 400; font-size: 1.5rem; margin: 0 0 2px; }
 .lb-person { padding-bottom: 8px; }
 .lb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lb-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; min-width: 0; }
 .lb-head h2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-move { display: flex; gap: 2px; flex: none; }
-.lb-move .btn.small { min-width: 44px; padding: 0; justify-content: center; }
-.lb-move .btn[disabled] { opacity: 0.3; }
 .lb-items { list-style: none; margin: 8px 0 0; padding: 0; }
 .lb-item { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 4px; }
 .lb-item > small { display: block; }
@@ -36,3 +30,8 @@
 .lb-add-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
 .lb-add-row .btn.small { padding: 0 6px; justify-content: center; }
 .lb-card .warn-line { margin-bottom: 0; }
+.lb-people { display: grid; gap: 16px; margin-bottom: 16px; }
+.lb-people > .card { margin: 0; }
+/* 길게 눌러 끌 때 글자 선택·길게 누르기 메뉴 없이 */
+.lb-person { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.lb-person.drag-lift { border-radius: var(--r-card); }
