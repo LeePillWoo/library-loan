@@ -2,6 +2,7 @@
 // 정렬(날짜·계정·도서관·제목)·필터(계정·도서관·상태·제목), 반납예정일·연체. 정지 기간은 계정 화면에 나왔을 때만.
 import { dueText, filterHistory, historyState, historySummary, sortHistory, suspensionText, type HistoryFilter, type HistorySort } from '../../src/core/history.ts';
 import type { Repo } from './storage.ts';
+import { sourceTagger } from './source-tags.ts';
 
 export interface HistoryCtx {
   repo: Repo;
@@ -40,12 +41,13 @@ export function openHistory(ctx: HistoryCtx) {
   const stateChip = (v: HistoryFilter['state'], label: string) =>
     `<button class="chip ${state.filter.state === v ? 'on' : ''}" data-hst="${v ?? ''}" aria-pressed="${state.filter.state === v}">${label}</button>`;
   const sites = new Set(all.map((e) => e.site));
+  const tags = sourceTagger(repo);
   const rows = list
     .map((e) => {
       const st = historyState(e, today);
       const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
       const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
-      return `<li class="hist-row ${st}"><div class="grow"><b>${esc(e.title)}</b><small class="meta">${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
+      return `<li class="hist-row ${st}"><div class="grow"><b>${esc(e.title)}</b>${tags(e)}<small class="meta">${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
     })
     .join('');
   ctx.openSheet(`<h2>가족 대출 이력</h2>

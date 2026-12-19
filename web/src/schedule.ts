@@ -1,5 +1,6 @@
 // 읽을 목록 '스케줄' 보기: 수업 토요일 기준 주 리스트 + 위쪽 주 띠(달력 대신 가로 칩).
 // 책마다 신청일·지금 단계(신청 전/신청됨/도착/대출중/반납)를 한 줄로. 계산은 src/core/weekplan.ts.
+import { sourceTagger } from './source-tags.ts';
 import { weekdayName } from '../../src/core/libraries.ts';
 import { STAGE_LABEL, satLabel, stageCounts, weekPlan, type BookStage, type PlanBook, type PlanWeek } from '../../src/core/weekplan.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
@@ -67,6 +68,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
     .map((k) => `${STAGE_LABEL[k]} ${counts[k]}`)
     .join(' · ');
   const title = w.saturday ? satLabel(w.saturday) : '날짜 미정';
+  const tags = sourceTagger(ctx.repo);
   return `<section class="group sched-week ${w.current ? 'now' : ''} ${w.past ? 'past' : ''}" id="sw-${idx}" aria-label="${esc(title)}">
     <div class="group-head"><h3>${esc(title)}${w.current ? '<span class="tag accent">이번 주</span>' : ''}${w.estimated ? '<span class="tag">예상</span>' : ''}</h3><span class="meta num">${w.books.length}권</span></div>
     <p class="meta sched-sum">${esc(summary)}</p>
@@ -75,7 +77,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
         const done = b.item.done ? ' done' : '';
         const cls = b.classDate && w.saturday && b.classDate !== w.saturday ? ` · 수업 ${mdw(b.classDate)}` : '';
         return `<li class="sched-item${done}">
-          <button class="sched-main" data-sch="open" data-id="${esc(b.item.id)}"><b>${esc(b.item.title.trim() || '(제목 없음)')}</b><small>${esc(bookLine(b, today) + cls)}${b.item.done ? ' · 다 읽음' : ''}</small></button>
+          <button class="sched-main" data-sch="open" data-id="${esc(b.item.id)}"><b>${esc(b.item.title.trim() || '(제목 없음)')}</b>${tags(b.item)}<small>${esc(bookLine(b, today) + cls)}${b.item.done ? ' · 다 읽음' : ''}</small></button>
           ${b.stage.stage === 'before' && !b.late && !b.item.done ? '' : stageChip(b, esc)}
           ${b.stage.stage === 'before' && !b.item.done ? `<button class="btn small" data-sch="find" data-id="${esc(b.item.id)}">찾기</button>` : ''}
         </li>`;

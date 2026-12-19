@@ -13,7 +13,20 @@ interface VaultPlugin {
   vaultGet(o: { key: string }): Promise<{ value: string | null }>;
   vaultRemove(o: { key: string }): Promise<void>;
 }
-const Vault = registerPlugin<VaultPlugin>('SessionCookies');
+let Vault: VaultPlugin = registerPlugin<VaultPlugin>('SessionCookies');
+
+/** HTTP 한 번. 앱: CapacitorHttp(앱 쿠키 저장소), 백그라운드: AutoHost(자바, 같은 쿠키 저장소) */
+type PurpleRequest = (o: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; json?: unknown }) => Promise<{ status: number; body: string }>;
+let http: PurpleRequest = async (o) => {
+  const r = await CapacitorHttp.request({ url: o.url, method: o.method, headers: o.headers, data: o.json, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  return { status: r.status, body: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '') };
+};
+
+/** 백그라운드(화면 없는 WebView, auto-entry.ts)에서 플러그인 대신 쓸 것 */
+export function usePurpleHost(h: { request: PurpleRequest; vaultGet: (key: string) => Promise<string | null> }) {
+  http = h.request;
+  Vault = { vaultGet: async ({ key }) => ({ value: await h.vaultGet(key) }), vaultSet: async () => {}, vaultRemove: async () => {} };
+}
 const key = (accountId: string) => `purple:${accountId}`;
 
 /** 로그인 응답에 토큰이 같이 오면(쿠키 대신) 메모리에만 둔다 */
@@ -92,9 +105,9 @@ async function call(step: 'login' | 'refresh' | 'list', accountId: string, path:
   let status = 0;
   let body = '';
   try {
-    const r = await CapacitorHttp.request({ url, method, headers, data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+    const r = await http({ url, method, headers, json: data });
     status = r.status;
-    body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '');
+    body = r.body;
   } catch (e) {
     debugNote({ step: `퍼플 ${step}`, path: new URL(url).host + new URL(url).pathname, status: null, kind: 'error', length: 0, messages: [String((e as Error)?.message ?? e).slice(0, 80)] });
     return { status: 0, body: '' };

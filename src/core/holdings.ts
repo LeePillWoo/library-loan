@@ -63,6 +63,8 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
       interloan: !!c.interloanButton,
       reserve: !!c.reserveButton,
     }));
+  // 청구기호: 대출가능 권 먼저, 같은 번호는 한 번
+  const callNos = [...new Set([...cs].sort((x, y) => Number(y.state === 'available') - Number(x.state === 'available')).map((c) => c.callNo?.trim()).filter((x): x is string => !!x))];
   return {
     libraryId,
     state,
@@ -72,5 +74,6 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
     ...(state === 'onLoan' && waiting !== null ? { waiting } : {}),
     ...(items.length ? { items } : {}),
     ...(uw ? { uw } : {}),
+    ...(callNos.length ? { callNos } : {}),
   };
 }

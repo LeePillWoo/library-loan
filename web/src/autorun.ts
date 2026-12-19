@@ -18,6 +18,7 @@ import type { AppConfig } from './api.ts';
 import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
 import { anyangSummary, autoInterloanTarget, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
+import { isPurpleItem } from '../../src/core/purple.ts';
 import type { AppliedBook } from '../../src/core/notify.ts';
 import { arrivalShort } from '../../src/core/arrival.ts';
 import { newId, type Repo } from './storage.ts';
@@ -78,7 +79,8 @@ export async function runWeekly(
   const enabled = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled && siteOf(a) === 'anyang');
   const uwAuto = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled && siteOf(a) === 'uiwang');
   // 사람이 무인예약대출·대출예약으로 신청한 책(via)은 자동 상호대차에서 뺀다
-  const books = (only ?? booksForWeek(input.reading, input.today)).filter(autoInterloanTarget);
+  // 퍼플 추천 책은 상호대차·자동 신청 대상이 아니다 (어느 도서관에 있는지만 본다)
+  const books = (only ?? booksForWeek(input.reading, input.today)).filter((i) => autoInterloanTarget(i) && !isPurpleItem(i));
   if ((!enabled.length && !uwAuto.length) || !books.length) {
     result.summary = !enabled.length && !uwAuto.length ? '자동 신청을 켠 계정이 없어요' : '이번 주 신청할 책이 없어요';
     return result;
@@ -165,7 +167,9 @@ export async function runWeekly(
       const hold = inputs.find((i) => i.itemId === row.itemId)?.holdings ?? [];
       const machine = hold.find((h) => h.state === 'available' && UNMANNED_LIBRARY_IDS.includes(h.libraryId) && h.uw);
       const acc = uwAuto[0];
-      if (machine && acc) {
+      // 학원(MSC) 커리큘럼 책은 안양만 신청 대상, 의왕은 보여 주기만
+      const academy = books.find((b) => b.id === row.itemId)?.source?.kind === 'academy';
+      if (machine && acc && !academy) {
         const code = unmannedByLibrary(machine.libraryId)!;
         try {
           const prep = await withSession(acc, () => prepareUnmanned(acc, machine.uw!, code));
@@ -183,7 +187,7 @@ export async function runWeekly(
           if (e instanceof SessionExpired && !result.needLogin.some((n) => n.accountId === acc.id)) result.needLogin.push({ accountId: acc.id, reason });
           result.rows.push({ ...base, done: 'failed', note: reason, accountId: acc.id });
         }
-      } else result.rows.push({ ...base, done: 'notice', note: `의왕 ${a.libraryIds.map(name).join(', ')}에만 대출가능` });
+      } else result.rows.push({ ...base, done: 'notice', note: `의왕 ${a.libraryIds.map(name).join(', ')}에만 대출가능${academy && machine && acc ? ' (학원 책은 안양만 자동 신청)' : ''}` });
     }
     else if (a.kind === 'needChoice') result.rows.push({ ...base, done: 'notice', note: `판 고르기 필요: ${a.reason}` });
     else if (a.kind === 'notFound') result.rows.push({ ...base, done: 'notice', note: '안양·의왕에 없어요' });

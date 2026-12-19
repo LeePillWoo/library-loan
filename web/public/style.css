@@ -903,3 +903,29 @@ input, select, textarea { max-width: 100%; }
 .bi-other { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; margin: 0 0 4px; padding: 0 2px; min-width: 0; }
 .bi-other > .meta { margin-right: -4px; font-size: 0.8125rem; }
 .bi-other .link { white-space: normal; text-align: left; justify-content: flex-start; min-width: 0; max-width: 100%; }
+
+/* 퍼플 추천도서: 책 카드·소장 배지 펼침·지난 추천 */
+.pcopy { margin: 4px 0 12px; color: var(--mint); background: var(--mint-weak); border-color: transparent; }
+.pweek-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 16px 0 4px; }
+.pbooks { list-style: none; margin: 0; padding: 0; }
+.pbook { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.pbook-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.pbook .btitle { overflow-wrap: anywhere; }
+.pbadge { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; border: 0; font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
+.pbadge .pchev { width: 16px; height: 16px; transition: transform 0.15s; }
+.pbadge[aria-expanded="true"] .pchev { transform: rotate(180deg); }
+.plibs[hidden] { display: none; }
+.plibs { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.plibs li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: #f6f8f7; }
+.plibs li .meta { grid-column: 1 / -1; }
+.plib-name { font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.pfav svg { width: 14px; height: 14px; fill: #ebbf53; stroke: #c89a2a; }
+.ppast { margin-top: 16px; }
+.ppast > summary, .ppast-week > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.ppast-week { margin-left: 8px; }
+
+/* 출처 태그: 직접 빌림·MSC·퍼플 */
+.src-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: 1px; }
+.src-tags .tag { margin-left: 0; font-size: 0.6875rem; padding: 1px 7px; }
+.tag.src-msc { background: var(--coral-weak); color: var(--coral); }
+.tag.src-purple { background: var(--lemon-weak); color: var(--lemon); }

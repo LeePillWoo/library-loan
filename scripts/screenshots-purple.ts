@@ -1,6 +1,6 @@
-// 퍼플 추천도서 화면 스크린샷 (412x915). 퍼플 응답은 tests/fixtures/purple 의 가짜 목록, 도서관 검색·소장은 가짜 응답.
-// 먼저 `MOCK=1 npm run dev` 를 띄운 뒤: npx tsx scripts/screenshots-purple.ts → docs/screenshots/412x915-p*.png
-import { readFileSync } from 'node:fs';
+// 퍼플 추천도서 화면 스크린샷 (412x915). 퍼플 응답은 tests/fixtures/purple 의 가짜 목록, 도서관 검색·소장도 가짜 응답.
+// 먼저 `MOCK=1 npm run dev` 를 띄운 뒤: npx tsx scripts/screenshots-purple.ts → docs/screenshots/412x915-p*.png, purple-copy-example.txt
+import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:8787';
@@ -8,43 +8,76 @@ const OUT = 'docs/screenshots';
 const fake = JSON.parse(readFileSync('tests/fixtures/purple/recommend-books.json', 'utf8'));
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
-const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await ctx.newPage();
-// 도서관 검색: 제목이 'Magic' 이면 없음, 나머지는 같은 제목의 가짜 책 하나
+// 도서관 검색: 'Magic' 은 없음, 나머지는 같은 제목의 가짜 책 하나
 let isbn = 0;
 await page.route('**/api/search?**', async (route) => {
   const q = new URL(route.request().url()).searchParams.get('q') ?? '';
   const candidates = /Magic/.test(q) ? [] : [{ title: q, authors: ['Fake Author'], publisher: '예시출판', isbn13: `97900000000${String(++isbn).padStart(2, '0')}`, isbn10: null, thumbnail: null, year: '2020' }];
   await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ source: 'site', candidates }) });
 });
-let n = 0;
+// 소장: 책마다 다르게 (가짜 청구기호)
+const HOLD: Record<string, unknown[]> = {
+  '9790000000001': [
+    { libraryId: 'anyang-manan', state: 'available', callNos: ['843-D555t'] },
+    { libraryId: 'uiwang-global', state: 'available', callNos: ['E 843 D555t'] },
+    { libraryId: 'anyang-pyeongchon', state: 'onLoan', earliestDue: '2026-12-28', callNos: ['843-D555t c.2'] },
+  ],
+  '9790000000002': [{ libraryId: 'anyang-children', state: 'onLoan', earliestDue: '2027-01-02', callNos: ['813-L798f'] }, { libraryId: 'uiwang-global', state: 'available', callNos: ['E 813 L798f'] }],
+  '9790000000003': [],
+};
 await page.route('**/api/availability?**', async (route) => {
-  const k = n++ % 3;
-  const holdings = k === 2 ? [{ libraryId: 'uiwang-naeson', state: 'available', earliestDue: null }] : [{ libraryId: 'anyang-seoksu', state: k ? 'onLoan' : 'available', earliestDue: k ? '2026-12-28' : null }];
-  await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ holdings, advice: { kind: 'interloan', message: '' }, caveats: [], checkedAt: new Date().toISOString(), pickupDecision: { pickupId: 'anyang-small-56', warnings: [] } }) });
+  const isbn13 = new URL(route.request().url()).searchParams.get('isbn') ?? '';
+  await new Promise((r) => setTimeout(r, 120));
+  await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ isbn13, holdings: HOLD[isbn13] ?? [], advice: { kind: 'wishBook', message: '' }, caveats: [], checkedAt: new Date().toISOString(), pickupDecision: { pickupId: 'anyang-small-56', warnings: [] } }) });
 });
 await page.route('https://example.invalid/**', (route) => route.abort());
 await page.goto(`${BASE}/#reading`);
-await page.evaluate(() => {
+const pastBook = (title: string, author: string) => ({ kplbn: `FAKE-${title}`, title, author, surname: author.split(' ').pop(), fiction: true, genre: 'Fantasy', ar: 3.2, lexile: null, cover: null, kind: 'level', series: [], insertedAt: null });
+const pastWeeks = [{ accountId: 'p1', week: '2026-12-07', fetchedAt: '2026-12-07T02:00:00.000Z', entries: [{ book: pastBook('Charlotte\u2019s Web', 'E. B. White'), match: null, status: 'found', holdings: [{ libraryId: 'anyang-seoksu', state: 'available', due: null, callNos: ['813-W587c'] }] }, { book: pastBook('Matilda', 'Roald Dahl'), match: null, status: 'found', holdings: [] }] }];
+await page.evaluate((weeks) => {
   localStorage.setItem('ll:v1:ui-preview', 'true');
-  localStorage.setItem('ll:v1:purple-accounts', JSON.stringify([{ id: 'p1', nickname: '첫째', autoLogin: true, lastFetchedAt: '2026-12-14T10:00:00.000Z', lastCount: 6 }]));
-});
+  localStorage.setItem('ll:v1:purple-accounts', JSON.stringify([{ id: 'p1', nickname: '첫째', autoLogin: true, lastFetchedAt: '2026-12-14T02:00:00.000Z', lastCount: 6 }]));
+  localStorage.setItem('ll:v1:purple-weeks', JSON.stringify(weeks));
+  const s = JSON.parse(localStorage.getItem('ll:v1:settings') ?? '{}');
+  localStorage.setItem('ll:v1:settings', JSON.stringify({ ...s, myLibraryIds: ['uiwang-global', 'anyang-manan'] }));
+}, pastWeeks);
 await page.reload();
 await page.waitForTimeout(500);
 await page.click('[data-ac-tab="purple"]');
-await page.waitForTimeout(200);
-await page.locator('.academy').scrollIntoViewIfNeeded();
-await page.screenshot({ path: `${OUT}/412x915-p1-purple-tab.png` });
-await page.click('[data-pp="add"]');
-await page.waitForSelector('#sheet[open]');
-await page.waitForTimeout(300);
-await page.screenshot({ path: `${OUT}/412x915-p2-purple-account.png` });
-await page.keyboard.press('Escape');
-await page.waitForTimeout(200);
 await page.evaluate((f) => ((window as unknown as { __purpleFake: unknown }).__purpleFake = f), fake);
 await page.click('[data-pp="fetch"]');
-await page.waitForFunction(() => !document.querySelector('.bcard.is-searching') && !document.querySelector('.bchip.wait:not([class*=" "])'), null, { timeout: 30000 });
-await page.waitForTimeout(800);
-await page.screenshot({ path: `${OUT}/412x915-p3-purple-cards.png` });
-console.log(await page.locator('.bsummary').textContent());
+await page.waitForFunction(() => !document.querySelector('[data-pp="fetch"][disabled]'), null, { timeout: 30000 });
+await page.waitForTimeout(600);
+await page.locator('.academy').scrollIntoViewIfNeeded();
+await page.evaluate(() => document.querySelector('.pcopy')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => window.scrollBy(0, -80));
+await page.screenshot({ path: `${OUT}/412x915-p4-purple-week.png` });
+// 배지 펼침
+await page.locator('.pbadge').first().click();
+await page.waitForTimeout(200);
+await page.evaluate(() => document.querySelector('.pbadge')?.scrollIntoView({ block: 'center' }));
+await page.screenshot({ path: `${OUT}/412x915-p5-purple-badge-open.png` });
+// 지난 추천 펼침
+await page.evaluate(() => {
+  const d = document.querySelector<HTMLDetailsElement>('.ppast');
+  if (d) d.open = true;
+  d?.querySelector<HTMLDetailsElement>('.ppast-week')?.setAttribute('open', '');
+  d?.scrollIntoView({ block: 'start' });
+  window.scrollBy(0, -80);
+});
+await page.waitForTimeout(200);
+await page.screenshot({ path: `${OUT}/412x915-p6-purple-past.png` });
+// 복사
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.click('[data-pp="copy"]');
+await page.waitForTimeout(400);
+const text = await page.evaluate(() => navigator.clipboard.readText());
+writeFileSync(`${OUT}/purple-copy-example.txt`, text);
+await page.screenshot({ path: `${OUT}/412x915-p7-purple-copied-toast.png` });
+// 복사한 글을 문자 앱에 붙인 모양으로 (예시)
+await page.setContent(`<body style="margin:0;font:16px/1.5 sans-serif;background:#f3f6f5"><div style="margin:24px 16px;padding:16px;border-radius:16px;background:#fff;white-space:pre-wrap">${text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</div></body>`);
+await page.screenshot({ path: `${OUT}/412x915-p8-purple-copy-text.png` });
+console.log(text);
 await browser.close();

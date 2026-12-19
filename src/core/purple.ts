@@ -1,0 +1,196 @@
+// 퍼플아카데미 추천도서: "그 책이 어느 도서관에 있는지" (순수 함수).
+// 퍼플 책은 상호대차·자동 신청·다시 확인 대상이 아니다. 안양 모든 도서관 + 의왕 글로벌도서관을 같이 찾아 소장 정보만 보여 준다.
+// 화면은 web/src/purple-ui.ts, 가져오기·소장 찾기는 web/src/purple-sync.ts (앱 버튼·매주 월요일 백그라운드 공용).
+import { titleKey } from './account.ts';
+import { libraryById } from './libraries.ts';
+import type { HoldingState, LibraryHolding } from './types.ts';
+import type { PurpleBook } from '../sources/purple.ts';
+
+/** 퍼플 책을 찾는 의왕 도서관 (안양은 모두) */
+export const PURPLE_UIWANG_IDS = ['uiwang-global'];
+
+/** 한 도서관의 소장 (퍼플 화면용으로 줄인 것) */
+export interface PurpleHolding {
+  libraryId: string;
+  state: HoldingState;
+  /** 대출중이면 가장 빠른 반납예정일 */
+  due: string | null;
+  callNos: string[];
+}
+
+export interface PurpleEntry {
+  book: PurpleBook;
+  /** 도서관 검색에서 고른 책 (없으면 null) */
+  match: { isbn13: string | null; title: string; authors: string[] } | null;
+  /** found 소장 확인함(없을 수도) · none 도서관 검색에 없음 · error 확인 실패 · pending 아직 */
+  status: 'found' | 'none' | 'error' | 'pending';
+  /** 가진 도서관만 (미소장·조회 실패 빼고) */
+  holdings: PurpleHolding[];
+  note?: string | null;
+}
+
+export interface PurpleWeek {
+  accountId: string;
+  /** 추천 주 월요일 */
+  week: string;
+  fetchedAt: string;
+  entries: PurpleEntry[];
+}
+
+const stateRank = (s: HoldingState) => (s === 'available' ? 0 : s === 'onLoan' ? 1 : 2);
+
+/** 도서관 탭 즐겨찾기(내 도서관, 내 순서)를 먼저, 나머지는 대출가능 → 대출중 → 이름 순 */
+export function sortHoldings(hs: PurpleHolding[], myIds: string[] = []): PurpleHolding[] {
+  const fav = (id: string) => (myIds.includes(id) ? myIds.indexOf(id) : 1e6);
+  return [...hs].sort((a, b) => fav(a.libraryId) - fav(b.libraryId) || stateRank(a.state) - stateRank(b.state) || libName(a.libraryId).localeCompare(libName(b.libraryId), 'ko'));
+}
+
+/** 퍼플 범위(안양 전체 + 의왕 글로벌)이고 가진 도서관만 */
+export function purpleHoldings(all: LibraryHolding[], myIds: string[] = []): PurpleHolding[] {
+  return sortHoldings(all
+    .filter((h) => h.state === 'available' || h.state === 'onLoan' || h.state === 'unavailable')
+    .filter((h) => {
+      const l = libraryById(h.libraryId);
+      return l ? l.city === 'anyang' || PURPLE_UIWANG_IDS.includes(l.id) : false;
+    })
+    .map((h) => ({ libraryId: h.libraryId, state: h.state, due: h.state === 'onLoan' ? (h.earliestDue ?? null) : null, callNos: h.callNos ?? h.items?.map((i) => i.callNo).filter((x): x is string => !!x) ?? [] })), myIds);
+}
+
+export const libName = (id: string) => libraryById(id)?.name ?? id;
+const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+
+/** 책 카드 배지 한 줄 */
+export function purpleBadge(e: PurpleEntry): { text: string; tone: 'ok' | 'wait' | 'none' } {
+  if (e.status === 'pending') return { text: '도서관 확인 중', tone: 'wait' };
+  if (e.status === 'error') return { text: '도서관 확인 못 함', tone: 'none' };
+  const city = (h: PurpleHolding) => libraryById(h.libraryId)?.city;
+  const okA = e.holdings.filter((h) => h.state === 'available' && city(h) === 'anyang').length;
+  const okU = e.holdings.filter((h) => h.state === 'available' && city(h) === 'uiwang').length;
+  if (okA || okU) return { text: [okA ? `안양 대출가능 ${okA}곳` : '', okU ? '의왕 글로벌 대출가능' : ''].filter(Boolean).join(' · '), tone: 'ok' };
+  const dues = e.holdings.map((h) => h.due).filter((x): x is string => !!x).sort();
+  if (e.holdings.some((h) => h.state === 'onLoan')) return { text: dues[0] ? `모두 대출중 · ${md(dues[0])} 반납 예정` : '모두 대출중', tone: 'wait' };
+  if (e.holdings.length) return { text: '대출불가 자료만 있어요', tone: 'none' };
+  return { text: '도서관에 없음', tone: 'none' };
+}
+
+/** 도서관 한 줄의 상태 글: 대출가능 / 대출중 ~M/D / 대출불가 */
+export function holdingStateText(h: PurpleHolding): string {
+  if (h.state === 'available') return '대출가능';
+  if (h.state === 'onLoan') return h.due ? `대출중 · ${md(h.due)} 반납 예정` : '대출중';
+  return '대출불가';
+}
+
+/** 도서관에 있는 책 수 (대출중 포함) */
+export const ownedCount = (entries: PurpleEntry[]) => entries.filter((e) => e.holdings.length > 0).length;
+
+/** 백그라운드 알림: '퍼플 이번 주 추천 N권, 도서관에 M권 있어요' */
+export const purpleNoticeText = (entries: PurpleEntry[]) => `퍼플 이번 주 추천 ${entries.length}권, 도서관에 ${ownedCount(entries)}권 있어요`;
+
+/**
+ * 문자로 보낼 글 (이번 주 퍼플 도서 전체). 개인 정보(아이디·학생 이름)는 넣지 않는다.
+ * 퍼플 M/D 주 추천 N권
+ * (빈 줄) 도서관 이름 /  - 제목, 청구기호 (대출중, ~M/D)
+ * 도서관은 즐겨찾기(내 도서관, 내 순서) 먼저, 나머지는 책 많은 순 → 이름 순. 한 책이 여러 곳에 있으면 곳마다.
+ * 끝에 '도서관에 없음' 아래 제목만
+ */
+export function purpleCopyText(week: string, entries: PurpleEntry[], myIds: string[] = []): string {
+  const byLib = new Map<string, Array<{ title: string; h: PurpleHolding }>>();
+  const missing: string[] = [];
+  const unknown: string[] = [];
+  for (const e of entries) {
+    if (e.status === 'error' || e.status === 'pending') unknown.push(e.book.title);
+    else if (!e.holdings.length) missing.push(e.book.title);
+    for (const h of e.holdings) byLib.set(h.libraryId, [...(byLib.get(h.libraryId) ?? []), { title: e.book.title, h }]);
+  }
+  const fav = (id: string) => (myIds.includes(id) ? myIds.indexOf(id) : 1e6);
+  const libs = [...byLib.entries()].sort((a, b) => fav(a[0]) - fav(b[0]) || b[1].length - a[1].length || libName(a[0]).localeCompare(libName(b[0]), 'ko'));
+  const rank = stateRank;
+  const line = ({ title, h }: { title: string; h: PurpleHolding }) => {
+    const call = h.callNos[0] ? `, ${h.callNos[0]}` : '';
+    const st = h.state === 'onLoan' ? ` (대출중${h.due ? `, ~${md(h.due)}` : ''})` : h.state === 'unavailable' ? ' (대출불가)' : '';
+    return ` - ${title}${call}${st}`;
+  };
+  const blocks = [`퍼플 ${md(week)} 주 추천 ${entries.length}권`];
+  for (const [id, rows] of libs) blocks.push([libName(id), ...rows.sort((a, b) => rank(a.h.state) - rank(b.h.state) || a.title.localeCompare(b.title)).map(line)].join('\n'));
+  if (missing.length) blocks.push(['도서관에 없음', ...missing.map((t) => ` - ${t}`)].join('\n'));
+  if (unknown.length) blocks.push(['확인 못 함', ...unknown.map((t) => ` - ${t}`)].join('\n'));
+  return blocks.join('\n\n');
+}
+
+/** 같은 계정·같은 주면 바꾸고, 계정마다 최근 8주만 남긴다 (최신 먼저) */
+export function mergePurpleWeek(all: PurpleWeek[], w: PurpleWeek, keep = 8): PurpleWeek[] {
+  const rest = all.filter((x) => !(x.accountId === w.accountId && x.week === w.week));
+  const list = [w, ...rest].sort((a, b) => b.week.localeCompare(a.week) || b.fetchedAt.localeCompare(a.fetchedAt));
+  const count: Record<string, number> = {};
+  return list.filter((x) => (count[x.accountId] = (count[x.accountId] ?? 0) + 1) <= keep);
+}
+
+/** 이번 주(가장 최근) 추천과 지난 추천. 여러 계정이면 계정마다 가장 최근 것이 '이번 주' */
+export function splitPurpleWeeks(all: PurpleWeek[]): { current: PurpleWeek[]; past: PurpleWeek[] } {
+  const current: PurpleWeek[] = [];
+  const past: PurpleWeek[] = [];
+  const seen = new Set<string>();
+  for (const w of [...all].sort((a, b) => b.week.localeCompare(a.week))) {
+    if (seen.has(w.accountId)) past.push(w);
+    else {
+      seen.add(w.accountId);
+      current.push(w);
+    }
+  }
+  return { current, past };
+}
+
+/** 여러 계정의 이번 주 책을 하나로 (같은 책은 한 번) */
+export function combineEntries(weeks: PurpleWeek[]): PurpleEntry[] {
+  const out: PurpleEntry[] = [];
+  const seen = new Set<string>();
+  for (const w of weeks)
+    for (const e of w.entries) {
+      const k = titleKey(e.book.title);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(e);
+    }
+  return out;
+}
+
+/** 읽을 목록 항목이 퍼플에서 온 것인지 (상호대차·자동 신청·다시 확인에서 뺀다) */
+export const isPurpleItem = (i: { source?: { kind: string } | null }) => i.source?.kind === 'purple';
+
+// ---------- 출처 태그 (내 서재·대출 이력·스케줄) ----------
+
+export type SourceTag = '직접 빌림' | 'MSC' | '퍼플';
+
+export interface SourceIndex {
+  msc: Set<string>;
+  purple: Set<string>;
+}
+
+/** 출처 찾기 표: 읽을 목록(학원 커리큘럼·퍼플)과 퍼플 추천 주들의 제목·ISBN */
+export function sourceIndex(reading: Array<{ title: string; isbn13?: string | null; source?: { kind: string } | null }>, weeks: PurpleWeek[]): SourceIndex {
+  const msc = new Set<string>();
+  const purple = new Set<string>();
+  const add = (set: Set<string>, title: string | null | undefined, isbn?: string | null) => {
+    if (title && titleKey(title)) set.add(`t:${titleKey(title)}`);
+    if (isbn) set.add(`i:${isbn}`);
+  };
+  for (const i of reading) {
+    if (i.source?.kind === 'academy') add(msc, i.title, i.isbn13);
+    if (i.source?.kind === 'purple') add(purple, i.title, i.isbn13);
+  }
+  for (const w of weeks)
+    for (const e of w.entries) {
+      add(purple, e.book.title);
+      if (e.match) add(purple, e.match.title, e.match.isbn13);
+    }
+  return { msc, purple };
+}
+
+/** 책 한 권의 출처 태그. MSC·퍼플이 아니면 '직접 빌림'. 여러 개 가능 */
+export function sourceTags(idx: SourceIndex, book: { title: string; isbn13?: string | null }): SourceTag[] {
+  const keys = [`t:${titleKey(book.title)}`, ...(book.isbn13 ? [`i:${book.isbn13}`] : [])];
+  const tags: SourceTag[] = [];
+  if (keys.some((k) => idx.msc.has(k))) tags.push('MSC');
+  if (keys.some((k) => idx.purple.has(k))) tags.push('퍼플');
+  return tags.length ? tags : ['직접 빌림'];
+}

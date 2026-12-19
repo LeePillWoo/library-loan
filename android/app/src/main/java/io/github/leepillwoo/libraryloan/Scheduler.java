@@ -16,11 +16,13 @@ import java.util.concurrent.TimeUnit;
  * 백그라운드 실행 예약 (WorkManager). 실제 일은 BackgroundWorker 가 auto.html 을 열어 JS 가 한다.
  * - weekly: 사용자가 켠 주간 자동 신청. 한 번짜리로 다음 시각에 예약하고, 실행이 끝나면 JS 가 다음 주를 다시 예약한다
  * - daily: 반납·도착 알림 확인 (12시간마다)
+ * - purple: 퍼플 추천도서 갱신 (매주 월요일 오전 11시, 한 번짜리로 예약하고 JS 가 다음 주를 다시 예약)
  * 시각은 안드로이드가 배터리 사정에 따라 조금 늦출 수 있다.
  */
 final class Scheduler {
     static final String WEEKLY = "weekly";
     static final String DAILY = "daily";
+    static final String PURPLE = "purple";
     private static final String PREFS = "background";
 
     private Scheduler() {}
@@ -50,6 +52,29 @@ final class Scheduler {
             .build();
         wm.enqueueUniqueWork(WEEKLY, ExistingWorkPolicy.REPLACE, req);
         prefs(app).edit().putLong("weeklyAt", epochMs).apply();
+    }
+
+    /** epochMs 에 퍼플 추천도서 갱신 한 번 예약. 0 이하면 끈다 */
+    static void purple(Context ctx, long epochMs) {
+        Context app = ctx.getApplicationContext();
+        WorkManager wm = WorkManager.getInstance(app);
+        if (epochMs <= 0) {
+            wm.cancelUniqueWork(PURPLE);
+            prefs(app).edit().putLong("purpleAt", 0L).apply();
+            return;
+        }
+        long delay = Math.max(0L, epochMs - System.currentTimeMillis());
+        OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(BackgroundWorker.class)
+            .setInputData(new Data.Builder().putString(BackgroundWorker.KEY_MODE, PURPLE).build())
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setConstraints(network())
+            .build();
+        wm.enqueueUniqueWork(PURPLE, ExistingWorkPolicy.REPLACE, req);
+        prefs(app).edit().putLong("purpleAt", epochMs).apply();
+    }
+
+    static long purpleAt(Context ctx) {
+        return prefs(ctx.getApplicationContext()).getLong("purpleAt", 0L);
     }
 
     /** 알림 확인 켜기·끄기 */

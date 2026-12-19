@@ -20,6 +20,8 @@ export interface UiwangCopy {
   isbn13: string | null;
   /** 권별 표(무인예약·예약 버튼)를 받을 값 */
   ref?: UwRef | null;
+  /** 청구기호 (출판사·발행년 줄의 세 번째 칸, 예: 813.62-한12ㅅ) */
+  callNo?: string | null;
 }
 
 export function parseUiwangSearch(html: string): { total: number; items: UiwangCopy[] } {
@@ -33,7 +35,8 @@ export function parseUiwangSearch(html: string): { total: number; items: UiwangC
     const title = text(name.replace(/<b class="book_kind">[\s\S]*?<\/b>/, ''));
     const info = (n: number) =>
       [...(li.match(new RegExp(`class="book_info barList info0${n}">([\\s\\S]*?)</div>\\s*</div>`))?.[1] ?? '').matchAll(/<p>([\s\S]*?)<\/p>/g)].map((m) => text(m[1]!));
-    const [publisher, year] = info(2);
+    const [publisher, year, ...rest2] = info(2);
+    const callNo = [year, ...rest2].find((x) => x && !/^\d{4}$/.test(x) && /\d/.test(x) && /[-.]/.test(x)) ?? null;
     const [library, room] = info(3);
     const extra = info(4).join(' ');
     const statusText = text(li.match(/<div class="status">\s*<p>([\s\S]*?)<\/p>/)?.[1] ?? '');
@@ -52,6 +55,7 @@ export function parseUiwangSearch(html: string): { total: number; items: UiwangC
       reservations: extra.match(/예약\s*:\s*(\d+)명/) ? Number(extra.match(/예약\s*:\s*(\d+)명/)![1]) : null,
       isbn13: li.match(/fnCollectionBookList\([^)]*'(\d{13})'/)?.[1] ?? null,
       ref: parseUwRef(li),
+      callNo,
     });
   }
   return { total, items };
