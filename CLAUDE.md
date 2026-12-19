@@ -50,7 +50,7 @@ npx cap sync android   # 웹 빌드 후 안드로이드 프로젝트에 복사 (
 ## 화면 기준
 
 갤럭시 세로 360~412px. 하단 탭, 터치 영역 최소 44px, 한 손 조작. 가로·데스크톱은 깨지지만 않으면 된다.
-프런트는 정적 빌드(`web/dist`)이고 Capacitor 가 APK 로 감싼다(`android/`, `capacitor.config.json`). APK 는 `.github/workflows/android.yml` 이 만든다. 고정 배포 키(Actions secret `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`, 저장소엔 없음)로 서명하고, main 머지 때 태그 `v0.3.<실행번호>`, 파일 `library-loan.apk` 로 Release 한다. 앱 안 업데이트(`web/src/update.ts`, `AppUpdatePlugin.java`)가 이 태그·파일 이름 규칙과 같은 서명에 기댄다. 직전 릴리스와 인증서가 다르면 CI 가 멈춘다. 서버 주소 기본값은 `web/public/config.js`(Workers).
+프런트는 정적 빌드(`web/dist`)이고 Capacitor 가 APK 로 감싼다(`android/`, `capacitor.config.json`). APK 는 `.github/workflows/android.yml` 이 만든다. 고정 배포 키(Actions secret `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`, 저장소엔 없음)로 서명하고, main 머지 때 태그 `v0.3.<실행번호>`, 파일 `library-loan.apk` 로 Release 한다. 앱 안 업데이트(`web/src/update.ts`, `AppUpdatePlugin.java`)가 이 태그·파일 이름 규칙과 같은 서명에 기댄다. 직전 릴리스와 인증서가 다르면 CI 가 멈춘다. 릴리스 노트 '바뀐 점'은 머지 커밋 본문의 `바뀐 점:` 아래 `- ` 줄들(없으면 PR 제목 한 줄)로 만든다. 가족이 읽을 쉬운 말로 쓰고 PR 번호·개발 용어는 넣지 않는다(머지: `gh pr merge --squash --body-file`). 앱 업데이트 화면은 이 부분만 보여 준다(`changeNotes`). 서버 주소 기본값은 `web/public/config.js`(Workers).
 화면 방향(가족 요청 '이쁘게, 소녀감성'): 상큼한 파스텔, 메인은 민트 한 가지(상단 배너, 버튼은 진한 민트 #0d7a63), 보조 레몬·코랄, 큼직한 둥근 카드, 마스코트 토끼 '콩이'(`web/src/mascot.ts`, 직접 그린 SVG), 제목만 Jua 글꼴. 상태는 칩(대출가능 민트, 대출중 피치). 이모지·무의미한 그라데이션·글로우 금지. 신청 버튼은 화면 하단 고정(탭바 위). UX 점검 기록 `docs/UX-REVIEW.md`.
 
 ## 2차 (아직 만들지 않음, 자리만)
