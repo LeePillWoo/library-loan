@@ -1,5 +1,6 @@
-// 학원 탭(MSC·퍼플) 공용 화면 조각: 탭 안 맨 위 도구 줄과 책 카드.
-// 두 탭이 같은 자리·순서·모양: [가져오기 / 지금 확인하기] · [텍스트로 보기] · [인쇄]
+// 학원 탭(MSC·퍼플) 공용 화면 조각. 새 버튼은 기존 작은 보조 모양(.link·작은 아이콘 버튼)을 쓴다:
+// - 탭 바로 아래 오른쪽: [텍스트로 보기] · [인쇄] (아이콘 + 짧은 글자, 채움 없음)
+// - 가져오기·지금 확인하기: 계정·학생 줄의 '가져옴/확인 시각' 옆 작은 새로고침 아이콘 (도는 동안 회전, 끝나면 '방금')
 // 책 카드는 표지·제목·저자·칩 + 아래 내용(퍼플: 소장 배지, MSC: 받는 곳). 칩 종류만 다르다.
 import { bookCover, bookInfoData, bookTitleBtn, type BookRowRef } from './book-row.ts';
 
@@ -10,22 +11,21 @@ const ICON_TEXT = svg('M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7');
 const ICON_PRINT = svg('M7 9V3h10v6M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3M7 14h10v7H7z');
 const ICON_REFRESH = svg('M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6');
 
-export interface ToolRow {
-  /** data-* 속성 이름 (퍼플 data-pp, MSC data-ac) */
-  attr: string;
-  /** 첫 버튼: 가져오기 / 지금 확인하기 */
-  main: { action: string; label: string; busyLabel: string; busy: boolean };
-  /** 이번에 보여 줄 책이 없으면 텍스트·인쇄를 막는다 */
-  empty: boolean;
+/** 탭 바로 아래 오른쪽 작은 도구: [텍스트로 보기] · [인쇄]. attr 는 data-* 이름 (퍼플 pp, MSC ac) */
+export function toolRowHtml(t: { attr: string; empty: boolean }): string {
+  const dis = t.empty ? 'disabled' : '';
+  return `<div class="tab-tools" role="group" aria-label="이번 목록">
+    <button type="button" class="link" data-${t.attr}="text" ${dis}>${ICON_TEXT}텍스트로 보기</button>
+    <button type="button" class="link" data-${t.attr}="print" ${dis}>${ICON_PRINT}인쇄</button>
+  </div>`;
 }
 
-export function toolRowHtml(t: ToolRow): string {
-  const dis = t.empty ? 'disabled' : '';
-  return `<div class="tab-tools" role="group" aria-label="도구">
-    <button type="button" class="btn small primary" data-${t.attr}="${t.main.action}" ${t.main.busy ? 'disabled' : ''}>${ICON_REFRESH}<span>${t.main.busy ? t.main.busyLabel : t.main.label}</span></button>
-    <button type="button" class="btn small" data-${t.attr}="text" ${dis}>${ICON_TEXT}<span>텍스트로 보기</span></button>
-    <button type="button" class="btn small" data-${t.attr}="print" ${dis}>${ICON_PRINT}<span>인쇄</span></button>
-  </div>`;
+/** 1분 안이면 '방금' */
+export const justNow = (iso: string | null | undefined, now = Date.now()) => !!iso && now - new Date(iso).getTime() < 60_000;
+
+/** '가져옴 12. 20. 오전 9:00' 옆 작은 새로고침 아이콘 (누르는 자리는 44px, 도는 동안 회전) */
+export function refreshBtnHtml(o: { attr: string; action: string; id: string; busy: boolean; label: string }): string {
+  return `<button type="button" class="refresh-btn${o.busy ? ' spinning' : ''}" data-${o.attr}="${o.action}" data-id="${o.id}" ${o.busy ? 'disabled aria-busy="true"' : ''} aria-label="${o.label}" title="${o.label}">${ICON_REFRESH}</button>`;
 }
 
 /** 책 카드 한 장 (li.pbook). 표지·제목은 책 한 줄 공용(book-row.ts) 그대로: ref 가 있으면 누르면 책 정보. chips 는 [글, 꾸밈 class] 쌍 */
