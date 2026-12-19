@@ -1,3 +1,4 @@
+import { emptyShelf, shelfCovers } from './shelf.ts';
 import { avatar } from './avatar.ts';
 // 대출 이력 (가족 전 계정, 안양·의왕) 바텀시트. 내 서재를 읽을 때마다 이 폰에 쌓인 기록만 보여 준다 (사이트에 따로 묻지 않음).
 // 정렬(날짜·계정·도서관·제목)·필터(계정·도서관·상태·제목), 반납예정일·연체. 정지 기간은 계정 화면에 나왔을 때만.
@@ -42,13 +43,14 @@ export function openHistory(ctx: HistoryCtx) {
   const stateChip = (v: HistoryFilter['state'], label: string) =>
     `<button class="chip ${state.filter.state === v ? 'on' : ''}" data-hst="${v ?? ''}" aria-pressed="${state.filter.state === v}">${label}</button>`;
   const sites = new Set(all.map((e) => e.site));
+  const cover = shelfCovers(repo, esc);
   const tags = sourceTagger(repo);
   const rows = list
     .map((e) => {
       const st = historyState(e, today);
       const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
       const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
-      return `<li class="hist-row ${st}"><div class="grow"><b>${esc(e.title)}</b>${tags(e)}<small class="meta">${avatar(e.accountId,name(e.accountId))}${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
+      return `<li class="hist-row ${st}">${cover(e.title)}<div class="grow"><b>${esc(e.title)}</b>${tags(e)}<small class="meta">${avatar(e.accountId,name(e.accountId))}${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
     })
     .join('');
   ctx.openSheet(`<h2>가족 대출 이력</h2>
@@ -63,7 +65,7 @@ export function openHistory(ctx: HistoryCtx) {
       ${sites.size > 1 ? `<label class="field"><span>도서관</span><select id="hist-site"><option value="">전체</option><option value="anyang" ${sel('anyang', state.filter.site)}>안양</option><option value="uiwang" ${sel('uiwang', state.filter.site)}>의왕</option></select></label>` : ''}
     </div>
     <input id="hist-q" type="search" placeholder="제목·도서관으로 찾기" value="${esc(state.filter.q ?? '')}" aria-label="제목이나 도서관으로 찾기" autocomplete="off" />
-    ${rows ? `<ul class="hist-list">${rows}</ul>` : `<p class="note">${all.length ? '조건에 맞는 기록이 없어요' : '앞으로 빌린 책이 여기 쌓여요. 계정을 처음 읽을 때 홈페이지 대출이력도 한 번 가져와요'}</p>`}
+    ${rows ? `<ul class="hist-list">${rows}</ul>` : emptyShelf(all.length ? '조건에 맞는 기록이 없어요' : '빌린 책이 여기에 쌓여요')}
     <p class="meta">반납일은 내 서재 목록에서 빠진 걸 처음 본 날이에요. 기록은 이 폰에만 있어요</p>
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
   const d = document.getElementById('sheet')!;

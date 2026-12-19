@@ -1,3 +1,4 @@
+import { emptyShelf, shelfCover } from './shelf.ts';
 // 읽을 목록 '스케줄' 보기: 수업 토요일 기준 주 리스트 + 위쪽 주 띠(달력 대신 가로 칩).
 // 책마다 신청일·지금 단계(신청 전/신청됨/도착/대출중/반납)를 한 줄로. 계산은 src/core/weekplan.ts.
 import { sourceTagger } from './source-tags.ts';
@@ -33,7 +34,7 @@ export function planFor(ctx: ScheduleCtx): PlanWeek[] {
   );
 }
 
-/** 단계 칩: 신청 전 회색(늦으면 코랄), 신청됨 레몬, 도착 진한 민트(찾아갈 차례), 대출중 연민트, 반납 회색 */
+/** 단계는 색 점과 글자를 함께 표시 */
 function stageChip(b: PlanBook, esc: ScheduleCtx['esc']): string {
   const st = b.stage.stage;
   const label = b.late ? '신청 늦음' : STAGE_LABEL[st];
@@ -72,13 +73,17 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
   return `<section class="group sched-week ${w.current ? 'now' : ''} ${w.past ? 'past' : ''}" id="sw-${idx}" aria-label="${esc(title)}">
     <div class="group-head"><h3>${esc(title)}${w.current ? '<span class="tag accent">이번 주</span>' : ''}${w.estimated ? '<span class="tag">예상</span>' : ''}</h3><span class="meta num">${w.books.length}권</span></div>
     <p class="meta sched-sum">${esc(summary)}</p>
-    <ul class="rows">${w.books
+    <ul class="rows sched-grid">${w.books
       .map((b) => {
-        const done = b.item.done ? ' done' : '';
-        const cls = b.classDate && w.saturday && b.classDate !== w.saturday ? ` · 수업 ${mdw(b.classDate)}` : '';
-        return `<li class="sched-item${done}">
-          <button class="sched-main" data-sch="open" data-id="${esc(b.item.id)}"><b>${esc(b.item.title.trim() || '(제목 없음)')}</b>${tags(b.item)}<small>${esc(bookLine(b, today) + cls)}${b.item.done ? ' · 다 읽음' : ''}</small></button>
-          ${b.stage.stage === 'before' && !b.late && !b.item.done ? '' : stageChip(b, esc)}
+        const cls = b.classDate ? '수업 ' + mdw(b.classDate) : '';
+        return `<li class="sched-item">
+          <button class="sched-main" data-sch="open" data-id="${esc(b.item.id)}">
+            ${shelfCover(b.item.cover, esc)}
+            <b>${esc(b.item.title.trim() || '(제목 없음)')}</b>
+            <span class="sched-status">${stageChip(b, esc)}${tags(b.item)}</span>
+            ${cls ? `<small class="class-day">${esc(cls)}</small>` : ''}
+            <small>${esc(bookLine(b, today))}${b.item.done ? ' · 다 읽음' : ''}</small>
+          </button>
           ${b.stage.stage === 'before' && !b.item.done ? `<button class="btn small" data-sch="find" data-id="${esc(b.item.id)}">찾기</button>` : ''}
         </li>`;
       })
@@ -89,7 +94,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
 export function scheduleHtml(ctx: ScheduleCtx): string {
   const { esc } = ctx;
   const weeks = planFor(ctx);
-  if (!weeks.length) return '<p class="note">읽을 목록에 책을 넣으면 수업 주별로 신청일과 진행 상황을 보여 드려요</p>';
+  if (!weeks.length) return emptyShelf('읽을 목록에 책을 넣으면 주별 일정이 보여요');
   const past = weeks.filter((w) => w.past);
   const shown = weeks.map((w, i) => ({ w, i })).filter(({ w }) => showPast || !w.past);
   const strip = shown

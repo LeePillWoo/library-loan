@@ -1,3 +1,4 @@
+import { emptyShelf } from './shelf.ts';
 import { avatar } from './avatar.ts';
 // 모바일 회원증 모아보기 (APK). 목록: 도서관(회원증 쓰는 곳) > 계정. 계정을 누르면 가운데 팝업에서 그때 불러와 바코드를 그린다.
 // - 회원번호는 저장하지 않는다: 열 때마다 그 계정 세션(풀렸으면 자동 로그인)으로 '나의정보'를 읽고, 팝업을 닫으면 화면에서 지운다
@@ -53,12 +54,12 @@ export function openMemberCards(ctx: CardCtx) {
           (g) => `<details class="mcard-group" open>
         <summary><b>${esc(g.name)}</b><span class="meta">${esc(g.note)}</span></summary>
         <ul class="mcard-list">${g.accounts
-          .map((a) => `<li><button class="mcard-row" type="button" data-card="${esc(a.id)}">${avatar(a.id,a.nickname,32)}<b>${esc(a.nickname)}</b><span class="meta">회원증 보기</span>${icon('chevron')}</button></li>`)
+          .map((a) => `<li><button class="mcard-row" type="button" data-card="${esc(a.id)}">${avatar(a.id,a.nickname,48)}<b>${esc(a.nickname)}</b><span class="meta">${icon('card')} 회원증 보기</span>${icon('chevron')}</button></li>`)
           .join('')}</ul>
       </details>`,
         )
         .join('')
-    : '<p class="note">내 서재에서 도서관 계정을 먼저 추가해 주세요.</p>';
+    : emptyShelf('내 서재에서 도서관 계정을 추가해 주세요');
   ctx.openSheet(`<div class="sheet-head"><h2>모바일 회원증</h2></div>
     <p class="meta">누르면 그때 도서관 홈페이지에서 회원번호를 읽어 바코드를 보여 줘요. 이 폰에 저장하지 않아요.</p>
     ${body}

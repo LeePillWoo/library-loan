@@ -1,3 +1,4 @@
+import { emptyShelf } from './shelf.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar } from './avatar.ts';
 // 퍼플아카데미 추천도서 (APK 전용). 읽을 목록 > 학원 카드의 [MSC | 퍼플] 중 '퍼플'.
 // 퍼플 책은 상호대차하지 않는다. "그 책이 어느 도서관에 있는지"만 본다 (안양 모든 도서관 + 의왕 글로벌도서관).
@@ -120,6 +121,7 @@ export function purpleHtml(): string {
   return `${thisWeek.length ? `<button type="button" class="btn wide pcopy" data-pp="copy">${icon('copy')} 이번 주 퍼플 도서 복사</button>` : ''}
     <div class="row-between"><p class="meta grow">퍼플 추천도서가 어느 도서관에 있는지 보여 줘요 (안양 모든 도서관 + 의왕 글로벌). 상호대차는 하지 않아요</p><button class="btn small" data-pp="add">${icon('plus')} 계정</button></div>
     ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">퍼플 아이디·비밀번호는 이 폰 보관함(암호화)에만 두고, 이 폰에서 퍼플 서버로만 보내요</p>'}
+    ${!thisWeek.length && !busy.size ? emptyShelf(list.length ? '이번 주 추천을 가져와 보세요' : '퍼플 계정을 추가하면 추천 책이 보여요') : ''}
     ${current.map((w, i) => weekHtml(w, multi, `c${i}-`)).join('')}
     ${
       past.length
