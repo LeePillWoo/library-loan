@@ -1,0 +1,206 @@
+// 폰(APK)에서 안양시 도서관 홈페이지와 직접 주고받는 부분. 우리 서버는 거치지 않는다.
+// - 로그인: 앱 안 브라우저(InAppBrowser)로 도서관 로그인 화면을 연다. 아이디·비밀번호는 사용자가 그 화면에 직접 넣고,
+//   앱은 비밀번호를 보지도 저장하지도 않는다. 로그인 뒤 남는 세션 쿠키만 계정별로 폰에 보관한다.
+// - 계정 바꾸기: 앱의 쿠키를 모두 지우고 그 계정의 세션 쿠키를 다시 심는다 (SessionCookies 플러그인, android/…/SessionCookiesPlugin.java)
+// - 요청: CapacitorHttp(네이티브 HTTP). 앱 브라우저와 같은 쿠키 저장소를 쓴다. 요청 사이 0.8초 쉰다.
+// 웹 브라우저에서는 이 기능을 못 쓴다(다른 사이트 쿠키를 못 다룸) → 홈페이지를 열어 주는 방식 그대로.
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { DefaultAndroidWebViewOptions, DefaultWebViewOptions, InAppBrowser } from '@capacitor/inappbrowser';
+import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
+import {
+  ANYANG_HOST,
+  ANYANG_MYPAGE,
+  RESERVATION_URL,
+  interloanPopupUrl,
+  isLoginRequired,
+  matchPickupOption,
+  parseApplyForm,
+  parseApplyResult,
+  parseInterloans,
+  parseLoans,
+  parseMemberState,
+  parseReservations,
+  type ApplyResult,
+} from '../../src/sources/anyang-mypage.ts';
+
+export const isNative = () => Capacitor.isNativePlatform();
+
+interface SessionCookiesPlugin {
+  get(o: { url: string }): Promise<{ cookie: string }>;
+  set(o: { url: string; cookies: string[] }): Promise<void>;
+  clear(): Promise<void>;
+}
+const SessionCookies = registerPlugin<SessionCookiesPlugin>('SessionCookies');
+
+/** 세션 쿠키를 보관할 도메인: 도서관 + 안양시 통합로그인(SSO) */
+const COOKIE_URLS = [ANYANG_HOST, 'https://www.anyang.go.kr'];
+
+let activeId: string | null = null;
+let lastRequest = 0;
+
+async function politeGap() {
+  const wait = lastRequest + 800 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastRequest = Date.now();
+}
+
+export interface LibResponse {
+  status: number;
+  url: string;
+  body: string;
+}
+
+async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean } = {}): Promise<LibResponse> {
+  await politeGap();
+  const headers: Record<string, string> = { 'Accept-Language': 'ko-KR,ko;q=0.9' };
+  if (opts.referer) headers.Referer = opts.referer;
+  if (opts.ajax) headers['X-Requested-With'] = 'XMLHttpRequest';
+  if (opts.method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+  const r = await CapacitorHttp.request({ url, method: opts.method ?? 'GET', headers, data: opts.data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '');
+  return { status: r.status, url: r.url ?? url, body };
+}
+
+/** 지금 앱 쿠키 → 계정에 보관할 값 */
+async function captureCookies(): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (const url of COOKIE_URLS) {
+    const { cookie } = await SessionCookies.get({ url });
+    out[url] = cookie ? cookie.split(/;\s*/).filter(Boolean) : [];
+  }
+  return out;
+}
+
+/** 계정의 세션을 앱 쿠키로 올린다 (다른 계정 쿠키는 지움) */
+export async function activate(account: LibraryAccount, force = false) {
+  if (!force && activeId === account.id) return;
+  await SessionCookies.clear();
+  for (const [url, list] of Object.entries(account.cookies ?? {})) if (list.length) await SessionCookies.set({ url, cookies: list });
+  activeId = account.id;
+}
+
+/**
+ * 도서관 로그인 화면을 앱 안에서 연다. 로그인을 마치면(내 정보 화면이 열리면) 자동으로 닫히고,
+ * 사용자가 닫아도 된다. 닫힌 뒤 세션 쿠키를 읽어 돌려준다. 로그인됐는지는 checkSession 으로 확인.
+ */
+export async function loginInApp(): Promise<Record<string, string[]>> {
+  await SessionCookies.clear();
+  activeId = null;
+  const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
+  const done = new Promise<void>((resolve) => {
+    void InAppBrowser.addListener('browserClosed', () => resolve());
+    void InAppBrowser.addListener('browserPageNavigationCompleted', (e) => {
+      // 로그인 뒤 돌아온 내 정보 화면이면 닫는다
+      if (e.url && e.url.startsWith(ANYANG_HOST) && e.url.includes('/mypage/myInfo.do')) void InAppBrowser.close();
+    });
+  });
+  await InAppBrowser.openInWebView({
+    url: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}`,
+    options: {
+      ...DefaultWebViewOptions,
+      showURL: true,
+      closeButtonText: '닫기',
+      // 앱과 같은 쿠키 저장소를 써야 로그인 세션을 이어받는다
+      android: { ...DefaultAndroidWebViewOptions, isIsolated: false, hardwareBack: true },
+    },
+  });
+  await done;
+  InAppBrowser.removeAllListeners();
+  return captureCookies();
+}
+
+/** 상호대차 신청 팝업을 앱 안 브라우저로 연다 (팝업 구조를 못 읽을 때 사용자가 홈페이지 버튼으로 신청) */
+export async function openPopupInApp(account: LibraryAccount, url: string) {
+  await activate(account, true);
+  await InAppBrowser.openInWebView({
+    url,
+    options: { ...DefaultWebViewOptions, showURL: true, closeButtonText: '닫기', android: { ...DefaultAndroidWebViewOptions, isIsolated: false } },
+  });
+}
+
+export class SessionExpired extends Error {
+  constructor() {
+    super('도서관 로그인이 끊겼어요. 다시 로그인해 주세요.');
+  }
+}
+
+/** 내 서재 4쪽(대출·상호대차·예약·내 정보)을 차례로 읽는다. 세션이 끊겼으면 SessionExpired */
+export async function readMyLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus; cookies: Record<string, string[]> }> {
+  await activate(account);
+  const get = async (url: string) => {
+    const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do` });
+    if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) throw new SessionExpired();
+    return r.body;
+  };
+  const loansHtml = await get(ANYANG_MYPAGE.loans);
+  const interloanHtml = await get(ANYANG_MYPAGE.interloans);
+  const reservationHtml = await get(ANYANG_MYPAGE.reservations);
+  const infoHtml = await get(ANYANG_MYPAGE.myInfo);
+  const member = parseMemberState(infoHtml + loansHtml);
+  return {
+    status: {
+      fetchedAt: new Date().toISOString(),
+      loans: parseLoans(loansHtml, todayIso),
+      interloans: parseInterloans(interloanHtml),
+      reservations: parseReservations(reservationHtml),
+      suspendedUntil: member.suspendedUntil,
+      notes: member.notes,
+    },
+    cookies: await captureCookies(),
+  };
+}
+
+export interface ApplyPlan {
+  kind: 'interloan' | 'reservation';
+  url: string;
+  method: 'POST' | 'GET';
+  fields: Record<string, string>;
+  referer: string;
+  /** 사용자에게 보여줄 설명 (수령처 보기 이름 등) */
+  notes: string[];
+}
+
+export type PrepareResult = { ok: true; plan: ApplyPlan } | { ok: false; reason: string; popupUrl?: string };
+
+/**
+ * 상호대차: 신청 팝업을 읽어(조회만, 신청 아님) 보낼 폼을 만든다.
+ * 예약: 홈페이지 스크립트와 같은 값(bookKey, regNo)을 만든다.
+ */
+export async function prepareApply(
+  account: LibraryAccount,
+  kind: 'interloan' | 'reservation',
+  copy: { bookKey: string; regNo: string },
+  pickupName: string | null,
+): Promise<PrepareResult> {
+  if (kind === 'reservation') {
+    return {
+      ok: true,
+      plan: { kind, url: RESERVATION_URL, method: 'POST', fields: { bookKey: copy.bookKey, regNo: copy.regNo }, referer: `${ANYANG_HOST}/intro/searchResultList.do`, notes: [] },
+    };
+  }
+  await activate(account);
+  const popupUrl = interloanPopupUrl(copy.bookKey, copy.regNo);
+  const r = await http(popupUrl, { referer: `${ANYANG_HOST}/intro/searchResultList.do` });
+  if (isLoginRequired(r.body)) throw new SessionExpired();
+  const form = parseApplyForm(r.body);
+  const blocking = form.messages.filter((m) => !/선택하|입력하|확인하/.test(m));
+  if (!form.submitUrl) return { ok: false, reason: blocking[0] ?? '신청 화면 구조를 읽지 못했어요. 홈페이지 화면에서 신청해 주세요.', popupUrl };
+  const fields: Record<string, string> = { ...form.fields, bookKey: form.fields.bookKey ?? copy.bookKey, regNo: form.fields.regNo ?? copy.regNo };
+  const notes: string[] = [];
+  if (form.pickupField) {
+    const opt = pickupName ? matchPickupOption(form.pickupOptions, pickupName) : null;
+    if (!opt) return { ok: false, reason: `신청 화면의 수령처 목록에 '${pickupName ?? ''}'이(가) 없어요. 홈페이지 화면에서 골라 주세요.`, popupUrl };
+    fields[form.pickupField] = opt.value;
+    notes.push(`수령처 보기: ${opt.label}`);
+  } else notes.push('신청 화면에 수령처 선택 칸이 없었어요 (도서관 기본값으로 신청됨)');
+  if (blocking.length) notes.push(`화면 안내: ${blocking.join(' / ')}`);
+  return { ok: true, plan: { kind, url: form.submitUrl, method: form.method, fields, referer: popupUrl, notes } };
+}
+
+/** 실제로 보낸다. 시험 모드에서는 부르지 않는다. */
+export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult> {
+  await activate(account);
+  const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true });
+  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  return parseApplyResult(r.body);
+}
