@@ -33,7 +33,9 @@ export function compactLibrary(l: Library): Partial<Library> {
 
 const clip = (v: string | undefined, max: number) => (v ?? '').trim().slice(0, max);
 
-export function createApp() {
+/** gzip: 내 PC(Node)는 직접 줄인다. Workers 는 Cloudflare 가 손님의 Accept-Encoding 대로 줄이므로 끈다
+ *  (Workers 에 오는 요청엔 Cloudflare 가 gzip 을 붙여 넣어서, 직접 줄이면 gzip 을 못 받는 손님에게도 gzip 이 간다) */
+export function createApp(opts: { gzip?: boolean } = {}) {
   const app = new Hono<{ Bindings: Env }>();
 
   app.use('/api/*', async (c, next) => {
@@ -41,8 +43,7 @@ export function createApp() {
     return cors({ origin: [...DEFAULT_CORS_ORIGINS, ...extra], allowMethods: ['GET'], maxAge: 86400 })(c, next);
   });
 
-  // JSON 응답을 gzip 으로 (Workers 는 Cloudflare 가 이미 줄였으면 그대로 둔다)
-  app.use('/api/*', compress());
+  if (opts.gzip !== false) app.use('/api/*', compress());
 
   app.get('/api/health', (c) => c.json({ ok: true, mock: isMock(c.env) }));
 
