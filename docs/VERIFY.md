@@ -263,3 +263,22 @@ API 키를 받을 수 없어 도서관 홈페이지를 기본 소스로 쓰기�
 - 안드로이드 시스템 바 인셋(SystemBars `insetsHandling: css`)이 3버튼·제스처 내비게이션에서 탭바·하단 버튼·시트·토스트를 가리지 않는지.
 - 뒤로가기 순서(다이얼로그 → 시트 → 펼친 상세 → 이전 화면 → 찾기 탭 → 두 번 눌러 종료).
 - 키보드가 올라올 때 가운데 다이얼로그가 키보드 위로 올라오는지(앱은 WebView 높이가 줄어드는 경로, 폰 브라우저는 visualViewport 경로).
+
+## 도서관 정보 자동 갱신 (2026-12-19, 로그인 없이 공개 페이지만)
+
+### 조사 요약
+- 안양 소개 첫 화면 `https://lib.anyang.go.kr/intro/index.do` 에 도서관마다 `<div id="seoksuLib" class="libraryIntro">` 칸이 있고, 주소(`li.location`)·이용시간(`li.time`, [열람실]·[관외대출실]·[어린이실] 구간)·휴관일(`li.holi`)·전화(`li.tel`)가 있습니다. 탭 이름에 "(임시휴관)"이 붙으면 임시 휴관이고, 평촌은 칸 안 `p.ref` 에 "임시자료실 운영 종료, 27년 재개관 예정"이 있습니다.
+- 안양 휴관 달력 `/intro/menu/10041/program/30019/calendar.do?manageCd=MA&searchMonth=2026-12` 는 GET 으로 도서관(MA 석수 … MF 벌말)·달을 고를 수 있습니다. 날짜 칸은 `fnSearchDay('YYYY-MM-DD')` 이고 `p.pin.ico-holiday`(전체 휴관) / `ico-dataholiday`(열람실만 개방)가 붙습니다. 2026-12 석수: 7·21 정기, 14 열람실공사, 25 기독탄신일, 28 열람실만 개방. 다음 달(2027-01)은 아직 비어 있어서, 비어 있는 달은 정기 휴관 요일로 판단합니다.
+- 의왕은 도서관마다 홈페이지 경로가 따로입니다(jungang·naeson·global·poil·baegun, 작은도서관은 small 에서 manageCd). 달력 칸 구조는 안양과 같고, 자료실 휴관은 `ico-holidayData` 입니다. 지도 화면의 `var positions = eval('[…]')` 에 이름·주소·운영 시간·좌표가 있습니다. 공공도서관은 휴관일 값이 "1"로 깨져 있는 곳이 있어서, 운영 시간·휴관 안내는 각 도서관 '이용시간/휴관일' 화면을 보고 config 에 손으로 채웠습니다(중앙 외 4곳, 작은도서관 7곳).
+- 공지 목록은 안양 `/intro/menu/10037/bbs/20001/bbsPostList.do`, 의왕 `/jungang/menu/10118/bbs/20001/bbsPostList.do?searchManageCdAll=Y`(전체 도서관) 1쪽만 봅니다. 제목에 휴관·운영시간·단축·공사 등이 있고 채용·특강·프로그램이 아닌 것만 남깁니다. 상세 주소는 `bbsPostDetail.do?postIdx=` 로 GET 하면 열립니다.
+
+### 만든 것과 테스트
+- 파서 `src/sources/libinfo.ts`, 갱신 `src/sources/libinfo-refresh.ts`, 판단 `src/core/libinfo.ts`, 테스트 `tests/libinfo.test.ts`(20개). fixture 8장(`tests/fixtures/libinfo`)은 실제 공개 페이지에서 스크립트·스타일·주석만 뺐습니다.
+- 요청 수: 첫날(15일 이후) 47쪽, 그 뒤 날마다 23쪽 + 3일마다 정보·다음 달 달력. 실패하면 1시간 뒤 다시. 임시 휴관 중인 안양 도서관(평촌·어린이)은 달력을 보지 않습니다.
+- `/api/libinfo` 응답은 오늘부터의 휴관일만, 빈 칸은 빼고, gzip. `/api/config` 의 도서관도 빈 칸·서버 전용 칸(siteName·aliases·libCode)을 뺐습니다.
+- 시작 시간: `npx tsx scripts/startup-time.ts`(CPU 4배, 412x915) 첫 화면 가운데값 213ms, `TAB=libraries`(도서관 목록 배지까지) 175ms. 도서관 정보는 저장된 값으로 그리고 0.6초 뒤 뒤에서 받습니다.
+- 스크린샷: `scripts/screenshots-libinfo.ts` → docs/screenshots/412x915-90~94 (MOCK, 토요일 16:20 고정).
+
+### 실기기에서 아직 확인 못 한 것
+- 길찾기 `geo:` 주소가 갤럭시에서 지도 앱 고르기(카카오맵·네이버 지도·구글 지도)로 열리는지. 안 열리면 시트의 '카카오맵 웹으로 보기'.
+- 내 도서관 휴관 폰 알림은 앱을 열었을 때만 확인합니다(백그라운드 작업은 아직 안 봄).

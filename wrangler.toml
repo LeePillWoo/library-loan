@@ -1,4 +1,4 @@
-# Cloudflare Workers 배포 설정 (아직 배포 안 함). 키는 `wrangler secret put` 으로만 넣는다.
+# Cloudflare Workers 배포 설정. 키는 `wrangler secret put` 으로만 넣는다. 배포: `npm run build:web && npx wrangler deploy`
 name = "library-loan"
 main = "src/server/worker.ts"
 compatibility_date = "2026-12-01"
@@ -8,6 +8,12 @@ directory = "./web/dist"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
-# 2차: 감시·루틴 예약 실행 (UTC 기준, 한국 09:00 = 00:00 UTC)
-# [triggers]
-# crons = ["0 0 * * *"]
+# 도서관 정보 자동 갱신 결과 (src/sources/libinfo-refresh.ts). id 는 비밀이 아님 (계정 안에서만 쓰임)
+[[kv_namespaces]]
+binding = "LIBINFO"
+id = "be3ccb1e2b984edaa596d4329a57d0e4"
+
+# 10분마다 깨어나 '할 때가 된 일'만 몇 개씩 (대부분은 KV 한 번 읽고 끝). 홈페이지는 하루 한 번, 한국 시각 4시 넘어서
+# 2차: 감시·루틴 예약 실행도 같은 scheduled 에 붙일 자리
+[triggers]
+crons = ["*/10 * * * *"]

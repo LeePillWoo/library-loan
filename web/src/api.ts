@@ -1,5 +1,6 @@
 import type { PICKUP_CONFIG, resolvePickup } from '../../src/core/pickup.ts';
 import type { Rules } from '../../src/core/quota.ts';
+import type { LibInfoDoc } from '../../src/core/libinfo.ts';
 import type { AvailabilityResult, BookCandidate, Library } from '../../src/core/types.ts';
 
 export interface AppConfig {
@@ -33,6 +34,9 @@ export class Api {
 
   config() {
     return this.get<AppConfig>('/api/config');
+  }
+  libinfo() {
+    return this.get<LibInfoDoc>('/api/libinfo');
   }
   search(q: string) {
     return this.get<{ source: string; candidates: BookCandidate[] }>('/api/search', { q });

@@ -1,10 +1,14 @@
 import { Hono } from 'hono';
+import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 import { LIBRARIES } from '../core/libraries.ts';
 import { PICKUP_CONFIG } from '../core/pickup.ts';
 import { RULES } from '../core/quota.ts';
 import { LINKS } from '../core/urls.ts';
+import type { Library } from '../core/types.ts';
 import { isMock, type Env } from '../sources/index.ts';
+import { LIBINFO_KEY, serveDoc, type LibInfoState } from '../sources/libinfo-refresh.ts';
+import { mockLibInfo } from '../sources/mock.ts';
 import { BadRequest, checkAvailability, searchBooks } from './service.ts';
 
 /**
@@ -20,6 +24,13 @@ export const DEFAULT_CORS_ORIGINS = ['https://localhost', 'capacitor://localhost
 /** 입력 길이 제한 (도서관 사이트에 이상한 검색을 떠넘기지 않게) */
 export const LIMITS = { q: 100, title: 200, author: 60, authors: 5, id: 40 };
 
+/** 앱에 보낼 도서관: 빈 칸과 서버만 쓰는 칸(홈페이지 표기 이름·정보나루 코드)은 뺀다 */
+export function compactLibrary(l: Library): Partial<Library> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(l)) if (v !== null && v !== undefined && !['siteName', 'aliases', 'libCode'].includes(k)) out[k] = v;
+  return out as Partial<Library>;
+}
+
 const clip = (v: string | undefined, max: number) => (v ?? '').trim().slice(0, max);
 
 export function createApp() {
@@ -29,6 +40,9 @@ export function createApp() {
     const extra = (c.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter((s) => /^https?:\/\/[^/]+$/.test(s));
     return cors({ origin: [...DEFAULT_CORS_ORIGINS, ...extra], allowMethods: ['GET'], maxAge: 86400 })(c, next);
   });
+
+  // JSON 응답을 gzip 으로 (Workers 는 Cloudflare 가 이미 줄였으면 그대로 둔다)
+  app.use('/api/*', compress());
 
   app.get('/api/health', (c) => c.json({ ok: true, mock: isMock(c.env) }));
 
@@ -59,13 +73,22 @@ export function createApp() {
   /** 도서관 목록·수령처 기본값·규정·링크 (앱이 처음 켜질 때 받아 둠) */
   app.get('/api/config', (c) =>
     c.json({
-      libraries: LIBRARIES,
+      libraries: LIBRARIES.map(compactLibrary),
       pickup: PICKUP_CONFIG,
       rules: RULES,
       links: LINKS,
       source: isMock(c.env) ? 'mock' : c.env.HOLDINGS_SOURCE === 'data4library' && c.env.DATA4LIBRARY_AUTH_KEY ? 'data4library' : 'site',
     }),
   );
+
+  /** 도서관 정보 자동 갱신 결과 (운영 시간·휴관 달력·임시 휴관·공지). cron 이 KV 에 넣어 둔 것을 줄여서 */
+  app.get('/api/libinfo', async (c) => {
+    if (isMock(c.env)) return c.json(mockLibInfo());
+    const raw = c.env.LIBINFO ? await c.env.LIBINFO.get(LIBINFO_KEY, { type: 'text', cacheTtl: 300 }) : null;
+    const doc = serveDoc(raw ? (JSON.parse(raw) as LibInfoState) : null);
+    c.header('Cache-Control', 'public, max-age=600');
+    return c.json(doc);
+  });
 
   // 2차 기능 자리: /api/watch (감시 목록), /api/routines (루틴), /mcp (MCP 서버) — 이번엔 만들지 않음
 

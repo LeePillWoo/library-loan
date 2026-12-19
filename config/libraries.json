@@ -277,11 +277,13 @@
         "중앙도서관"
       ],
       "libCode": null,
-      "address": "의왕시 골우물길 49 (고천동)",
+      "address": "의왕시 골우물길 49 (고천동, 의왕시중앙도서관)",
       "tel": "031-345-3656",
-      "hours": "문헌정보실 평일 09:00~22:00, 주말 09:00~18:00",
-      "closedDays": null,
-      "closedText": "셋째 월요일, 1월1일·설·추석 연휴·선거일",
+      "hours": "문헌정보실·디지털정보실 평일 09:00~22:00, 주말·공휴일 09:00~18:00 (어린이책마루 09:00~18:00)",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일(셋째 월요일은 열람실까지 전체 휴관), 일요일을 제외한 법정공휴일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -301,15 +303,18 @@
         "내손글마루"
       ],
       "libCode": null,
-      "address": "의왕시 복지로 109 (내손2동)",
+      "address": "의왕시 복지로 109 (내손2동, 내손2동 공용청사)",
       "tel": "031-345-2654",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "문헌정보실 평일 09:00~22:00, 주말 09:00~18:00 (유아·어린이 글마루 09:00~18:00)",
+      "closedDays": [
+        "금"
+      ],
+      "closedText": "매주 금요일(셋째 금요일은 열람실까지 전체 휴관), 일요일을 제외한 법정공휴일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
-        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do",
+        "https://www.uwlib.or.kr/naeson/menu/10206/contents/40059/contents.do"
       ]
     },
     {
@@ -322,17 +327,18 @@
         "글로벌도서관"
       ],
       "libCode": null,
-      "address": "의왕시 보식골로 30-10 (오전동)",
+      "address": "의왕시 보식골로 30-10 (오전동, 글로벌도서관)",
       "tel": "031-345-3681",
-      "hours": null,
+      "hours": "평일·주말 09:00~18:00 (인포룸 자료실), 에듀룸 학습공간은 평일 ~22:00",
       "closedDays": [
         "금"
       ],
-      "closedText": "매주 금요일",
+      "closedText": "매주 금요일, 일요일을 제외한 법정공휴일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
-        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do",
+        "https://www.uwlib.or.kr/global/menu/10346/contents/40075/contents.do"
       ]
     },
     {
@@ -347,13 +353,16 @@
       "libCode": null,
       "address": "의왕시 안양판교로 82 (포일동, 포일어울림센터 3층)",
       "tel": "031-345-3994",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "평일(화~금) 09:00~22:00, 주말 09:00~18:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 일요일을 제외한 법정공휴일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
-        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do",
+        "https://www.uwlib.or.kr/poil/menu/10483/contents/40090/contents.do"
       ]
     },
     {
@@ -368,13 +377,16 @@
       "libCode": null,
       "address": "의왕시 백운중앙로 74 (학의동, 백운커뮤니티센터 4층)",
       "tel": "031-345-3436",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "평일(화~금) 09:00~22:00, 주말 09:00~18:00",
+      "closedDays": [
+        "월"
+      ],
+      "closedText": "매주 월요일, 매월 첫째 일요일, 일요일을 제외한 법정공휴일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
-        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do"
+        "https://www.uwlib.or.kr/jungang/menu/10049/program/30014/libraryMap.do",
+        "https://www.uwlib.or.kr/baegun/menu/10618/contents/40103/contents.do"
       ]
     },
     {
@@ -389,9 +401,12 @@
       "libCode": null,
       "address": "의왕시 부곡시장길 75 (삼동, 부곡동주민센터 4층)",
       "tel": "031-345-3155",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "화, 수, 목, 금, 토 (09:00~18:00)",
+      "closedDays": [
+        "월",
+        "일"
+      ],
+      "closedText": "매주 월, 일요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -410,9 +425,12 @@
       "libCode": null,
       "address": "의왕시 찬우물길 11 (오전동, 오전동주민센터 3층)",
       "tel": "031-345-3195",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "월, 화, 수, 목, 금 (09:00~18:00)",
+      "closedDays": [
+        "토",
+        "일"
+      ],
+      "closedText": "매주 토, 일요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -429,11 +447,14 @@
         "내손책고운도서관"
       ],
       "libCode": null,
-      "address": "의왕시 갈미2로 4 (내손1동주민센터 별관 4층)",
+      "address": "의왕시 갈미2로 4 (내손1동, 내손1동주민센터 별관 4층)",
       "tel": "031-345-3225",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "화, 수, 목, 금, 토 (09:00~18:00)",
+      "closedDays": [
+        "월",
+        "일"
+      ],
+      "closedText": "매주 월, 일요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -450,11 +471,14 @@
         "청계참고운도서관"
       ],
       "libCode": null,
-      "address": "의왕시 안양판교로 232 (청계동주민센터 4층)",
+      "address": "의왕시 안양판교로 232 (청계동, 청계동주민센터 4층)",
       "tel": "031-345-3285",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "일, 월, 화, 수, 목 (09:00 ~ 18:00)",
+      "closedDays": [
+        "금",
+        "토"
+      ],
+      "closedText": "매주 금, 토요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -471,11 +495,14 @@
         "청계숲고운도서관"
       ],
       "libCode": null,
-      "address": "의왕시 덕장로 19 (청계종합복지센터 3층)",
+      "address": "의왕시 덕장로 19 (청계동 청계종합복지센터 3층)",
       "tel": "031-345-2637",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "화, 수, 목, 금, 토(09:00~18:00)",
+      "closedDays": [
+        "월",
+        "일"
+      ],
+      "closedText": "매주 월, 일요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -492,11 +519,14 @@
         "왕송호수작은도서관"
       ],
       "libCode": null,
-      "address": "의왕시 왕송못동로 307 (월암동)",
+      "address": "의왕시 왕송못동로 307 (월암동, 왕송호수공원 관리사무소 1층)",
       "tel": "031-345-3650",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "화, 수, 목, 금, 토 (10:00~17:00)",
+      "closedDays": [
+        "월",
+        "일"
+      ],
+      "closedText": "매주 월, 일요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
@@ -513,11 +543,14 @@
         "숲속옹달샘작은도서관"
       ],
       "libCode": null,
-      "address": "의왕시 이미로 17 (포일숲속마을 2단지)",
+      "address": "의왕시 이미로 17 (포일동, 포일숲속마을 2단지 209동 1층)",
       "tel": "070-7812-0004",
-      "hours": null,
-      "closedDays": null,
-      "closedText": null,
+      "hours": "화, 수, 목, 금, 토 (09:00~18:00)",
+      "closedDays": [
+        "월",
+        "일"
+      ],
+      "closedText": "매주 월, 일요일",
       "temporaryClosure": null,
       "pickup": false,
       "sources": [
