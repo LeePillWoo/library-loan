@@ -59,7 +59,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../library-loan.apk
-      - name: Gradle (키 없음: 확인용 debug 빌드, 릴리스 안 함)
+      - name: "Gradle (키 없음, 확인용 debug 빌드, 릴리스 안 함)"
         if: env.HAS_KEY != 'true'
         working-directory: android
         run: |
