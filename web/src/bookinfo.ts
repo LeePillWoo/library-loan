@@ -43,11 +43,15 @@ export interface BookInfoCtx {
   /** 찾기 화면에서 크게 보기 (이미 그 화면이면 null) */
   openFull: ((book: BookCandidate, a: Availability) => void) | null;
   /** 키 없이 책 소개 (서버 /api/bookintro: 안양시립도서관 책소개). 없으면 소개 칸에 홈페이지 링크만 */
-  bookIntro?: (isbn13: string) => Promise<{ description: string | null; source: string | null; url: string | null }>;
+  bookIntro?: (isbn13: string, title?: string | null) => Promise<{ description: string | null; source: string | null; url: string | null }>;
+  /** 표지가 없을 때 (서버 /api/cover: 안양 → 의왕 → Open Library). 출처를 같이 */
+  bookCover?: (isbn13: string, title?: string | null) => Promise<{ url: string | null; source: string | null }>;
 }
 
 /** 책 소개 출처 (ISBN → 출처 이름·주소). 카카오 검색 소개는 '카카오 책 검색' */
 const introSources = new Map<string, { source: string | null; url: string | null }>();
+/** 다른 곳에서 채운 표지 (ISBN → 주소·출처). 목록에 표지가 있던 책은 없음 */
+const coverSources = new Map<string, { url: string; source: string | null }>();
 
 /** 다른 기능이 버튼 동작을 대신할 자리. true 를 돌려주면 기본 동작은 안 한다 */
 export type BookInfoHook = (x: { book: BookCandidate; availability: Availability; libraryId: string | null }) => boolean | void;
@@ -161,16 +165,37 @@ function rowHtml(r: StatusRow, pickupId: string, ctx: BookInfoCtx, rule: LoanRul
   return `<li class="lib-row ${r.state === 'notOwned' ? 'dim' : ''}">${inner}</li>`;
 }
 
-/** 소개가 없으면 서버에 한 번 묻고(하루 캐시) 다시 그린다. 실패해도 조용히 */
+/** 표지가 없으면 서버에 한 번 묻는다(일주일 캐시, 의왕에만 있는 책 등). 실패해도 조용히. 다시 그려야 하면 true */
+async function fillCover(book: BookCandidate, ctx: BookInfoCtx): Promise<boolean> {
+  if (!book.isbn13 || book.thumbnail) return false;
+  const known = coverSources.get(book.isbn13);
+  if (known) {
+    book.thumbnail = known.url;
+    return true;
+  }
+  if (!ctx.bookCover) return false;
+  try {
+    const r = await ctx.bookCover(book.isbn13, book.title);
+    if (!r.url) return false;
+    coverSources.set(book.isbn13, { url: r.url, source: r.source });
+    book.thumbnail = r.url;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 소개(·표지)가 없으면 서버에 한 번 묻고(하루 캐시) 다시 그린다. 실패해도 조용히 */
 async function fillIntro(book: BookCandidate, ctx: BookInfoCtx, redraw: () => unknown): Promise<void> {
   if (!book.isbn13) return;
+  if (await fillCover(book, ctx)) redraw();
   if (book.description) {
     if (!introSources.has(book.isbn13)) introSources.set(book.isbn13, { source: '카카오 책 검색', url: null });
     return;
   }
   if (!ctx.bookIntro) return;
   try {
-    const r = await ctx.bookIntro(book.isbn13);
+    const r = await ctx.bookIntro(book.isbn13, book.title);
     if (!r.description) return;
     book.description = r.description;
     introSources.set(book.isbn13, { source: r.source, url: r.url });
@@ -190,6 +215,12 @@ function introHtml(book: BookCandidate, a: Availability, esc: BookInfoCtx['esc']
   return `<p class="bi-desc">${esc(body)}</p>${src?.source ? `<p class="meta">출처: ${esc(src.source)}${more}</p>` : ''}`;
 }
 
+/** 다른 곳에서 가져온 표지면 출처 한 줄 */
+function coverSourceHtml(book: BookCandidate, esc: BookInfoCtx['esc']): string {
+  const c = book.isbn13 ? coverSources.get(book.isbn13) : undefined;
+  return c?.source && book.thumbnail === c.url ? `<p class="meta bi-cover-src">표지: ${esc(c.source)}</p>` : '';
+}
+
 export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'loading' | 'ready' | 'error' | 'notFound', error: string, ctx: BookInfoCtx): string {
   const { esc, icon } = ctx;
   const pub = pubLine(book);
@@ -197,7 +228,7 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
       <h2>${esc(book.title || '책 정보')}</h2>
       ${book.authors.length ? `<p>${esc(book.authors.join(', '))}</p>` : ''}
       ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
-      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}</p>` : ''}${book.title ? bookInfoExtras.map((f) => f(book)).join('') : ''}</div></div>`;
+      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}</p>` : ''}${coverSourceHtml(book, esc)}${book.title ? bookInfoExtras.map((f) => f(book)).join('') : ''}</div></div>`;
   const close = `<div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`;
   if (state === 'loading') return `${head}<div class="loading bi-loading" role="status">${mascot('read', 56)}<p>도서관 서가를 살펴보는 중이에요</p></div>${close}`;
   if (state === 'notFound')

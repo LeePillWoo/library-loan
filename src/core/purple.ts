@@ -39,6 +39,44 @@ export interface PurpleMatch {
   alt?: string[];
   /** 사람이 '비슷한 책 찾기'에서 고름 */
   picked?: boolean;
+  /** 같은 책의 여러 판 (자동으로 찾을 때 확실한 후보가 둘 이상이면, 최대 4). '판 고르기'에 보여 준다 */
+  editions?: PurpleSuggestion[];
+  /** 사람이 '판 고르기'에서 정함: 'one' 이 판만 · 'any' 모든 판 합쳐 보기 */
+  edition?: 'one' | 'any';
+}
+
+/** '판 고르기'를 보여 줄지: 판이 둘 이상일 때 */
+export function editionChoices(m: PurpleMatch | null | undefined): PurpleSuggestion[] {
+  const list = m?.editions ?? [];
+  return list.length > 1 ? list : [];
+}
+
+/** 퍼플 카드의 판 한 줄: "판 3개" / "모든 판 3개 합쳐 봐요" / "고른 판 창비 2019" */
+export function editionNote(m: PurpleMatch | null | undefined): string | null {
+  const list = editionChoices(m);
+  if (!list.length) return null;
+  if (m!.edition === 'any') return `모든 판 ${list.length}개 합쳐 봐요`;
+  if (m!.edition === 'one') {
+    const e = list.find((x) => x.isbn13 === m!.isbn13);
+    const line = e ? [e.publisher, e.year].filter(Boolean).join(' ') : '';
+    return `고른 판${line ? ` ${line}` : ''}`;
+  }
+  return `판 ${list.length}개`;
+}
+
+/** 판 고르기 결과 → 저장할 match (purple-picks 에 kplbn 으로 기억). 'one' 이면 그 판만(다른 판 안 봄), 'any' 면 고른 판 먼저 + 다른 판 모두 alt */
+export function chooseEdition(m: PurpleMatch, isbn13: string, mode: 'one' | 'any'): PurpleMatch {
+  const eds = m.editions ?? [];
+  const e = eds.find((x) => x.isbn13 === isbn13);
+  const others = eds.map((x) => x.isbn13).filter((x) => x !== isbn13);
+  return {
+    isbn13,
+    title: e?.title ?? m.title,
+    authors: e?.authors.length ? e.authors : m.authors,
+    ...(mode === 'any' && others.length ? { alt: others } : {}),
+    editions: eds,
+    edition: mode,
+  };
 }
 
 export interface PurpleSuggestion {
@@ -181,17 +219,23 @@ export const isPurpleItem = (i: { source?: { kind: string } | null }) => i.sourc
 
 // ---------- 출처 태그 (내 서재·대출 이력·스케줄) ----------
 
-export type SourceTag = '직접 빌림' | 'MSC' | '퍼플';
+export type SourceTag = '직접 빌림' | 'MSC' | '퍼플' | '붙여넣기' | '사진';
 
 export interface SourceIndex {
   msc: Set<string>;
   purple: Set<string>;
+  /** 여러 권 붙여넣기로 넣은 읽을 목록 책 */
+  paste?: Set<string>;
+  /** 커리큘럼 사진으로 넣은 읽을 목록 책 */
+  photo?: Set<string>;
 }
 
-/** 출처 찾기 표: 읽을 목록(학원 커리큘럼·퍼플)과 퍼플 추천 주들의 제목·ISBN */
+/** 출처 찾기 표: 읽을 목록(학원 커리큘럼·퍼플·붙여넣기·사진)과 퍼플 추천 주들의 제목·ISBN */
 export function sourceIndex(reading: Array<{ title: string; isbn13?: string | null; source?: { kind: string } | null }>, weeks: PurpleWeek[]): SourceIndex {
   const msc = new Set<string>();
   const purple = new Set<string>();
+  const paste = new Set<string>();
+  const photo = new Set<string>();
   const add = (set: Set<string>, title: string | null | undefined, isbn?: string | null) => {
     if (title && titleKey(title)) set.add(`t:${titleKey(title)}`);
     if (isbn) set.add(`i:${isbn}`);
@@ -199,20 +243,31 @@ export function sourceIndex(reading: Array<{ title: string; isbn13?: string | nu
   for (const i of reading) {
     if (i.source?.kind === 'academy') add(msc, i.title, i.isbn13);
     if (i.source?.kind === 'purple') add(purple, i.title, i.isbn13);
+    if (i.source?.kind === 'paste') add(paste, i.title, i.isbn13);
+    if (i.source?.kind === 'photo') add(photo, i.title, i.isbn13);
   }
   for (const w of weeks)
     for (const e of w.entries) {
       add(purple, e.book.title);
       if (e.match) add(purple, e.match.title, e.match.isbn13);
+      for (const x of e.match?.editions ?? []) add(purple, null, x.isbn13);
     }
-  return { msc, purple };
+  return { msc, purple, paste, photo };
 }
 
-/** 책 한 권의 출처 태그. MSC·퍼플이 아니면 '직접 빌림'. 여러 개 가능 */
+/** 책 한 권의 출처 태그. 어디에도 없으면 '직접 빌림'. 여러 개 가능 (MSC·퍼플이 붙여넣기·사진보다 먼저) */
 export function sourceTags(idx: SourceIndex, book: { title: string; isbn13?: string | null }): SourceTag[] {
   const keys = [`t:${titleKey(book.title)}`, ...(book.isbn13 ? [`i:${book.isbn13}`] : [])];
+  const has = (set: Set<string> | undefined) => !!set && keys.some((k) => set.has(k));
   const tags: SourceTag[] = [];
-  if (keys.some((k) => idx.msc.has(k))) tags.push('MSC');
-  if (keys.some((k) => idx.purple.has(k))) tags.push('퍼플');
+  if (has(idx.msc)) tags.push('MSC');
+  if (has(idx.purple)) tags.push('퍼플');
+  if (!tags.length && has(idx.photo)) tags.push('사진');
+  if (!tags.length && has(idx.paste)) tags.push('붙여넣기');
   return tags.length ? tags : ['직접 빌림'];
+}
+
+/** 읽을 목록 항목 칩 글자 (reading-row.ts) */
+export function readingSourceLabel(kind: string | null | undefined): string {
+  return kind === 'academy' ? 'MSC' : kind === 'purple' ? '퍼플' : kind === 'paste' ? '붙여넣기' : kind === 'photo' ? '사진' : '직접';
 }

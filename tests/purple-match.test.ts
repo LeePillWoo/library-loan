@@ -40,6 +40,12 @@ describe('퍼플 책 고르기', () => {
     expect(p.pick?.isbn13).toBe('9780000000042');
     expect(p.alt).toEqual(['9780000000059']);
   });
+  it('확실한 후보가 둘 이상이면 판 목록 (판 고르기)', () => {
+    const p = pickPurple({ title: 'The Panda Puzzle', surname: 'Roy' }, [c('( THE ) PANDA PUZZLE', 'by Ron Roy', '9780000000042', '2004'), c('(The)panda puzzle', 'by Ron Roy;, illustrated', '9780000000059', '2002'), c('(The) puzzle of the missing panda', 'by Elizabeth Singer Hunt', '9780000000066')]);
+    expect(p.editions.map((x) => x.isbn13)).toEqual(['9780000000042', '9780000000059']);
+    const one = pickPurple({ title: 'Write On!', surname: 'Krulik' }, [c('Write on!', 'by Nancy Krulik', '9780000000011')]);
+    expect(one.editions).toHaveLength(1);
+  });
   it('저자가 다르거나 번역서·그래픽노블이면 고르지 않고 후보로만', () => {
     const p = pickPurple({ title: 'Mercy Watson to the Rescue', surname: 'DiCamillo' }, [c('Mercy Watson to the rescue', 'by Someone Else', '9780000000073'), c('우리의 영웅 머시', '케이트 디카밀로 글', '9780000000080')]);
     expect(p.pick).toBeNull();

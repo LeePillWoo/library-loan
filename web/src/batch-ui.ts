@@ -602,8 +602,8 @@ function save(force: boolean) {
   }
   ctx.repo.saveReadingList([...items, ...add]);
   const now = new Date().toISOString();
-  const from = src?.kind === 'purple' ? '퍼플 추천도서에 들어옴' : '커리큘럼에 들어옴';
-  if (src) ctx.repo.addBookEvents(add.map((i) => ({ key: titleOf(i.title), title: i.title, at: now, kind: 'curriculum' as const, text: i.needBy ? `${from} · 수업 ${md(i.needBy)}` : from })));
+  const from = src?.kind === 'purple' ? '퍼플 추천도서에 들어옴' : src?.kind === 'photo' ? '커리큘럼 사진으로 들어옴' : '커리큘럼에 들어옴';
+  if (src && src.kind !== 'paste') ctx.repo.addBookEvents(add.map((i) => ({ key: titleOf(i.title), title: i.title, at: now, kind: 'curriculum' as const, text: i.needBy ? `${from} · 수업 ${md(i.needBy)}` : from })));
   const onSaved = state.src?.onSaved;
   cancelBatch();
   document.body.classList.remove('has-batch');

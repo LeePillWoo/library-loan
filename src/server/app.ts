@@ -9,7 +9,7 @@ import type { Library } from '../core/types.ts';
 import { isMock, type Env } from '../sources/index.ts';
 import { LIBINFO_KEY, serveDoc, type LibInfoState } from '../sources/libinfo-refresh.ts';
 import { mockLibInfo } from '../sources/mock.ts';
-import { BadRequest, bookIntro, checkAvailability, searchBooks } from './service.ts';
+import { BadRequest, bookCover, bookIntro, checkAvailability, searchBooks } from './service.ts';
 import { toIsbn13 } from '../core/urls.ts';
 
 /**
@@ -89,7 +89,16 @@ export function createApp(opts: { gzip?: boolean } = {}) {
     const isbn = toIsbn13(clip(c.req.query('isbn'), 20).replace(/-/g, ''));
     if (!isbn) return c.json({ error: 'ISBN 을 넣어 주세요' }, 400);
     c.header('Cache-Control', 'public, max-age=86400');
-    return c.json(await bookIntro(c.env, isbn));
+    // title: 안양에 없는 책이면 의왕 목록에서 같은 ISBN 을 찾을 때 쓴다
+    return c.json(await bookIntro(c.env, isbn, clip(c.req.query('title'), LIMITS.title) || null));
+  });
+
+  /** 표지 (목록에 표지가 없는 책): 안양 검색 결과 → 의왕 목록 → Open Library. 출처를 같이 준다 */
+  app.get('/api/cover', async (c) => {
+    const isbn = toIsbn13(clip(c.req.query('isbn'), 20).replace(/-/g, ''));
+    if (!isbn) return c.json({ error: 'ISBN 을 넣어 주세요' }, 400);
+    c.header('Cache-Control', 'public, max-age=604800');
+    return c.json(await bookCover(c.env, isbn, clip(c.req.query('title'), LIMITS.title) || null));
   });
 
   /** 도서관 정보 자동 갱신 결과 (운영 시간·휴관 달력·임시 휴관·공지). cron 이 KV 에 넣어 둔 것을 줄여서 */

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { combineEntries, mergePurpleWeek, purpleBadge, purpleCopyText, purpleHoldings, purpleNoticeText, sortHoldings, sourceIndex, sourceTags, splitPurpleWeeks, type PurpleEntry, type PurpleWeek } from '../src/core/purple.ts';
+import { chooseEdition, editionChoices, editionNote, readingSourceLabel, combineEntries, mergePurpleWeek, purpleBadge, purpleCopyText, purpleHoldings, purpleNoticeText, sortHoldings, sourceIndex, sourceTags, splitPurpleWeeks, type PurpleEntry, type PurpleWeek } from '../src/core/purple.ts';
 import { parsePurpleList } from '../src/sources/purple.ts';
 import type { LibraryHolding } from '../src/core/types.ts';
 
@@ -111,5 +111,48 @@ describe('출처 태그', () => {
     expect(sourceTags(idx, { title: '혼모노' })).toEqual(['직접 빌림']);
     const both = sourceIndex([{ title: 'The Tale of Despereaux', source: { kind: 'academy' } }], weeks);
     expect(sourceTags(both, { title: 'The Tale of Despereaux' })).toEqual(['MSC', '퍼플']);
+  });
+  it('붙여넣기·사진으로 넣은 책은 따로 태그, MSC·퍼플이 먼저', () => {
+    const i2 = sourceIndex(
+      [
+        { title: '혼모노', isbn13: '9790000000001', source: { kind: 'paste' } },
+        { title: '콩이의 숲속 도서관', source: { kind: 'photo' } },
+        { title: 'The Tale of Despereaux', source: { kind: 'paste' } },
+      ],
+      weeks,
+    );
+    expect(sourceTags(i2, { title: '혼모노' })).toEqual(['붙여넣기']);
+    expect(sourceTags(i2, { title: '다른 제목', isbn13: '9790000000001' })).toEqual(['붙여넣기']);
+    expect(sourceTags(i2, { title: '콩이의 숲속 도서관' })).toEqual(['사진']);
+    expect(sourceTags(i2, { title: 'The Tale of Despereaux' })).toEqual(['퍼플']);
+    expect(sourceTags(i2, { title: '소년이 온다' })).toEqual(['직접 빌림']);
+    // 옛 판 저장 값(paste·photo 칸 없음)도 그대로
+    expect(sourceTags({ msc: new Set(), purple: new Set() }, { title: '혼모노' })).toEqual(['직접 빌림']);
+  });
+  it('읽을 목록 칩 글자', () => {
+    expect(['academy', 'purple', 'paste', 'photo', undefined].map(readingSourceLabel)).toEqual(['MSC', '퍼플', '붙여넣기', '사진', '직접']);
+  });
+});
+
+describe('퍼플 판 고르기', () => {
+  const ed = (isbn13: string, publisher: string, year: string) => ({ isbn13, title: 'The Panda Puzzle', authors: ['Roy, Ron'], publisher, year, thumbnail: null });
+  const m = { isbn13: '9780000000042', title: 'The Panda Puzzle', authors: ['Roy, Ron'], alt: ['9780000000059'], editions: [ed('9780000000042', 'Random House', '2004'), ed('9780000000059', 'Stepping Stone', '2002'), ed('9780000000066', 'Scholastic', '1999')] };
+  it('판이 둘 이상일 때만 고르기', () => {
+    expect(editionChoices(m)).toHaveLength(3);
+    expect(editionChoices({ ...m, editions: [m.editions[0]!] })).toEqual([]);
+    expect(editionChoices(null)).toEqual([]);
+    expect(editionNote(m)).toBe('판 3개');
+  });
+  it('이 판만: 다른 판은 안 본다', () => {
+    const one = chooseEdition(m, '9780000000059', 'one');
+    expect(one).toMatchObject({ isbn13: '9780000000059', edition: 'one' });
+    expect(one.alt).toBeUndefined();
+    expect(one.editions).toHaveLength(3);
+    expect(editionNote(one)).toBe('고른 판 Stepping Stone 2002');
+  });
+  it('판 상관없음: 모든 판을 합쳐 본다', () => {
+    const any = chooseEdition(m, '9780000000042', 'any');
+    expect(any.alt).toEqual(['9780000000059', '9780000000066']);
+    expect(editionNote(any)).toBe('모든 판 3개 합쳐 봐요');
   });
 });

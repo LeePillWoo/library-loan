@@ -5,7 +5,7 @@ import { decideAdvice } from '../src/core/advice.ts';
 import { aggregateCopies } from '../src/core/holdings.ts';
 import { libraryBySiteName, SMALL_LIBRARIES } from '../src/core/libraries.ts';
 import { parseAnyangHoldings, parseAnyangSearch, parseSmallLibraryList } from '../src/sources/anyang.ts';
-import { matchesBook, parseUiwangSearch, uiwangSearchUrl } from '../src/sources/uiwang.ts';
+import { matchesBook, parseUiwangBookIntro, parseUiwangSearch, uiwangCandidates, uiwangDetailUrl, uiwangSearchUrl } from '../src/sources/uiwang.ts';
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const SONYEON = { title: '소년이 온다 : 한강 장편소설', authors: ['한강'], isbn13: '9788936434120' };
@@ -91,6 +91,20 @@ describe('의왕 검색', () => {
     expect(matchesBook({ ...base, kind: '전자자료' }, SONYEON)).toBe(false);
     expect(matchesBook({ ...base, title: '소년이 온다 : [큰글자도서]' }, SONYEON)).toBe(false);
     expect(matchesBook({ ...base, authors: '다른 사람' }, SONYEON)).toBe(false);
+  });
+  it('표지: 목록의 카카오 표지, \'표지 없음\' 그림은 null', () => {
+    expect(r.items[0]!.cover).toMatch(/^https:\/\/search1\.kakaocdn\.net\//);
+    expect(r.items.some((c) => c.cover === null)).toBe(true);
+    expect(r.items.every((c) => !c.cover || !/noimg/.test(c.cover))).toBe(true);
+    expect(uiwangCandidates(r.items)[0]!.thumbnail).toBe(r.items[0]!.cover);
+  });
+  it('책 상세 값·주소 (도서소개 화면)', () => {
+    expect(r.items[0]!.detail).toEqual({ speciesKey: '987115969', bookKey: '987115978', pubFormCode: 'BO' });
+    expect(uiwangDetailUrl(r.items[0]!.detail!)).toBe('https://www.uwlib.or.kr/jungang/menu/10018/program/30001/searchResultDetail.do?speciesKey=987115969&bookKey=987115978&publishFormCode=BO');
+  });
+  it('책 상세의 도서소개 (가짜 fixture), 없으면 null', () => {
+    expect(parseUiwangBookIntro(fx('uiwang-book-detail.html'))).toBe('토끼 콩이가 숲속 친구들과 작은 도서관을 꾸리는 이야기.\n책을 빌리고 돌려주는 약속을 배우며 함께 자라요.');
+    expect(parseUiwangBookIntro('<html><body>없음</body></html>')).toBeNull();
   });
   it('검색 주소는 제목 본문만', () => {
     expect(uiwangSearchUrl('소년이 온다 : 한강 장편소설')).toContain('searchWord=%EC%86%8C%EB%85%84%EC%9D%B4+%EC%98%A8%EB%8B%A4');

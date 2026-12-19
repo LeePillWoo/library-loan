@@ -106,6 +106,8 @@ export interface PurplePick {
   alt: string[];
   /** '비슷한 책 찾기'에 보여 줄 후보 (ISBN 있는 것, 점수 순 최대 6) */
   suggestions: BookCandidate[];
+  /** 확실한 후보(같은 책의 여러 판, 최대 4). 둘 이상이면 '판 고르기' */
+  editions: BookCandidate[];
 }
 
 /** 후보들 중 퍼플 책 고르기 */
@@ -117,8 +119,8 @@ export function pickPurple(q: { title: string; surname: string | null }, candida
     .sort((a, b) => b.score - a.score || Number(b.book.year ?? 0) - Number(a.book.year ?? 0));
   const sure = ranked.filter((r) => r.score >= SURE);
   const suggestions = ranked.filter((r) => r.score >= 20 || r.author === true).slice(0, 6).map((r) => r.book);
-  if (!sure.length) return { pick: null, alt: [], suggestions };
-  return { pick: sure[0]!.book, alt: sure.slice(1, 3).map((r) => r.book.isbn13!), suggestions };
+  if (!sure.length) return { pick: null, alt: [], suggestions, editions: [] };
+  return { pick: sure[0]!.book, alt: sure.slice(1, 3).map((r) => r.book.isbn13!), suggestions, editions: sure.slice(0, 4).map((r) => r.book) };
 }
 
 /**
