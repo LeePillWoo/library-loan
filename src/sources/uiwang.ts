@@ -3,6 +3,7 @@
 import { dotDate, normTitle, text } from './html.ts';
 import { politeFetch, type FetchFn } from './polite.ts';
 import type { CopyState } from './anyang.ts';
+import { parseUwRef, type UwRef } from './uiwang-loan.ts';
 
 export interface UiwangCopy {
   title: string;
@@ -17,6 +18,8 @@ export interface UiwangCopy {
   dueDate: string | null;
   reservations: number | null;
   isbn13: string | null;
+  /** 권별 표(무인예약·예약 버튼)를 받을 값 */
+  ref?: UwRef | null;
 }
 
 export function parseUiwangSearch(html: string): { total: number; items: UiwangCopy[] } {
@@ -48,6 +51,7 @@ export function parseUiwangSearch(html: string): { total: number; items: UiwangC
       dueDate: dotDate(extra.match(/반납예정일\s*:\s*([\d.]+)/)?.[1]),
       reservations: extra.match(/예약\s*:\s*(\d+)명/) ? Number(extra.match(/예약\s*:\s*(\d+)명/)![1]) : null,
       isbn13: li.match(/fnCollectionBookList\([^)]*'(\d{13})'/)?.[1] ?? null,
+      ref: parseUwRef(li),
     });
   }
   return { total, items };

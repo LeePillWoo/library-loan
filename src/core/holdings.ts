@@ -1,5 +1,6 @@
 import { LIBRARIES, libraryBySiteName, toIsoDate } from './libraries.ts';
 import type { City, CopyRef, Library, LibraryHolding } from './types.ts';
+import type { UwRef } from '../sources/uiwang-loan.ts';
 
 export interface Copy {
   library: string;
@@ -13,6 +14,8 @@ export interface Copy {
   callNo?: string | null;
   interloanButton?: boolean;
   reserveButton?: boolean;
+  /** 의왕: 권별 표를 받을 값 (무인예약·예약) */
+  ref?: UwRef | null;
 }
 
 /** 설정에 없는 도서관 이름이 나오면 이 접두어로 id 를 만든다 (화면엔 이름만) */
@@ -46,6 +49,8 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
   // 그 반납예정일 권의 예약 대기 인원 (사이트에 없으면 null)
   const dueCopy = earliestDue ? cs.find((c) => c.state === 'onLoan' && c.dueDate === earliestDue) : undefined;
   const waiting = typeof dueCopy?.reservations === 'number' ? dueCopy.reservations : null;
+  // 의왕: 대출가능 권(무인예약) 또는 대출중 권(예약)의 권별 표 값
+  const uw = (cs.find((c) => c.ref && c.state === state) ?? cs.find((c) => c.ref))?.ref ?? null;
   const items: CopyRef[] = cs
     .filter((c) => c.bookKey && c.regNo)
     .map((c) => ({
@@ -66,5 +71,6 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
     earliestDue,
     ...(state === 'onLoan' && waiting !== null ? { waiting } : {}),
     ...(items.length ? { items } : {}),
+    ...(uw ? { uw } : {}),
   };
 }
