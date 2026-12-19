@@ -1,4 +1,4 @@
-import { art, face } from './avatar-art.ts';
+import { art } from './avatar-art.ts';
 import { LocalStorageStore, Repo } from './storage.ts';
 import { studentName } from './academy-client.ts';
 
@@ -20,13 +20,13 @@ export function regroup(groups: Person[], id: string, icon: string, link: string
   return rest;
 }
 
-const backgrounds = ['#cff4e6', '#ffe6cb', '#daf0ff', '#e7e0fc', '#ffdee6', '#e3f5cb'];
+const backgrounds = ['#e2f6ee', '#fff2e6', '#e9f6fc', '#f1edfc', '#e5f7f3', '#fff8dc'];
 function draw(icon: string, name: string, size: number) {
   const i = Object.keys(art).indexOf(icon);
   const content =
     i < 0
       ? escape(Array.from(name.trim())[0] || '?')
-      : `<svg viewBox="0 0 48 48" stroke="#5b3a4a" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round">${art[icon]}${face}</svg>`;
+      : `<svg viewBox="0 0 48 48" stroke="#786b61" stroke-width="1.12" stroke-linejoin="round" stroke-linecap="round">${art[icon]}</svg>`;
   return `<span class="family-face" aria-hidden="true" style="--diam:${size}px;background:${backgrounds[Math.max(i, 0) % 6]}">${content}</span>`;
 }
 export function avatar(id: string | undefined, name: string, size: 24 | 32 | 48 = 24) {
