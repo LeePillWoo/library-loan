@@ -588,5 +588,8 @@ html:has(.sheet[open]) { overflow: hidden; }
 pre.diag { white-space: pre-wrap; word-break: break-all; max-height: 50vh; overflow: auto; margin: 8px 0; }
 /* 내 서재 줄의 반납 연기·취소 버튼 */
 .lib-row .lib-act { grid-column: 1 / -1; justify-self: start; min-height: 44px; padding: 0 2px; }
+.notice-list { list-style: none; margin: 0; padding: 0; }
 .notice-list li { padding: 12px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
-.notice-list li.unread b { color: var(--mint-ink, #0d7a63); }
+.notice-list li b { color: var(--ink, inherit); }
+.notice-list li.unread b { color: #0d7a63; }
+#sheet textarea { margin-top: 12px; }

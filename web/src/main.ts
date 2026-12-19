@@ -1696,7 +1696,7 @@ function bindNotices(view: HTMLElement) {
 
 let weeklyRunning = false;
 function missedRunHtml(): string {
-  if (!isNative() || !weeklyMissed(repo, today(), routineWeekday())) return '';
+  if (!nativeUi() || !weeklyMissed(repo, today(), routineWeekday())) return '';
   return `<section class="card routine-card"><p><b>이번 주 자동 신청이 아직 안 됐어요</b></p>
     <p class="meta">폰이 꺼져 있었거나 절전 때문에 못 돌았을 수 있어요</p>
     <button class="btn primary" data-act="run-weekly" ${weeklyRunning ? 'disabled' : ''}>${weeklyRunning ? '신청하는 중' : '지금 신청하기'}</button></section>`;
@@ -1839,7 +1839,7 @@ function autoApplyRowHtml(acc: LibraryAccount): string {
           : ''
       }
       ${s.testMode ? '<p class="warn-line">시험 모드가 켜져 있어 자동 신청도 보내기 직전에 멈춰요</p>' : ''}
-      <p class="meta">신청 직전에 소장 상태를 다시 확인하고, 한도·연체·정지·가족 중복을 지켜요. 결과는 알림 한 건으로 알려 드려요. 취소는 '홈페이지 상호대차 조회·취소'에서 해요</p>
+      <p class="meta">신청 직전에 소장 상태를 다시 확인하고, 한도·연체·정지·가족 중복을 지켜요. 결과는 알림 한 건으로 알려 드려요. 취소는 아래 목록의 '신청 취소'로 해요</p>
     </div>`
         : ''
     }`;
@@ -1855,7 +1855,7 @@ function setAutoApply(id: string, patch: Partial<AutoApplySettings>) {
 function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
   const t = today();
   // 홈페이지 버튼과 같은 동작 (앱에서만, 로그인됐을 때만). 누르면 한 번 묻고 보낸다
-  const can = isNative() && acc.sessionState === 'ok';
+  const can = nativeUi() && acc.sessionState === 'ok';
   const btn = (kind: ActionKind, title: string, label: string) =>
     can ? `<button class="link inline lib-act" data-my="${kind}" data-id="${acc.id}" data-title="${esc(title)}">${label}</button>` : '';
   const sec = (title: string, items: string[], empty: string) =>

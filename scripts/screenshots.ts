@@ -54,7 +54,7 @@ async function seed(page: Page) {
       localStorage.setItem('ll:v1:ui-preview', 'true');
       const t = (n) => iso(new Date(now.getTime() + n * 864e5));
       set('accounts', [
-        { id: 'a1', nickname: '엄마', sessionState: 'ok', status: { fetchedAt: now.toISOString(), suspendedUntil: null, notes: [],
+        { id: 'a1', nickname: '엄마', sessionState: 'ok', autoLogin: true, status: { fetchedAt: now.toISOString(), suspendedUntil: null, notes: [],
           loans: [{ title: '불편한 편의점', library: '호계도서관', loanDate: t(-5), dueDate: t(9), overdueDays: 0, status: '대출중' }],
           interloans: [{ title: '채식주의자', from: '석수도서관', to: '귀인동(꿈드림)작은도서관', requestedAt: t(-1), status: '신청중', active: true }],
           reservations: [] } },
@@ -65,6 +65,12 @@ async function seed(page: Page) {
       const s = JSON.parse(localStorage.getItem('ll:v1:settings'));
       s.activeAccountId = 'a1';
       s.testMode = true;
+      // 자동 신청 켠 계정 + 알림함 (가짜)
+      s.autoApply = { a1: { enabled: true, maxPerRun: 2, whenAllOnLoan: 'reserve', member: null } };
+      set('notices', [
+        { key: 'due:1', at: iso(now), title: '엄마 · 반납 3일 전', text: '불편한 편의점 (호계도서관)', target: 'library' },
+        { key: 'arr:1', at: t(-1), title: '첫째 · 상호대차 도착했어요', text: '혼모노: 귀인동(꿈드림)작은도서관에서 빌려요', target: 'library', read: true },
+      ]);
       set('settings', s);
     }
   })()`);
@@ -110,6 +116,14 @@ for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.e
     await page.click(`a[href="#${tab}"]`);
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}/${size.name}-${n}-${tab}.png`, fullPage: true });
+    if (tab === 'reading') {
+      await page.click('[data-act="batch-paste"]');
+      await page.waitForSelector('#sheet[open]');
+      await page.fill('#sheet textarea', '소년이 온다\n작별하지 않는다 - 한강\n9791161571188');
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${OUT}/${size.name}-4b-batch.png` });
+      await page.keyboard.press('Escape');
+    }
     if (tab === 'records') {
       // 로그인 안내·자동 로그인 시트 (가짜 계정 '아빠', 로그인 필요 상태)
       await page.click('[data-acc="pick"][data-id="a3"]');
