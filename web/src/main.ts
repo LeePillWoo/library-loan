@@ -12,7 +12,7 @@ import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } fr
 import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { SessionExpired, autoLogin, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
+import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
@@ -64,6 +64,7 @@ const ICONS: Record<string, string> = {
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  copy: 'M9 9h10v11H9zM5 15V4h10',
 };
 const icon = (name: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -787,6 +788,9 @@ function renderConfirm() {
       <p class="warn-line">아직 신청되지 않았어요. 진짜로 신청하려면 위의 시험 모드를 끄고 다시 누르세요.</p></div>`;
   if (c.result && !c.result.test)
     body += `<div class="result ${c.result.ok ? 'ok' : 'fail'}"><b>${c.result.ok ? '신청됐어요' : '신청이 안 됐어요'}</b><p>도서관 안내: ${esc(c.result.message)}</p></div>`;
+  // 시험 결과·실패 때: 화면 구조(값 없음)를 복사해 채팅에 붙여 주면 바로 고칠 수 있게
+  if (isNative() && (c.error || c.result?.test || (c.result && !c.result.ok)))
+    body += `<button class="link inline" data-confirm="diag">${icon('copy')} 문제 내용 복사</button>`;
   const actions: string[] = ['<button class="btn" data-sheet="close">닫기</button>'];
   if (acc && (acc.sessionState === 'expired' || c.expired)) actions.push('<button class="btn primary" data-confirm="login">다시 로그인</button>');
   else if (c.popupUrl) actions.push('<button class="btn primary" data-confirm="popup">홈페이지 화면으로 신청</button>');
@@ -807,6 +811,9 @@ function renderConfirm() {
     renderConfirm();
   };
   d.querySelector<HTMLElement>('[data-confirm="send"]')?.addEventListener('click', () => void sendApply());
+  d.querySelector<HTMLElement>('[data-confirm="diag"]')?.addEventListener('click', () =>
+    void copyDiagnostic(c.error ?? (c.result?.test ? '시험 모드 결과' : `신청 실패: ${c.result?.message ?? ''}`)),
+  );
   d.querySelector<HTMLElement>('[data-confirm="login"]')?.addEventListener('click', async () => {
     if (acc) await loginAccount(acc.id);
     c.expired = false;
@@ -1006,6 +1013,18 @@ const STATUS_LABEL: Record<RecordStatus, string> = { requested: '신청함', arr
 const refreshing = new Set<string>();
 
 /** 로그인 전에 무엇이 열리는지 알려 주고, 끝나면 결과를 보여 준다 */
+/** 문제 내용(화면 구조만, 값 없음)을 클립보드로 */
+async function copyDiagnostic(problem: string) {
+  const report = diagnosticReport(problem, upd.current ?? (await currentVersion()));
+  try {
+    await navigator.clipboard.writeText(report);
+    toast('복사했어요. 채팅에 붙여 넣어 보내 주세요');
+  } catch {
+    openSheet(`<h2>문제 내용</h2><p class="meta">길게 눌러 모두 선택해 복사하세요</p><textarea class="diag" readonly rows="12">${esc(report)}</textarea>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+  }
+}
+
 /** 자동 로그인 켜기: 아이디·비밀번호를 받아 폰의 암호화 보관함에 넣고 바로 한 번 해 본다 */
 function autoLoginSheet(id: string) {
   const acc = accounts().find((a) => a.id === id);
@@ -1088,6 +1107,8 @@ function loginAccount(id: string): Promise<void> {
   });
 }
 
+let lastReadError: string | null = null;
+
 async function refreshAccount(id: string, quiet = false) {
   const acc = accounts().find((a) => a.id === id);
   if (!acc || refreshing.has(id)) return;
@@ -1102,7 +1123,10 @@ async function refreshAccount(id: string, quiet = false) {
       repo.updateAccount(id, { sessionState: 'expired' });
       void forgetSession(id);
       toast(e.autoLoginFailed ? `${acc.nickname}: 자동 로그인이 안 됐어요. 직접 로그인해 주세요` : `${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
-    } else toast(`읽지 못했어요: ${(e as Error).message}`);
+    } else {
+      lastReadError = `내 서재 읽기 실패: ${(e as Error).message}`;
+      toast(`읽지 못했어요: ${(e as Error).message}`);
+    }
   }
   refreshing.delete(id);
   render();
@@ -1160,6 +1184,7 @@ function accountsHtml(): string {
     </section>
     ${st ? myLibraryListsHtml(st) : ''}
     ${add}
+    ${lastReadError ? `<p class="block-line">${esc(lastReadError)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
     <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
 }
 
@@ -1214,6 +1239,7 @@ function bindAccounts(view: HTMLElement) {
       if (act === 'refresh') void refreshAccount(id);
       if (act === 'login') void loginAccount(id);
       if (act === 'auto-on') autoLoginSheet(id);
+      if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
       if (act === 'auto-off') {
         void removeAutoLogin(id);
         repo.updateAccount(id, { autoLogin: false });

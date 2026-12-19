@@ -6,6 +6,7 @@
 // - 요청: CapacitorHttp(네이티브 HTTP). 앱 브라우저와 같은 쿠키 저장소를 쓴다. 요청 사이 0.8초 쉰다.
 // 웹 브라우저에서는 이 기능을 못 쓴다(다른 사이트 쿠키를 못 다룸) → 홈페이지를 열어 주는 방식 그대로.
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { describePage, diagnosticText, type PageShape } from '../../src/sources/diagnose.ts';
 import { DefaultAndroidWebViewOptions, DefaultWebViewOptions, InAppBrowser } from '@capacitor/inappbrowser';
 import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
 import {
@@ -54,7 +55,15 @@ export interface LibResponse {
   body: string;
 }
 
-async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean } = {}): Promise<LibResponse> {
+// 최근 응답의 구조(값 없음)만 기억해 둔다 → "문제 내용 복사"
+const recentPages: PageShape[] = [];
+
+/** 문제 내용 복사용 글: 최근 요청들의 화면 구조 + 앱 버전 */
+export function diagnosticReport(problem: string, appVersion: string | null): string {
+  return diagnosticText({ appVersion, when: new Date().toISOString().slice(0, 16), problem, pages: recentPages.slice(-6) });
+}
+
+async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
   await politeGap();
   const headers: Record<string, string> = { 'Accept-Language': 'ko-KR,ko;q=0.9' };
   if (opts.referer) headers.Referer = opts.referer;
@@ -62,6 +71,8 @@ async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<
   if (opts.method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
   const r = await CapacitorHttp.request({ url, method: opts.method ?? 'GET', headers, data: opts.data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
   const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '');
+  recentPages.push(describePage(opts.step ?? 'page', r.url ?? url, r.status, body));
+  if (recentPages.length > 12) recentPages.shift();
   return { status: r.status, url: r.url ?? url, body };
 }
 
@@ -204,7 +215,7 @@ export async function withSession<T>(account: LibraryAccount, fn: () => Promise<
 export async function readMyLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus }> {
   await activate(account);
   const get = async (url: string) => {
-    const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do` });
+    const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: `mypage:${new URL(url).pathname.split('/').pop()}` });
     if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) throw new SessionExpired();
     return r.body;
   };
@@ -258,7 +269,7 @@ export async function prepareApply(
   }
   await activate(account);
   const popupUrl = interloanPopupUrl(copy.bookKey, copy.regNo);
-  const r = await http(popupUrl, { referer: `${ANYANG_HOST}/intro/searchResultList.do` });
+  const r = await http(popupUrl, { referer: `${ANYANG_HOST}/intro/searchResultList.do`, step: 'apply-popup' });
   if (isLoginRequired(r.body)) throw new SessionExpired();
   const form = parseApplyForm(r.body);
   const blocking = form.messages.filter((m) => !/선택하|입력하|확인하/.test(m));
@@ -281,7 +292,7 @@ export async function prepareApply(
 export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult> {
   if (!plan.url.startsWith(`${ANYANG_HOST}/`)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
   await activate(account);
-  const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true });
+  const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true, step: 'apply-submit' });
   if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
   return parseApplyResult(r.body);
 }
