@@ -1,4 +1,4 @@
-// 도서관 정보 자동 갱신 화면 스크린샷 (412x915): 도서관 목록 배지, 도서관 정보 시트, 내 도서관 휴관 알림.
+// 도서관 정보 자동 갱신 화면 스크린샷 (412x915): 도서관 목록 배지, 도서관 정보 시트, 내 도서관 휴관 알림, 직접 빌리러 가기.
 // 먼저 `MOCK=1 npm run dev` 를 띄운 뒤: npx tsx scripts/screenshots-libinfo.ts
 // 샘플(MOCK): 석수 오늘 휴관(공사)·사흘 뒤 휴관, 의왕 내손 좌표·운영 시간. 시각은 토요일 오후 4:20 으로 고정(곧 닫음·영업중이 보이게)
 import { chromium } from 'playwright-core';
@@ -49,5 +49,15 @@ await page.waitForTimeout(600);
 const n = page.locator('.notice-list').first();
 if (await n.count()) await n.scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${OUT}/412x915-64-closure-notice.png` });
+// 직접 빌리러 가기 (찾기 결과 → 대출가능한 도서관을 지금 열린 곳부터)
+await page.goto(`${BASE}/#search`);
+await page.waitForTimeout(400);
+await page.fill('input[name=q]', '9788936434120');
+await page.click('button[type=submit]');
+await page.waitForSelector('[data-act="walk-in"]', { timeout: 30000 });
+await page.click('[data-act="walk-in"]');
+await page.waitForSelector('#sheet[open]');
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${OUT}/412x915-65-walk-in.png` });
 await browser.close();
 console.log('ok');

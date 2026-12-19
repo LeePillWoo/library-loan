@@ -38,6 +38,8 @@ import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVe
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 import { applyInfoAll, closureNotices, todayStatus, type LibInfoDoc } from '../../src/core/libinfo.ts';
 import { libInfoSheetHtml, statusChip, statusLine } from './libinfo-ui.ts';
+import { walkInOptions } from '../../src/core/walkin.ts';
+import { walkInSheetHtml } from './walkin-ui.ts';
 
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
@@ -650,6 +652,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
       <label class="field inline"><span>받는 곳</span>${pickupSelect('pickup', pickupId)}</label>
       ${a.pickupDecision.warnings.map((w) => `<p class="meta">${esc(w)}</p>`).join('')}
       <div class="row wrap">
+        ${a.holdings.some((h) => h.state === 'available') ? `<button class="link" data-act="walk-in">${icon('pin')} 직접 빌리러 가기</button>` : ''}
         <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
         ${book.isbn13 && !anyangAvailable(a) ? (reading ? '<span class="meta">읽을 목록 책이라 반납되면 자동으로 다시 확인해요</span>' : `<button class="link" data-act="watch">${repo.watch().some((w) => w.isbn13 === book.isbn13 && !w.notifiedAt) ? '반납되면 알려 드려요' : '반납되면 알려줘'}</button>`) : ''}
         <button class="link" data-act="share-book">가족에게 보내기</button>
@@ -701,7 +704,7 @@ function renderActionBar() {
     main = `<button class="btn primary wide" data-act="apply" data-kind="reservation">${esc(libName(selected))}에 예약</button>`;
     sub = `대출중이라 예약해요 · ${sub}`;
   } else if (mode === 'walkIn') {
-    main = `<a class="btn primary wide" href="#libraries">${esc(shortName(pickup))}에 있어요, 가서 빌리기</a>`;
+    main = `<button class="btn primary wide" data-act="walk-in-bar">${esc(shortName(pickup))}에 있어요, 가서 빌리기</button>`;
     sub = '받는 곳에 대출가능한 책이 있어 상호대차가 필요 없어요';
   } else if (mode === 'uiwang' && nativeUi() && unmannedFor(a)) {
     // 대출 규칙 A: 의왕 내손·글로벌에 비치중이면 무인예약대출이 먼저
@@ -732,6 +735,7 @@ function renderActionBar() {
     sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     sel?.focus();
   });
+  bar.querySelector<HTMLElement>('[data-act="walk-in-bar"]')?.addEventListener('click', () => openWalkIn(search.chosen?.title ?? '', a.holdings, pickup));
   bar.querySelector<HTMLElement>('[data-act="uw-bar"]')?.addEventListener('click', (e) => uwSheet('unmanned', (e.currentTarget as HTMLElement).dataset.lib!));
   bar.querySelector<HTMLElement>('[data-act="apply"]')?.addEventListener('click', (e) => {
     const kind = (e.currentTarget as HTMLElement).dataset.kind as 'interloan' | 'reservation';
@@ -763,6 +767,8 @@ function bindAvailability(view: HTMLElement) {
       search.showAll = !search.showAll;
       render();
     };
+  const walk = view.querySelector<HTMLElement>('[data-act="walk-in"]');
+  if (walk) walk.onclick = () => openWalkIn(search.chosen?.title ?? '', a.holdings);
   view.querySelectorAll<HTMLElement>('[data-uw]').forEach((el) => {
     el.onclick = () => uwSheet(el.dataset.uw as 'unmanned' | 'reserve', el.dataset.lib!);
   });
@@ -2633,6 +2639,17 @@ function libInfoSheet(id: string) {
       render();
     };
   });
+}
+
+/**
+ * 직접 빌리러 가기: 대출가능한 도서관을 지금 열린 곳부터 (운영 시간·청구기호·길찾기·전화·도서관 정보).
+ * first 를 주면 그 도서관(받는 곳 등)을 맨 위로. 책 정보 팝업도 이 함수를 부른다.
+ */
+function openWalkIn(title: string, holdings: LibraryHolding[], first?: string) {
+  const opts = walkInOptions(holdings, libs(), libInfo, repo.settings().myLibraryIds);
+  if (first) opts.sort((x, y) => (x.libraryId === first ? -1 : y.libraryId === first ? 1 : 0));
+  openSheet(walkInSheetHtml(title, opts, { esc, icon, native: isNative(), lib, doc: libInfo }));
+  $('#sheet').querySelectorAll<HTMLElement>('[data-walk-info]').forEach((b) => (b.onclick = () => libInfoSheet(b.dataset.walkInfo!)));
 }
 
 /** 도서관 정보 자동 갱신 받기: 3시간에 한 번만 (서버도 하루 한 번 홈페이지를 본다). 실패하면 저장된 값 그대로 */

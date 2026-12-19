@@ -765,3 +765,18 @@ input, select, textarea { max-width: 100%; }
 .lib-notices li { display: grid; gap: 0; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
 .lib-notices li a { display: inline-flex; align-items: center; min-height: 44px; }
 .sheet-actions.one { grid-template-columns: 1fr; }
+
+/* 직접 빌리러 가기 시트 (web/src/walkin-ui.ts) */
+.walk-book { margin: -4px 0 12px; }
+.walk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.walk-card { border: 1px solid var(--line); border-radius: 20px; padding: 12px 14px; background: var(--surface); }
+.walk-card.first { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.walk-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
+.walk-head b { font-weight: 700; }
+.walk-head .meta { margin-left: 8px; }
+.walk-when { margin: 4px 0 0; font-size: 0.875rem; color: var(--text-2); }
+.walk-call { margin: 6px 0 0; font-size: 0.875rem; }
+.walk-call span { color: var(--muted); }
+.walk-call b { color: var(--mint); letter-spacing: 0.01em; }
+.walk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.walk-actions .btn { text-decoration: none; }
