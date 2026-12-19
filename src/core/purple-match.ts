@@ -169,4 +169,4 @@ export function mergePurpleHoldings(...lists: PurpleHolding[][]): PurpleHolding[
 }
 
 /** 후보 → 저장용 (적게) */
-export const toSuggestion = (c: BookCandidate): PurpleSuggestion => ({ isbn13: c.isbn13!, title: c.title, authors: c.authors.slice(0, 1), publisher: c.publisher, year: c.year });
+export const toSuggestion = (c: BookCandidate): PurpleSuggestion => ({ isbn13: c.isbn13!, title: c.title, authors: c.authors.slice(0, 1), publisher: c.publisher, year: c.year, thumbnail: c.thumbnail ?? null });

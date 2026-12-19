@@ -6,6 +6,8 @@ import { chromium } from 'playwright-core';
 const BASE = process.env.BASE_URL ?? 'http://localhost:8787';
 const OUT = 'docs/screenshots';
 const fake = JSON.parse(readFileSync('tests/fixtures/purple/recommend-books.json', 'utf8'));
+// '비슷한 책 찾기' 비교용으로 Magic 책에만 가짜 표지
+for (const b of fake.data.list) if (/Magic/.test(b.title ?? '')) b.coverImageUrl = 'https://example.invalid/magic.svg';
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', permissions: ['clipboard-read', 'clipboard-write'] });
@@ -21,8 +23,8 @@ await page.route('**/api/search?**', async (route) => {
     ? u.get('src') === 'uiwang'
       ? []
       : [
-          { title: 'Magic tree house. 2, (The)knight at dawn', authors: ['by Mary Pope Osborne'], publisher: 'Random House', isbn13: '9790000000090', isbn10: null, thumbnail: null, year: '2001' },
-          { title: 'Magic tree house : the graphic novel. 1', authors: ['by Mary Pope Osborne'], publisher: 'Random House', isbn13: '9790000000091', isbn10: null, thumbnail: null, year: '2021' },
+          { title: 'Magic tree house. 2, (The)knight at dawn', authors: ['by Mary Pope Osborne ; illustrated by Sal Murdocca'], publisher: 'Random House', isbn13: '9790000000090', isbn10: null, thumbnail: 'https://example.invalid/cand-1.svg', year: '2001' },
+          { title: 'Magic tree house : the graphic novel. 1', authors: ['by Mary Pope Osborne'], publisher: 'Random House', isbn13: '9790000000091', isbn10: null, thumbnail: 'https://example.invalid/cand-2.svg', year: '2021' },
         ]
     : [{ title: q, authors: [`by ${authorOf(q)}`], publisher: '예시출판', isbn13: `97900000000${String(++isbn).padStart(2, '0')}`, isbn10: null, thumbnail: null, year: '2020' }];
   await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ source: 'site', candidates }) });
@@ -43,7 +45,14 @@ await page.route('**/api/availability?**', async (route) => {
   await new Promise((r) => setTimeout(r, 120));
   await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ isbn13, holdings: HOLD[isbn13] ?? [], advice: { kind: 'wishBook', message: '' }, caveats: [], checkedAt: new Date().toISOString(), pickupDecision: { pickupId: 'anyang-small-56', warnings: [] } }) });
 });
-await page.route('https://example.invalid/**', (route) => route.abort());
+// 가짜 표지: 'Magic' 책과 그 후보만 색 상자(제목 글씨), 나머지는 못 받음 → 콩이
+const fakeCover = (bg: string, text: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="170"><rect width="120" height="170" fill="${bg}"/><text x="60" y="70" font-size="15" font-family="sans-serif" text-anchor="middle" fill="#fff">${text.split('|').map((t, i) => `<tspan x="60" dy="${i ? 18 : 0}">${t}</tspan>`).join('')}</text></svg>`;
+const COVERS: Record<string, string> = { '/magic.svg': fakeCover('#3f7d5a', 'MAGIC|TREE|HOUSE'), '/cand-1.svg': fakeCover('#2f6f8f', 'MAGIC|TREE HOUSE|#2'), '/cand-2.svg': fakeCover('#c0553f', 'GRAPHIC|NOVEL|#1') };
+await page.route('https://example.invalid/**', (route) => {
+  const svg = COVERS[new URL(route.request().url()).pathname];
+  return svg ? route.fulfill({ contentType: 'image/svg+xml', body: svg }) : route.abort();
+});
 await page.goto(`${BASE}/#reading`);
 const pastBook = (title: string, author: string) => ({ kplbn: `FAKE-${title}`, title, author, surname: author.split(' ').pop(), fiction: true, genre: 'Fantasy', ar: 3.2, lexile: null, cover: null, kind: 'level', series: [], insertedAt: null });
 const pastWeeks = [{ accountId: 'p1', week: '2026-12-07', fetchedAt: '2026-12-07T02:00:00.000Z', entries: [{ book: pastBook('Charlotte\u2019s Web', 'E. B. White'), match: null, status: 'found', holdings: [{ libraryId: 'anyang-seoksu', state: 'available', due: null, callNos: ['813-W587c'] }] }, { book: pastBook('Matilda', 'Roald Dahl'), match: null, status: 'found', holdings: [] }] }];
@@ -86,7 +95,7 @@ await page.evaluate(() => {
   if (d) d.open = false;
 });
 await page.locator('.pbook', { hasText: 'Magic Tree House' }).locator('[data-psim]').click();
-await page.waitForTimeout(400);
+await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/412x915-p9-purple-similar.png` });
 await page.click('[data-ps="pick"]');
 await page.waitForTimeout(800);

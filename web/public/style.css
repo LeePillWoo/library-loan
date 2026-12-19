@@ -981,6 +981,20 @@ input, select, textarea { max-width: 100%; }
 .pbook { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .pbook-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; flex: 1; }
 .pbook-text > .psim { justify-self: start; }
+/* 비슷한 책 찾기: 위 퍼플 원래 책, 아래 도서관 후보 카드 (여러 권 넣기 후보 .bcand 를 그대로 쓰고 조금만 더함) */
+.psim-orig { display: flex; gap: 12px; padding: 10px; margin: 4px 0 8px; border-radius: var(--r-control); background: var(--lemon-weak); }
+.psim-orig .bcover { width: 64px; height: 92px; border-radius: 4px 8px 8px 4px; }
+.psim-orig-text { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.psim-orig-text b, .psim-cand b { overflow-wrap: anywhere; }
+.psim-orig-text small { color: var(--text-2); font-size: 0.8125rem; }
+.psim-label { justify-self: start; padding: 1px 8px; border-radius: 10px; background: #fff; color: var(--lemon) !important; font-weight: 700; font-size: 0.75rem !important; }
+.psim-head { margin: 10px 0 6px; font-weight: 700; font-size: 0.875rem; color: var(--text-2); }
+.psim-cand { align-items: flex-start; min-height: 0; }
+.psim-cand b { font-size: 0.9375rem; line-height: 1.35; }
+.psim-cand .bcover { width: 52px; height: 74px; border-radius: 3px 6px 6px 3px; }
+.psim-cand .bcover.blank .mascot { width: 36px; height: 36px; }
+.psim-cand .bchip { margin-top: 2px; padding: 2px 8px; }
+.psim-series { color: var(--mint) !important; font-weight: 600; }
 .pbook .btitle { overflow-wrap: anywhere; }
 .pbadge { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; border: 0; font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
 .pbadge .pchev { width: 16px; height: 16px; transition: transform 0.15s; }

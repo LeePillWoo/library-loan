@@ -47,6 +47,8 @@ export interface PurpleSuggestion {
   authors: string[];
   publisher: string | null;
   year: string | null;
+  /** 도서관 목록 표지 (없으면 콩이) */
+  thumbnail?: string | null;
 }
 
 export interface PurpleWeek {
