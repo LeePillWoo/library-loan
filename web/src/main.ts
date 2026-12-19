@@ -60,6 +60,7 @@ const ICONS: Record<string, string> = {
   down: 'M6 9l6 6 6-6',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  reorder: 'M7 20V4l-4 4m4-4 4 4M17 4v16l-4-4m4 4 4-4',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
@@ -1415,7 +1416,15 @@ function recordAction(el: HTMLElement) {
 }
 
 // ---------- 도서관 (내 도서관 선택·정렬, 정보) ----------
-function renderLibraries(view: HTMLElement) {
+function orderRow(l: Library, index: number, list: Library[]) {
+  return `<li class="order-row">
+    <span class="num">${index + 1}</span><b class="grow">${esc(l.name)}</b>
+    <button class="icon-btn" data-lib="up" data-id="${l.id}" aria-label="${esc(l.name)} 위로" ${index === 0 ? 'disabled' : ''}>${icon('arrow')}</button>
+    <button class="icon-btn" data-lib="down" data-id="${l.id}" aria-label="${esc(l.name)} 아래로" ${index === list.length - 1 ? 'disabled' : ''}>${icon('arrow')}</button>
+  </li>`;
+}
+
+function renderLibraries(view: HTMLElement, ordering = false) {
   document.body.classList.remove('has-action');
   const s = repo.settings();
   const pickupId = currentPickupId();
@@ -1428,8 +1437,11 @@ function renderLibraries(view: HTMLElement) {
     <header class="page-head"><h1>도서관</h1></header>
     <p class="note">별을 누른 곳이 내 도서관이에요. 찾기 결과가 이 순서로 나와요. 의왕 도서관도 별을 누르면 항상 같이 확인해요.</p>
     <label class="toggle"><input type="checkbox" id="only-mine" ${s.onlyMyLibraries ? 'checked' : ''} /> 찾기 결과에 내 도서관만</label>
-    <section class="group"><div class="group-head"><h3>내 도서관</h3><span class="meta num">${mine.length}</span></div>
-    <ul class="rows">${mine.map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('') || '<li class="note">아래에서 별을 눌러 고르세요</li>'}</ul></section>
+    <section class="group ${ordering ? 'ordering' : ''}"><div class="group-head library-head">
+      <h3>내 도서관 <span class="meta num">${mine.length}</span></h3>
+      ${mine.length > 1 ? `<button id="order-toggle" class="btn small ${ordering ? 'primary' : ''}" aria-controls="my-libraries">${ordering ? icon('check') + '완료' : icon('reorder') + '순서 바꾸기'}</button>` : ''}
+    </div>
+    <ul id="my-libraries" class="rows">${ordering ? mine.map(orderRow).join('') : mine.map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('') || '<li class="note">아래에서 별을 눌러 고르세요</li>'}</ul></section>
     <section class="group"><div class="group-head"><h3>안양 공공도서관</h3></div>
     <ul class="rows">${others.filter((l) => l.city === 'anyang').map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('')}</ul></section>
     <section class="group"><div class="group-head"><h3>의왕</h3></div>
@@ -1438,6 +1450,10 @@ function renderLibraries(view: HTMLElement) {
       <p class="meta">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
       <ul class="rows">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
     <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.</p>`;
+  view.querySelector('#order-toggle')?.addEventListener('click', () => {
+    renderLibraries(view, !ordering);
+    $('#order-toggle', view).focus({ preventScroll: true });
+  });
   $<HTMLInputElement>('#only-mine', view).onchange = (e) => {
     repo.saveSettings({ onlyMyLibraries: (e.target as HTMLInputElement).checked });
   };
@@ -1459,6 +1475,14 @@ function renderLibraries(view: HTMLElement) {
         repo.saveSettings({ favoritePickupIds: next });
       }
       repo.saveSettings({ myLibraryIds: mine });
+      if (ordering) {
+        renderLibraries(view, true);
+        const row = view.querySelector(`.order-row:has([data-id="${CSS.escape(id)}"])`);
+        const target = row?.querySelector<HTMLElement>(`[data-lib="${b.dataset.lib}"]:enabled`) ?? row?.querySelector<HTMLElement>('button:enabled');
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       render();
     };
   });
@@ -1487,7 +1511,6 @@ function libraryHtml(l: Library, mine: string[], pickupId: string, starable = tr
         }</dd></div>
         ${l.sources?.length ? `<div><dt>출처</dt><dd><a href="${esc(l.sources[0])}" target="_blank" rel="noopener">홈페이지</a></dd></div>` : ''}
       </dl></details>
-    ${starred ? `<span class="item-tools"><button class="icon-btn" data-lib="up" data-id="${l.id}" aria-label="위로">${icon('up')}</button><button class="icon-btn" data-lib="down" data-id="${l.id}" aria-label="아래로">${icon('down')}</button></span>` : ''}
   </li>`;
 }
 

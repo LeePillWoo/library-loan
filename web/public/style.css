@@ -553,3 +553,24 @@ html:has(.sheet[open]) { overflow: hidden; }
 .action-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; }
 .action-choice .link { margin-left: auto; }
 .action-choice .lib-state { padding: 2px 9px; }
+
+/* 내 도서관 순서 편집 중에는 펼침 버튼 대신 이동 버튼만 표시한다. */
+.library-head { flex-wrap: wrap; margin-bottom: 8px; }
+.library-head .btn:not(.primary) { color: var(--mint); border-color: transparent; background: var(--mint-weak); }
+.ordering .library-head {
+  position: sticky; top: env(safe-area-inset-top); z-index: 1;
+  background: var(--bg); padding: 6px 0;
+}
+.order-row {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+}
+.order-row b { font-weight: 600; }
+.order-row .num { width: 2ch; margin-right: 4px; text-align: center; font-weight: 700; color: var(--mint); }
+.order-row .icon-btn {
+  flex: none; color: var(--mint); background: var(--mint-weak); border: none;
+  scroll-margin-block: calc(3rem + 28px + env(safe-area-inset-top)) calc(var(--tab-h) + 16px + env(safe-area-inset-bottom));
+}
+.order-row .icon-btn:disabled { color: #84968f; background: #f3f6f5; cursor: default; }
+.order-row .i { width: 21px; height: 21px; stroke-width: 2; transform: rotate(90deg); }
+.order-row [data-lib="up"] .i { transform: rotate(-90deg); }
