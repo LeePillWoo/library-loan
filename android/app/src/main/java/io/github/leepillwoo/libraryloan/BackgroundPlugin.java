@@ -230,14 +230,29 @@ public class BackgroundPlugin extends Plugin {
             .process(InputImage.fromBitmap(image, 0))
             .addOnSuccessListener(result -> {
                 JSArray lines = new JSArray();
+                // 줄마다 위치(사진 안 좌표)도 같이: 표(커리큘럼) 모양을 되살리는 데 쓴다
+                JSArray boxes = new JSArray();
                 for (Text.TextBlock block : result.getTextBlocks()) {
                     for (Text.Line line : block.getLines()) {
                         String t = line.getText();
-                        if (t != null && !t.trim().isEmpty()) lines.put(t.trim());
+                        if (t == null || t.trim().isEmpty()) continue;
+                        lines.put(t.trim());
+                        android.graphics.Rect r = line.getBoundingBox();
+                        if (r == null) continue;
+                        JSObject b = new JSObject();
+                        b.put("t", t.trim());
+                        b.put("x", r.left);
+                        b.put("y", r.top);
+                        b.put("w", r.width());
+                        b.put("h", r.height());
+                        boxes.put(b);
                     }
                 }
                 JSObject ret = new JSObject();
                 ret.put("lines", lines);
+                ret.put("boxes", boxes);
+                ret.put("width", image.getWidth());
+                ret.put("height", image.getHeight());
                 call.resolve(ret);
                 closeQuietly(recognizer);
                 image.recycle();

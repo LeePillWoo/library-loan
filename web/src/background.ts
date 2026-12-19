@@ -3,6 +3,7 @@
 // - 이 파일은 앱 화면 쪽에서 예약을 걸고 권한을 묻는 데만 쓴다.
 import { registerPlugin } from '@capacitor/core';
 import { nextWeeklyAt, type NotifySettings } from '../../src/core/notify.ts';
+import type { OcrBox } from '../../src/core/curriculum.ts';
 
 interface BackgroundPlugin {
   schedule(o: { weeklyAt?: number; daily?: boolean }): Promise<void>;
@@ -14,7 +15,7 @@ interface BackgroundPlugin {
   takeLaunch(): Promise<{ link: string | null; notice: string | null }>;
   shareText(o: { text: string; title?: string }): Promise<void>;
   shareFile(o: { name: string; text: string; mime: string }): Promise<void>;
-  recognizeText(o: { base64: string }): Promise<{ lines: string[] }>;
+  recognizeText(o: { base64: string }): Promise<{ lines: string[]; boxes?: OcrBox[]; width?: number; height?: number }>;
 }
 export const Background = registerPlugin<BackgroundPlugin>('Background');
 

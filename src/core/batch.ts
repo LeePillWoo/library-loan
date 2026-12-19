@@ -9,12 +9,22 @@ export interface ListEntry {
   isbn13: string | null;
   title: string | null;
   author: string | null;
+  /** 출판사 (커리큘럼 사진 등에서 알 때) */
+  publisher?: string | null;
+  /** 같이 허용하는 다른 출판사 (예: '웅진주니어에서 출간된 책을 읽는 경우') */
+  altPublishers?: string[];
+  /** 다른 출판사 책도 좋음 → 판 상관없음 */
+  anyEdition?: boolean;
+  /** 책이 필요한 날 (커리큘럼 수업 주 시작일, YYYY-MM-DD) */
+  needBy?: string | null;
+  /** 수업 범위·비고 (메모로) */
+  memo?: string | null;
 }
 
 /** 줄 앞 번호·글머리표, 끝의 쓸데없는 기호를 지운다 */
 function cleanLine(line: string): string {
   return line
-    .replace(/^\s*(?:[-*•·▶▷►☐☑✓✔]|\(?\d{1,3}[.)]|\d{1,3}\s*[.:)]|[①-⑳])\s*/, '')
+    .replace(/^\s*(?:[-*•·▶▷►☐☑✓✔]|\(?\d{1,3}[.)]|\d{1,3}\s*[.:)]|[①-⑳]|\d{1,2}\s+(?=\D))\s*/, '')
     .replace(/[\s,;]+$/, '')
     .trim();
 }
@@ -37,8 +47,10 @@ export function parseBookList(text: string): ListEntry[] {
       let title = line;
       let author: string | null = null;
       const paren = line.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
-      const sep = line.match(/^(.+?)\s+(?:\/|-|–|—|\|)\s+(.+)$/) ?? line.match(/^(.+?)\s*,\s*([^,]+)$/);
-      if (sep) [title, author] = [sep[1]!, sep[2]!];
+      // '제목 / 저자'. 쉼표·하이픈 뒤는 사람 이름처럼 보일 때만 저자로 (아니면 '빈센트 반 고흐, 세상을…' 같은 부제)
+      const slash = line.match(/^(.+?)\s+(?:\/|\|)\s+(.+)$/);
+      const sep = slash ?? line.match(/^(.+?)\s*(?:\s[-–—]\s|,)\s*([^,]+)$/);
+      if (sep && (slash || looksLikeAuthor(sep[2]!))) [title, author] = [sep[1]!, sep[2]!];
       else if (paren && !/개정|판$|권$|상$|하$|^\d/.test(paren[2]!)) [title, author] = [paren[1]!, paren[2]!];
       author = author?.replace(/\s*(지음|저|글|옮김|역|외)\s*$/g, '').trim() || null;
       entry = { raw: rawLine.trim(), isbn13: null, title: title.trim(), author };
@@ -49,6 +61,13 @@ export function parseBookList(text: string): ListEntry[] {
     out.push(entry);
   }
   return out;
+}
+
+/** 쉼표·하이픈 뒤 글이 저자 이름처럼 보이는지 (한글 2~4자, 또는 지음·옮김 등이 붙음) */
+function looksLikeAuthor(s: string): boolean {
+  const t = s.trim();
+  if (/(지음|저|글|옮김|역|외|그림)\s*$/.test(t)) return true;
+  return /^[가-힣]{2,4}$/.test(t) && !/(이야기|에너지|모험|생명|편지|열전|교과서)$/.test(t);
 }
 
 // ---------- 판 구분 ----------
@@ -154,4 +173,127 @@ export function assignWeeks(count: number, perWeek: number, todayIso: string, ro
     used[week] = (used[week] ?? 0) + 1;
   }
   return out;
+}
+
+// ---------- 책 식별 (점수) ----------
+// 검색 후보마다 점수를 매겨 확실하면 자동 선택, 애매하면 확인 필요, 없으면 못 찾음.
+// 제목은 공백·문장부호·괄호를 무시하고 비교한다. 권차(1, 2, 10)가 다르면 크게 깎는다.
+
+const PUNCT = /[\s·.,:;!?'"“”‘’()\[\]{}<>〈〉《》「」『』\-–—_/~]/g;
+/** 비교용 제목 (괄호 안 글자는 남김) */
+export const normTitle = (t: string) => t.replace(PUNCT, '').toLowerCase();
+/** 괄호 부분을 뺀 제목 ('(교양있는 우리아이를 위한) 세계 역사 이야기' → '세계 역사 이야기') */
+const dropParens = (t: string) => t.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+/** 부제를 뗀 본제목: ' : ' 앞. 사이트 제목은 '제목 . 1 , 부제' 꼴도 있다 */
+const mainPart = (t: string) => t.split(/\s:\s|\s?:\s|\s,\s(?=\D)|\s-\s/)[0]!;
+/** 제목 속 권차 숫자들 (연도·쪽수는 빼고) */
+export function volumeNumbers(t: string): string[] {
+  return [...t.replace(/\(\d\/\d\)/g, '').matchAll(/(?<![\d/])(\d{1,2})(?![\d/]|\s*(쪽|년|세|살|가지|명|개))/g)].map((m) => String(Number(m[1])));
+}
+/** 축약·만화·워크북 같은 다른 책 표시 (검색어에 없을 때만 감점) */
+const VARIANT = /만화|그림책|축약|요약|워크북|생각책|영어|리딩|스터디북|논술|읽기\s*노트|활동지|컬러링|스티커|오디오|e\s*book|큰글자/i;
+const normPub = (p: string | null | undefined) => (p ?? '').replace(/\(주\)|주식회사|출판사|출판|도서|북스$|\s/g, '').toLowerCase();
+
+export interface ScoredCandidate {
+  book: BookCandidate;
+  score: number;
+  /** 점수 근거 (짧게) */
+  why: string[];
+}
+
+export type Identify =
+  | { kind: 'auto'; book: BookCandidate; ranked: ScoredCandidate[]; others: BookCandidate[]; why: string }
+  | { kind: 'confirm'; reason: string; ranked: ScoredCandidate[] }
+  | { kind: 'none'; ranked: ScoredCandidate[] };
+
+export function scoreCandidate(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers'>, c: BookCandidate): ScoredCandidate {
+  const why: string[] = [];
+  const q = entry.title ?? '';
+  const qFull = normTitle(q);
+  const qMain = normTitle(mainPart(q));
+  const forms = [c.title, dropParens(c.title), mainPart(c.title), mainPart(dropParens(c.title))].map(normTitle).filter(Boolean);
+  // 시리즈명이 앞에 붙은 제목: '시리즈: 제목' 의 뒤쪽
+  const tail = c.title.split(/\s?:\s/).slice(1).join(' ');
+  if (tail) forms.push(normTitle(tail), normTitle(mainPart(tail)));
+  let score = 0;
+  if (forms.some((f) => f === qFull)) (score = 100), why.push('제목 같음');
+  else if (forms.some((f) => f === qMain) && qMain.length >= 2) (score = 92), why.push('본제목 같음');
+  else if (forms.some((f) => f.startsWith(qFull)) && qFull.length >= 3) (score = 85), why.push('제목으로 시작');
+  else if (forms.some((f) => f.includes(qFull)) && qFull.length >= 4) (score = 76), why.push('제목 포함');
+  else if (forms.some((f) => f.startsWith(qMain)) && qMain.length >= 3) (score = 70), why.push('본제목으로 시작');
+  else if (forms.some((f) => f.length >= 4 && qFull.includes(f))) (score = 60), why.push('검색어가 더 김');
+  else {
+    const a = new Set(q.split(/\s+/).map(normTitle).filter((x) => x.length >= 2));
+    const b = c.title.split(/\s+/).map(normTitle).filter((x) => a.has(x)).length;
+    score = Math.round((b / Math.max(1, a.size)) * 50);
+    why.push(`낱말 ${b}/${a.size}`);
+  }
+  // 권차: 검색어의 숫자가 후보에 다 있어야
+  const qv = volumeNumbers(q);
+  const cv = volumeNumbers(c.title);
+  if (qv.length && !qv.every((v) => cv.includes(v))) (score -= 50), why.push('권차 다름');
+  else if (!qv.length && cv.length) (score -= 15), why.push('권차 있음');
+  if (VARIANT.test(c.title) && !VARIANT.test(q)) (score -= 30), why.push('다른 형태(만화·워크북 등)');
+  if (entry.author) {
+    const a = normName(entry.author).replace(/\(.*$/, '');
+    const hit = c.authors.some((x) => {
+      const n = normName(x);
+      return n.includes(a) || (a.length >= 2 && a.includes(n.slice(0, Math.max(2, a.length))));
+    });
+    if (hit) (score += 20), why.push('저자 같음');
+    else (score -= 10), why.push('저자 다름');
+  }
+  const pubs = [entry.publisher, ...(entry.altPublishers ?? [])].map(normPub).filter(Boolean);
+  if (pubs.length) {
+    const p = normPub(c.publisher);
+    if (p && pubs.some((x) => p.includes(x) || x.includes(p) || similar(p, x))) (score += 15), why.push('출판사 같음');
+    else (score -= 8), why.push('출판사 다름');
+  }
+  if (c.isbn13) score += 3;
+  return { book: c, score, why };
+}
+
+/** 한 글자 정도 다른 출판사 이름 (OCR·오타: 사랑in ↔ 사람in) */
+function similar(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1 || a.length < 3) return false;
+  let diff = 0;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) diff++;
+  return diff <= 1;
+}
+
+/** 같은 책의 다른 판끼리 묶는 키 (제목 앞부분 + 출판사) */
+const workKey = (c: BookCandidate) => `${normTitle(mainPart(dropParens(c.title)))}|${normPub(c.publisher).slice(0, 2)}`;
+
+/**
+ * 후보 점수 → 자동/확인 필요/못 찾음.
+ * - 1위가 80점 넘고, 비슷한 점수(15점 안)의 후보가 모두 같은 책의 다른 판이면 자동(그중 최신, ISBN 있는 것)
+ * - 후보가 하나뿐이고 70점 넘으면 자동
+ * - 같은 제목인데 출판사·저자가 다른 책이 비슷한 점수면 확인 필요
+ */
+export function identifyBook(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers' | 'isbn13'>, candidates: BookCandidate[]): Identify {
+  if (entry.isbn13) {
+    const hit = candidates.find((c) => c.isbn13 === entry.isbn13);
+    if (hit) return { kind: 'auto', book: hit, ranked: [{ book: hit, score: 100, why: ['ISBN 같음'] }], others: [], why: 'ISBN 같음' };
+  }
+  const ranked = candidates.map((c) => scoreCandidate(entry, c)).sort((a, b) => b.score - a.score || Number(b.book.year ?? 0) - Number(a.book.year ?? 0));
+  const top5 = ranked.slice(0, 5);
+  const best = ranked[0];
+  if (!best || best.score < 45) return { kind: 'none', ranked: top5 };
+  const close = ranked.filter((r) => r.score >= best.score - 15 && r.score >= 45);
+  const sameWork = close.every((r) => workKey(r.book) === workKey(best.book));
+  const pickNewest = (list: ScoredCandidate[]) => [...list].sort((a, b) => Number(!!b.book.isbn13) - Number(!!a.book.isbn13) || Number(b.book.year ?? 0) - Number(a.book.year ?? 0) || editionRank(b.book.title) - editionRank(a.book.title))[0]!;
+  if (best.score >= 80 && sameWork) {
+    const chosen = pickNewest(close);
+    return { kind: 'auto', book: chosen.book, ranked: top5, others: close.filter((r) => r !== chosen).map((r) => r.book).filter((b) => b.isbn13), why: close.length > 1 ? `같은 책 ${close.length}판 중 최신` : best.why.join(', ') };
+  }
+  if (ranked.filter((r) => r.score >= 45).length === 1 && best.score >= 70) return { kind: 'auto', book: best.book, ranked: top5, others: [], why: best.why.join(', ') };
+  const pubs = new Set(close.map((r) => normPub(r.book.publisher)));
+  const reason = !sameWork && pubs.size > 1 ? '제목이 같은 다른 출판사 책이 있어요' : best.score < 80 ? '제목이 딱 맞는 책이 없어요' : '비슷한 책이 여러 권이에요';
+  return { kind: 'confirm', reason, ranked: top5 };
+}
+
+/** 검색에 쓸 말: 부제를 떼고 권차는 남긴다 ('생각학교 초등 경제 교과서 1 : 시장경제' → '생각학교 초등 경제 교과서 1') */
+export function searchQuery(title: string): string {
+  const main = mainPart(title).replace(/\(\d\/\d\)/g, '').trim();
+  return main.length >= 2 ? main : title;
 }
