@@ -1,0 +1,24 @@
+{
+  "_comment": "안양·의왕 도서관 목록. libCode 는 정보나루 libSrch 로 채운다 (npm run fetch:libraries). 휴관 정보(closedDays, temporaryClosure)는 사람이 직접 고치는 값이다. address/tel/hours 가 null 이면 아직 확인 전.",
+  "updatedAt": "2026-12-19",
+  "libraries": [
+    { "id": "anyang-seoksu", "name": "석수도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "석수도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-manan", "name": "만안도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "만안도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-samdeok", "name": "삼덕도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "삼덕도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-bakdal", "name": "박달도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "박달도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-pyeongchon", "name": "평촌도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "평촌도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": { "from": null, "until": "2027", "note": "임시휴관, 2027년 재개관 예정" } },
+    { "id": "anyang-gwanyang", "name": "관양도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "관양도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-bisan", "name": "비산도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "비산도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-hogye", "name": "호계도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "호계도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-beolmal", "name": "벌말도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": "벌말도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "anyang-children", "name": "안양어린이도서관", "city": "anyang", "kind": "public", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": { "from": null, "until": null, "note": "임시휴관" } },
+    { "id": "anyang-beomgye-smart", "name": "범계스마트도서관", "city": "anyang", "kind": "smart", "libCode": null, "anyangSiteName": "범계스마트도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null, "pickup": false },
+    { "id": "anyang-station-smart", "name": "안양역스마트도서관", "city": "anyang", "kind": "smart", "libCode": null, "anyangSiteName": "안양역스마트도서관", "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null, "pickup": false },
+    { "id": "anyang-gwiin-small", "name": "귀인동 작은도서관", "city": "anyang", "kind": "small", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "uiwang-global", "name": "의왕시 글로벌도서관", "city": "uiwang", "kind": "public", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": ["금"], "temporaryClosure": null },
+    { "id": "uiwang-central", "name": "의왕시 중앙도서관", "city": "uiwang", "kind": "public", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "uiwang-naeson", "name": "의왕시 내손도서관", "city": "uiwang", "kind": "public", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "uiwang-bugok", "name": "의왕시 부곡도서관", "city": "uiwang", "kind": "public", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null },
+    { "id": "uiwang-cheonggye", "name": "의왕시 청계도서관", "city": "uiwang", "kind": "public", "libCode": null, "anyangSiteName": null, "address": null, "tel": null, "hours": null, "closedDays": null, "temporaryClosure": null }
+  ]
+}
