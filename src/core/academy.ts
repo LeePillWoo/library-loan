@@ -63,20 +63,32 @@ function addDays(iso: string, n: number): string {
 }
 const clean = (s: unknown) => (s == null ? null : String(s).replace(/\s+/g, ' ').trim() || null);
 
-/** 응답 → 주별 책 (itemId "0" = 책 없는 행(테스트 등)은 뺌) */
+/** 다음 과정 시작일 (YYYY-MM-DD) */
+export const nextStartOf = (data: AcademyResponse): string | null =>
+  data.nextYear && data.nextStartDate && /^\d{4}$/.test(data.nextStartDate) ? `${data.nextYear}-${data.nextStartDate.slice(0, 2)}-${data.nextStartDate.slice(2, 4)}` : null;
+
+/** 한 행의 수업일: classDate+year, 없으면 다음 과정 시작일부터 (주차-1)×7일 */
+export function rowClassDate(r: AcademyItem, nextStart: string | null): string | null {
+  if (r.classDate && /^\d{4}$/.test(r.classDate) && r.year) return `${r.year}-${r.classDate.slice(0, 2)}-${r.classDate.slice(2, 4)}`;
+  if (nextStart && r.weekDate != null) {
+    const w = parseInt(String(r.weekDate), 10);
+    if (w >= 1) return addDays(nextStart, (w - 1) * 7);
+  }
+  return null;
+}
+
+/** 책 없는 행인지 (itemId "0" = 테스트·휴강 등, 또는 제목 없음). 이런 주는 academy-gaps.ts 가 빈 칸으로 보여 준다 */
+export const isEmptyRow = (r: AcademyItem) => String(r.itemId ?? '') === '0' || !clean(r.title);
+
+/** 응답 → 주별 책 (책 없는 행은 뺌, 빈 칸 안내는 academyGaps) */
 export function academyWeeks(data: AcademyResponse): AcademyWeek[] {
   if (data.error) throw new Error(ACADEMY_ERRORS[data.error] ?? `학원 사이트 오류 (${data.error})`);
   const out: AcademyWeek[] = [];
-  const nextStart = data.nextYear && data.nextStartDate && /^\d{4}$/.test(data.nextStartDate) ? `${data.nextYear}-${data.nextStartDate.slice(0, 2)}-${data.nextStartDate.slice(2, 4)}` : null;
+  const nextStart = nextStartOf(data);
   for (const c of data.crcl ?? []) {
     const r = c.result;
-    if (!r || String(r.itemId ?? '') === '0' || !clean(r.title)) continue;
-    let classDate: string | null = null;
-    if (r.classDate && /^\d{4}$/.test(r.classDate) && r.year) classDate = `${r.year}-${r.classDate.slice(0, 2)}-${r.classDate.slice(2, 4)}`;
-    else if (nextStart && r.weekDate != null) {
-      const w = parseInt(String(r.weekDate), 10);
-      if (w >= 1) classDate = addDays(nextStart, (w - 1) * 7);
-    }
+    if (!r || isEmptyRow(r)) continue;
+    const classDate = rowClassDate(r, nextStart);
     if (!classDate) continue;
     out.push({
       classDate,
@@ -204,6 +216,8 @@ export interface ListItemLike {
   source?: { kind: 'academy'; studentId: string } | { kind: string } | null;
   flag?: string | null;
   done?: boolean;
+  /** 2주 나눠 읽는 책의 둘째 주 분(part 2)은 따로 신청하는 같은 책 (twoweek.ts) */
+  pair?: { part: 1 | 2; otherId: string } | null;
 }
 
 /**
@@ -218,7 +232,8 @@ export function planAcademyUpdate<T extends ListItemLike>(
   diff: AcademyDiff,
   applied: (item: T) => boolean,
 ): { updates: Array<{ id: string; patch: Partial<ListItemLike> }>; toAdd: AcademyBook[] } {
-  const mine = items.filter((i) => i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId && !i.done);
+  // 둘째 주 분(part 2)은 첫 주 항목을 따라 twoweek.ts 가 맞춘다
+  const mine = items.filter((i) => i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId && !i.done && i.pair?.part !== 2);
   const find = (b: AcademyBook) => mine.find((i) => key(i.title) === key(b.title) || (i.classDates ?? []).includes(b.classDate) && key(i.title).startsWith(key(b.title).slice(0, 4)));
   const updates: Array<{ id: string; patch: Partial<ListItemLike> }> = [];
   for (const m of diff.moved) {
@@ -264,7 +279,7 @@ function sameBook(b: AcademyBook, k: string, dates: string[]): boolean {
 export function removedAcademyItems(prev: ListItemLike[], next: ListItemLike[], studentId: string): DismissedBook[] {
   const ids = new Set(next.map((i) => i.id));
   return prev
-    .filter((i) => !ids.has(i.id) && !i.done && i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId)
+    .filter((i) => !ids.has(i.id) && !i.done && i.pair?.part !== 2 && i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId)
     .map((i) => ({ key: key(i.title), classDates: i.classDates ?? (i.needBy ? [i.needBy] : []) }));
 }
 

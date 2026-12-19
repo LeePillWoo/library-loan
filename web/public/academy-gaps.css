@@ -1,0 +1,6 @@
+/* 학원 커리큘럼에서 책이 없는 주 (테스트 주간·휴강 등): 읽을 목록·스케줄의 빈 칸. 점선 테두리 = 비어 있는 자리 */
+.gap-card { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border: 1.5px dashed var(--line-strong); border-radius: var(--r-card); background: transparent; color: var(--muted); }
+.gap-date { flex: none; min-width: 60px; font-weight: 700; color: var(--text-2); }
+.gap-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gap-copy b { font-size: 0.95rem; color: var(--text); }
+.gap-copy small { font-size: 0.85rem; line-height: 1.4; color: var(--muted); }

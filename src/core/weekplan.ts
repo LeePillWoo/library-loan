@@ -4,6 +4,7 @@ import { titleKey, type ApplyLogEntry, type LibraryAccount } from './account.ts'
 import type { HistoryEntry } from './history.ts';
 import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf } from './needby.ts';
 import type { ReadingItem } from './schedule.ts';
+import { isSecondCopy, secondCopyInfo } from './twoweek.ts';
 
 export type BookStage = 'before' | 'applied' | 'arrived' | 'loan' | 'returned';
 export const STAGE_LABEL: Record<BookStage, string> = { before: '신청 전', applied: '신청됨', arrived: '도착', loan: '대출중', returned: '반납' };
@@ -120,7 +121,8 @@ export function weekPlan(items: ReadingItem[], src: StageSources, todayIso: stri
       estimated = true;
     }
     const applyDate = item.week ? addDays(mondayOf(item.week), (opts.applyWeekday + 6) % 7) : classDate ? applyDateFor(classDate, opts.applyWeekday, lead) : null;
-    const stage = bookStage(item, src);
+    // 둘째 주 분은 같은 책 신청이 2건일 때만 첫 주 책과 다른 단계를 가진다
+    const stage: StageInfo = isSecondCopy(item) && !secondCopyInfo(item, src.accounts, src.applyLog, todayIso).done ? { stage: 'before' } : bookStage(item, src);
     const book: PlanBook = { item, classDate, applyDate, stage, late: !item.done && stage.stage === 'before' && !!applyDate && applyDate < todayIso };
     const g = map.get(sat) ?? { books: [], estimated: true };
     g.books.push(book);

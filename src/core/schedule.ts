@@ -1,6 +1,7 @@
 import { toIsoDate } from './libraries.ts';
 import { parseIso } from './quota.ts';
 import type { ReadingVia, Recheck } from './loanrule.ts';
+import type { PairRef } from './twoweek.ts';
 
 /** 읽을 책 목록의 한 항목. 순서(order)와 읽을 주(week, 그 주 월요일 날짜)를 가진다. */
 export interface ReadingItem {
@@ -34,6 +35,8 @@ export interface ReadingItem {
   /** 상호대차 대신 사람이 고른 방법(무인예약대출·대출예약)으로 신청함. 있으면 자동 상호대차·다시 확인에서 뺀다 */
   via?: ReadingVia | null;
   viaAt?: string | null;
+  /** 2주 연속 읽는 학원 책: 첫 주(1)·둘째 주(2) 항목 짝. 둘째 주는 다른 도서관에서 따로 신청 (twoweek.ts) */
+  pair?: PairRef | null;
 }
 
 /** 날짜가 속한 주의 월요일 */

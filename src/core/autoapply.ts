@@ -1,6 +1,8 @@
 // 주간 자동 신청: 이번 주 책들을 보고 무엇을 할지 정한다 (순수 함수).
 // 실제 조회·신청은 앱(web/src/auto.ts)이 하고, 신청 직전에 한 번 더 실시간으로 확인한다.
-import { accountQuota, duplicateWarnings, type ApplyLogEntry, type LibraryAccount, type MyLibraryStatus } from './account.ts';
+import { accountQuota, duplicateWarnings, titleKey, type ApplyLogEntry, type LibraryAccount, type MyLibraryStatus } from './account.ts';
+import { libraryById } from './libraries.ts';
+import { continueNote, type SecondCopyInput } from './twoweek.ts';
 import type { Rules } from './quota.ts';
 import type { Advice, CopyRef, LibraryHolding } from './types.ts';
 
@@ -26,6 +28,8 @@ export interface AutoBook {
 export interface AutoBookInput extends AutoBook {
   advice: Advice;
   holdings: LibraryHolding[];
+  /** 2주 연속 읽는 책의 둘째 주 분 (twoweek.ts). 첫 주 책과 다른 안양 도서관에서 따로 신청 */
+  secondCopy?: SecondCopyInput | null;
 }
 
 export type AutoAction =
@@ -93,8 +97,64 @@ export function planAutoApply(
     return i < 0 ? 999 : i;
   };
   const out: AutoPlanRow[] = [];
+  // 이번 실행에서 상호대차를 잡은 책 → 보낸 도서관 (둘째 주 분이 같은 실행에 있을 때 첫 주 도서관을 빼려고)
+  const chosen = new Map<string, string[]>();
+  const takeInterloan = (b: AutoBookInput, src: string): AutoAction | null => {
+    const acc = enabled.find((a) => {
+      const l = left.get(a.account.id)!;
+      return l.il > 0 && l.used < l.max;
+    });
+    if (!acc) return null;
+    const l = left.get(acc.account.id)!;
+    l.il--;
+    l.used++;
+    const k = titleKey(b.title);
+    chosen.set(k, [...(chosen.get(k) ?? []), src]);
+    return { kind: 'interloan', accountId: acc.account.id, libraryId: src, copy: pickCopy(b.holdings, src, 'interloan')! };
+  };
+  const noAccount = () => {
+    const why = enabled.map((a) => left.get(a.account.id)!.blocks[0]).find(Boolean);
+    return why ?? '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)';
+  };
   for (const b of books) {
     const row = (action: AutoAction) => out.push({ itemId: b.itemId, title: b.title, action });
+    // 둘째 주 분: 첫 주 책을 보낸 도서관(이번 실행에서 잡은 것 포함)을 빼고 정한다
+    const sameRun = chosen.get(titleKey(b.title)) ?? [];
+    const second = b.secondCopy ? { ...b.secondCopy, first: b.secondCopy.first || sameRun.length > 0, excludeLibraryIds: [...b.secondCopy.excludeLibraryIds, ...sameRun] } : null;
+    if (second?.first && b.isbn13 && !b.needsChoice) {
+      if (second.done) {
+        row({ kind: 'skip', reason: '둘째 주 책도 이미 신청했어요' });
+        continue;
+      }
+      const ex = new Set(second.excludeLibraryIds);
+      const adv = b.advice;
+      // 받는 곳에 대출가능(첫 주 도서관이 아니면) → 직접 가서 빌리기
+      if (adv.kind === 'walkIn' && !ex.has(adv.libraryId)) {
+        row({ kind: 'walkIn', libraryId: adv.libraryId });
+        continue;
+      }
+      const others = b.holdings.filter((h) => libraryById(h.libraryId)?.city === 'anyang' && !ex.has(h.libraryId));
+      // (a) 다른 안양 도서관에 대출가능 → 그 도서관으로 바로 상호대차
+      const src = others
+        .filter((h) => h.state === 'available')
+        .map((h) => h.libraryId)
+        .sort((x, y) => orderIdx(x) - orderIdx(y))
+        .find((id) => pickCopy(b.holdings, id, 'interloan'));
+      if (src) {
+        const act = takeInterloan(b, src);
+        row(act ?? { kind: 'skip', reason: noAccount() });
+        continue;
+      }
+      // (b) 다른 도서관에 있는데 대출중 → 읽을 목록 규칙대로 반납 뒤 다시 확인 (예약 안 씀)
+      if (others.length) {
+        const due = others.map((h) => h.earliestDue).filter((d): d is string => !!d && d >= todayIso).sort()[0] ?? null;
+        row({ kind: 'defer', due });
+        continue;
+      }
+      // (c) 첫 주 도서관에만 있음 → 첫 주 책을 이어 읽기
+      row({ kind: 'skip', reason: continueNote(second) });
+      continue;
+    }
     if (!b.isbn13) {
       row({ kind: 'notFound' });
       continue;
@@ -133,19 +193,7 @@ export function planAutoApply(
         row({ kind: 'skip', reason: '대출가능한 권의 등록번호를 못 찾았어요' });
         continue;
       }
-      const acc = enabled.find((a) => {
-        const l = left.get(a.account.id)!;
-        return l.il > 0 && l.used < l.max;
-      });
-      if (!acc) {
-        const why = enabled.map((a) => left.get(a.account.id)!.blocks[0]).find(Boolean);
-        row({ kind: 'skip', reason: why ?? '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)' });
-        continue;
-      }
-      const l = left.get(acc.account.id)!;
-      l.il--;
-      l.used++;
-      row({ kind: 'interloan', accountId: acc.account.id, libraryId: src, copy: pickCopy(b.holdings, src, 'interloan')! });
+      row(takeInterloan(b, src) ?? { kind: 'skip', reason: noAccount() });
       continue;
     }
     // 안양 모두 대출중 (reserveOrWatch / reserveAtPickup 대안 없음)
