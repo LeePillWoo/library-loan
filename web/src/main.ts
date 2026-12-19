@@ -1,3 +1,4 @@
+import { greetingText } from '../../src/core/greeting.ts';
 import { bindShelfFallback, emptyShelf, shelfCovers } from './shelf.ts';
 import { bindBookTitles as bindBookTitleClicks, bookCover, bookRow, bookTitleBtn as bookTitleButton, coverLookup, type BookRowRef } from './book-row.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
@@ -438,13 +439,10 @@ function quotaLine(): string {
   return `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 가능`;
 }
 
+/** 콩이 인사: 한국 시간 시간대별 (src/core/greeting.ts). 앱으로 돌아올 때 다시 그려서 바뀐다 */
 function greeting(): string {
-  const h = new Date().getHours();
   const acc = nativeUi() ? activeAccount() : null;
-  const who = acc ? `${acc.nickname}, ` : '';
-  if (h < 11) return `${who}좋은 아침이에요`;
-  if (h < 17) return `${who}오늘은 어떤 책을 빌려 볼까요`;
-  return `${who}오늘 밤엔 무슨 책을 읽을까요`;
+  return greetingText(acc?.nickname);
 }
 
 /** 남은 권수 요약 (큰 숫자) */
