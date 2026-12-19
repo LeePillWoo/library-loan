@@ -1,0 +1,24 @@
+<!-- 가짜 신청 팝업: 실제 구조는 로그인해야 보여서 모름 (docs/VERIFY.md 3차 '불확실'). 흔한 형태를 흉내 -->
+<form name="applyForm" id="applyForm" method="post" action="#">
+  <input type="hidden" name="bookKey" value="85012187" />
+  <input type="hidden" name="regNo" value="EM0000156205" />
+  <input type="hidden" name="manageCode" value="MA" />
+  <input type="text" name="userName" value="홍길동" readonly />
+  <input type="password" name="pw" value="" />
+  <select name="receiptLibCode" id="receiptLibCode">
+    <option value="">수령도서관 선택</option>
+    <option value="MA">석수도서관</option>
+    <option value="SL56">귀인동꿈드림작은도서관</option>
+    <option value="SL12">벌말작은도서관</option>
+  </select>
+  <select name="smsYn"><option value="Y" selected>받음</option><option value="N">안받음</option></select>
+  <input type="checkbox" name="agree" value="Y" checked />
+  <a href="#" onclick="fnApply(); return false;">신청</a>
+</form>
+<script>
+function fnApply() {
+  if ($("#receiptLibCode").val() == "") { alert("수령도서관을 선택하세요."); return; }
+  $.ajax({ type: "post", url : "/mutual/mutualLoanApplyProc.do", data: $("#applyForm").serialize(), dataType: "json",
+    success: function(data) { alert(data.msg); opener.location.reload(); self.close(); } });
+}
+</script>
