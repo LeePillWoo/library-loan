@@ -33,6 +33,8 @@ export interface DragSortOptions {
   onOrder: (ids: string[]) => void;
   /** 길게 누르는 시간 (ms) */
   hold?: number;
+  /** 새 자리를 무엇으로 정할지: 항목 가운데(기본) / 손가락 위치(키 큰 카드처럼 항목 높이가 제각각일 때) */
+  by?: 'center' | 'pointer';
 }
 
 const LIFT = 'drag-lift';
@@ -114,11 +116,12 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
       const dy = e.clientY - startY;
       item.style.transform = `translateY(${dy}px) scale(1.03)`;
       const me = rects[from]!;
-      const center = me.top + me.height / 2 + dy;
-      // 가운데가 지나간 항목 수로 새 자리
+      const center = opts.by === 'pointer' ? e.clientY : me.top + me.height / 2 + dy;
+      // 가운데(또는 손가락)가 지나간 항목 수로 새 자리
       let next = from;
       rects.forEach((r, i) => {
-        const mid = r.top + r.height / 2;
+        // 손가락 기준이면 키 큰 항목도 가장자리에서 48px 들어가면 넘어간 것으로
+        const mid = opts.by === 'pointer' ? (i < from ? r.bottom - Math.min(r.height / 2, 48) : r.top + Math.min(r.height / 2, 48)) : r.top + r.height / 2;
         if (i < from && center < mid) next = Math.min(next, i);
         if (i > from && center > mid) next = Math.max(next, i);
       });

@@ -82,6 +82,16 @@ describe('사람별 묶음·순서', () => {
     expect(movePerson(again, 'a2', -1)).toEqual(['a2', 'a1']);
   });
 
+  it('끌어 옮긴 순서(사람 key 목록)를 그대로 저장하면 그 순서로 그린다', async () => {
+    const { moveItem } = await import('../web/src/drag-sort.ts');
+    const three: Identity[] = [...items, { id: 'a3', kind: 'anyang', name: '둘째' }];
+    const rows = groupPeople(three, groups);
+    expect(rows.map((r) => r.key)).toEqual(['a1', 'a2', 'a3']);
+    // 둘째 카드를 맨 위로 끌어 놓음
+    const order = moveItem(rows.map((r) => r.key), 2, 0);
+    expect(groupPeople(three, groups, order).map((r) => r.name)).toEqual(['둘째', '엄마', '첫째']);
+  });
+
   it('같은 이름 구분: 아이디 일부만', () => {
     expect(maskLoginId('fakekid01')).toBe('fa***1');
     expect(maskLoginId('ab')).toBe('a***');

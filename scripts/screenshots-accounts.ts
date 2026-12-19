@@ -45,6 +45,24 @@ await page.screenshot({ path: `${OUT}/412x915-login-manage.png` });
 await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 await page.waitForTimeout(200);
 await page.screenshot({ path: `${OUT}/412x915-login-manage-2.png` });
+// 길게 눌러 끌기: 첫째 카드를 들어 올려 위로 끄는 중
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.waitForTimeout(200);
+const head = await page.locator('[data-sort-id="a2"] .lb-head').boundingBox();
+if (head) {
+  const x = head.x + 120;
+  const y = head.y + head.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.move(x, y - 120, { steps: 8 });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${OUT}/412x915-login-drag.png` });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: `${OUT}/412x915-login-moved.png` });
+}
 // 계정 수정
 await page.click('[data-lb="edit"][data-id="a1"]');
 await page.waitForTimeout(300);
