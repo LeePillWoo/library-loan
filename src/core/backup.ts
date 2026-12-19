@@ -4,6 +4,7 @@ import type { LoanRecord } from './quota.ts';
 import type { ReadingItem } from './schedule.ts';
 import type { WatchItem } from './notify.ts';
 import { titleKey } from './account.ts';
+import { mergeReads, parseReads, type ReadStore } from './read-tags.ts';
 
 export const BACKUP_APP = 'library-loan';
 export const BACKUP_VERSION = 2;
@@ -18,6 +19,8 @@ export interface BackupData {
   watch: WatchItem[];
   /** 이력: 학원 커리큘럼 버전·책별 타임라인·학생 별명(이름·전화는 없음) */
   history?: { academy?: unknown[]; events?: unknown[]; students?: unknown[] } | null;
+  /** 읽음 체크·읽은 사람 태그 (가족 데이터라 백업에 넣음) */
+  reads?: ReadStore | null;
 }
 
 export interface BackupFile extends BackupData {
@@ -29,7 +32,7 @@ export interface BackupFile extends BackupData {
 export function buildBackup(d: BackupData, now = new Date()): BackupFile {
   const settings = d.settings ? { ...d.settings } : null;
   if (settings) for (const k of DEVICE_ONLY) delete settings[k];
-  return { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: now.toISOString(), settings, reading: d.reading, records: d.records, watch: d.watch, history: stripSecrets(d.history) };
+  return { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: now.toISOString(), settings, reading: d.reading, records: d.records, watch: d.watch, history: stripSecrets(d.history), ...(d.reads ? { reads: d.reads } : {}) };
 }
 
 /** 학생 정보에서 이름·전화 같은 값이 섞여 있으면 뺀다 (보관함에만 있어야 함) */
@@ -65,6 +68,7 @@ export function parseBackup(text: string): BackupData {
     records: arr<LoanRecord>(o.records, (x) => typeof x.title === 'string'),
     watch: arr<WatchItem>(o.watch, (x) => typeof x.isbn13 === 'string' && typeof x.title === 'string'),
     history: o.history && typeof o.history === 'object' ? stripSecrets(o.history as BackupData['history']) : null,
+    reads: parseReads(o.reads),
   };
 }
 
@@ -84,7 +88,7 @@ export interface ImportResult {
 export function applyBackup(mine: BackupData, file: BackupData, mode: 'merge' | 'overwrite'): ImportResult {
   if (mode === 'overwrite') {
     return {
-      data: { settings: file.settings ? { ...(mine.settings ?? {}), ...file.settings } : mine.settings, reading: file.reading, records: file.records, watch: file.watch, history: file.history ?? mine.history },
+      data: { settings: file.settings ? { ...(mine.settings ?? {}), ...file.settings } : mine.settings, reading: file.reading, records: file.records, watch: file.watch, history: file.history ?? mine.history, reads: file.reads ?? mine.reads ?? null },
       added: { reading: file.reading.length, records: file.records.length, watch: file.watch.length },
     };
   }
@@ -95,7 +99,7 @@ export function applyBackup(mine: BackupData, file: BackupData, mode: 'merge' | 
   const records = mergeBy(mine.records, file.records, (r) => r.id);
   const watch = mergeBy(mine.watch, file.watch, (w) => w.isbn13);
   return {
-    data: { settings: mine.settings, reading: reading.list, records: records.list, watch: watch.list, history: mine.history ?? file.history },
+    data: { settings: mine.settings, reading: reading.list, records: records.list, watch: watch.list, history: mine.history ?? file.history, reads: file.reads ? mergeReads(mine.reads, file.reads) : (mine.reads ?? null) },
     added: { reading: reading.added, records: records.added, watch: watch.added },
   };
 }
