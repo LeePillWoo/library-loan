@@ -1,0 +1,53 @@
+{
+  "_note": "0.3.74 판이 폰에 남긴 저장 모양 (지어낸 값). 안양 계정 + 의왕 계정(site: uiwang). 의왕 로그인이 안 되던 판",
+  "settings": {
+    "activeAccountId": "acc1",
+    "defaultPickupId": "gwiin",
+    "myLibraryIds": [
+      "seoksu"
+    ],
+    "onlyMyLibraries": true,
+    "routineWeekday": 2,
+    "lastAppVersion": "0.3.74",
+    "autoApply": {
+      "acc1": {
+        "enabled": true
+      }
+    }
+  },
+  "accounts": [
+    {
+      "id": "acc1",
+      "nickname": "엄마",
+      "sessionState": "ok",
+      "sessionCheckedAt": "2026-12-19T05:00:00.000Z",
+      "autoLogin": true,
+      "status": {
+        "fetchedAt": "2026-12-19T05:00:00.000Z",
+        "loans": [
+          {
+            "title": "가짜 그림책",
+            "library": "석수도서관",
+            "loanDate": "2026-12-10",
+            "dueDate": "2026-12-24",
+            "overdueDays": 0,
+            "status": "대출중"
+          }
+        ],
+        "interloans": [],
+        "reservations": [],
+        "suspendedUntil": null,
+        "notes": []
+      }
+    },
+    {
+      "id": "uw1",
+      "nickname": "엄마 의왕",
+      "site": "uiwang",
+      "sessionState": "expired",
+      "sessionCheckedAt": "2026-12-19T05:03:00.000Z",
+      "autoLogin": true,
+      "status": null
+    }
+  ]
+}

@@ -38,9 +38,10 @@ function label(s: string): string {
   return mask(text(s)).trim();
 }
 
-function pathOnly(url: string): string {
+/** 주소 → 호스트+경로+쿼리 이름. 상대 주소(폼 action 등)는 그 화면 주소(base) 기준으로 붙인다 (의왕 화면을 안양 호스트로 보이지 않게) */
+export function pathOnly(url: string, base = 'https://lib.anyang.go.kr'): string {
   try {
-    const u = new URL(url, 'https://lib.anyang.go.kr');
+    const u = new URL(url, base);
     const keys = [...u.searchParams.keys()];
     return `${u.host}${u.pathname}${keys.length ? `?${keys.join('&')}` : ''}`;
   } catch {
@@ -50,6 +51,7 @@ function pathOnly(url: string): string {
 
 export function describePage(step: string, url: string, status: number, body: string): PageShape {
   const trimmed = body.trim();
+  const base = /^https?:\/\//.test(url) ? url : 'https://lib.anyang.go.kr';
   const shape: PageShape = {
     step,
     path: pathOnly(url),
@@ -92,7 +94,7 @@ export function describePage(step: string, url: string, status: number, body: st
       .map((m) => ({ name: m[2]!.match(/\bname=["']?([^"'\s>]+)/i)?.[1] ?? '', type: m[1]!.toLowerCase() === 'input' ? (m[2]!.match(/\btype=["']?([^"'\s>]+)/i)?.[1] ?? 'text') : m[1]!.toLowerCase() }))
       .filter((x) => x.name);
     shape.forms.push({
-      action: attrs.match(/\baction=["']([^"']*)["']/i)?.[1] ? pathOnly(attrs.match(/\baction=["']([^"']*)["']/i)![1]!) : null,
+      action: attrs.match(/\baction=["']([^"']*)["']/i)?.[1] ? pathOnly(attrs.match(/\baction=["']([^"']*)["']/i)![1]!, base) : null,
       method: attrs.match(/\bmethod=["']?(\w+)/i)?.[1]?.toLowerCase() ?? null,
       fields: fields.slice(0, 40),
     });
@@ -118,7 +120,7 @@ export function describePage(step: string, url: string, status: number, body: st
     if (dts.length) shape.tableHeads.push(dts.slice(0, 20));
   }
   const scripts = [...body.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]!).join('\n');
-  shape.scriptUrls = [...new Set([...scripts.matchAll(/["']([^"'\s]*\.do)\b/g)].map((m) => pathOnly(m[1]!)))].slice(0, 20);
+  shape.scriptUrls = [...new Set([...scripts.matchAll(/["']([^"'\s]*\.do)\b/g)].map((m) => pathOnly(m[1]!, base)))].slice(0, 20);
   shape.messages = [...body.matchAll(/alert\(\s*["']([^"']{1,120})["']\s*\)/g)].map((m) => mask(maskNames(m[1]!))).slice(0, 10);
   return shape;
 }

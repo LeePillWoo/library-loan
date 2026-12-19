@@ -9,7 +9,8 @@ import org.json.JSONObject;
 
 /**
  * 자동 로그인 (계정별로 사용자가 켰을 때만).
- * - 아이디·비밀번호는 Vault(안드로이드 키스토어 AES-GCM)에 cred:<계정> 으로만 둔다. JS 로 다시 꺼내는 메서드는 없다.
+ * - 아이디·비밀번호는 Vault(안드로이드 키스토어 AES-GCM)에 cred:<계정> 으로만 둔다. 비밀번호를 JS 로 다시 꺼내는 메서드는 없다
+ *   (아이디만 savedLoginId 로, 비밀번호가 바뀌었을 때 로그인 칸을 채우려고).
  * - 세션이 끊기면 이 플러그인이 안양시 로그인 화면을 앱 안 창으로 열고, 아이디·비밀번호 칸을 채워 로그인 버튼을 누른다.
  * - 안양시 주소(https, *.anyang.go.kr) 밖으로는 이동하지 않는다. 웹 페이지에 JS 브리지를 열지 않는다.
  * - 비밀번호가 틀렸거나(알림창), 화면 구조가 다르거나, 30초 안에 끝나지 않으면 실패로 돌려주고, 앱은 수동 로그인 화면을 연다.
@@ -50,6 +51,27 @@ public class AutoLoginPlugin extends Plugin {
         String accountId = call.getString("accountId");
         JSObject ret = new JSObject();
         ret.put("saved", validId(accountId) && Vault.has(getContext(), credKey(accountId)));
+        call.resolve(ret);
+    }
+
+    /**
+     * 저장된 아이디만 돌려준다 (비밀번호가 바뀌었을 때 로그인 칸을 미리 채우려고). 비밀번호는 여전히 꺼낼 수 없다.
+     * 못 읽으면 null.
+     */
+    @PluginMethod
+    public void savedLoginId(PluginCall call) {
+        String accountId = call.getString("accountId");
+        String id = null;
+        if (validId(accountId)) {
+            String raw = Vault.get(getContext(), credKey(accountId));
+            if (raw != null) {
+                try {
+                    id = new JSONObject(raw).optString("id", null);
+                } catch (Exception ignored) {}
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("loginId", id);
         call.resolve(ret);
     }
 
