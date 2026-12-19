@@ -3,9 +3,7 @@
 // 도서관 요청·쿠키·자동 로그인·알림은 자바 AutoHost(android/…/AutoHost.java)가 한다. 우리 서버엔 책 ISBN 으로 소장 현황만 묻는다.
 // - weekly: 신청 요일 아침. 이번 주 책 알림 + 자동 신청(켠 계정만) → 결과 알림 한 건
 // - daily: 12시간마다. 반납 3일·1일 전, 상호대차 도착, 반납되면 알려줘
-import { DEFAULT_AUTO_APPLY } from '../../src/core/autoapply.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
-import { RULES } from '../../src/core/quota.ts';
 import { booksForWeek, routinePhase } from '../../src/core/routine.ts';
 import { weekStart } from '../../src/core/schedule.ts';
 import { toIsoDate } from '../../src/core/libraries.ts';
@@ -21,9 +19,9 @@ import {
   type Notice,
 } from '../../src/core/notify.ts';
 import { Api, type AppConfig } from './api.ts';
-import { runWeekly, type AutoRunResult } from './autorun.ts';
+import { runWeekly, saveAutoRun, weeklyInputFrom, type AutoRunResult } from './autorun.ts';
 import { SessionExpired, readMyLibrary, useHost, withSession } from './library.ts';
-import { LocalStorageStore, Repo, newId } from './storage.ts';
+import { LocalStorageStore, Repo } from './storage.ts';
 
 interface AutoHostApi {
   request(id: number, json: string): void;
@@ -109,23 +107,8 @@ async function main() {
     const week = weekStart(day);
     const ran = repo.autoRuns<AutoRunResult>().some((r) => r.week === week && !r.test);
     if (anyAuto && books.length && !ran) {
-      const result = await runWeekly(
-        {
-          today: day,
-          accounts,
-          autoSettings: Object.fromEntries(accounts.map((a) => [a.id, { ...DEFAULT_AUTO_APPLY, ...s.autoApply[a.id] }])),
-          reading: repo.readingList(),
-          pickupId,
-          savedPickupId: s.defaultPickupId,
-          myLibraryIds: s.myLibraryIds,
-          applyLog: repo.applyLog(),
-          rules: config?.rules ?? RULES,
-          testMode: s.testMode,
-          apiBase,
-        },
-        (q) => api.availability(q),
-      );
-      saveRun(result);
+      const result = await runWeekly(weeklyInputFrom(repo, day, apiBase), (q) => api.availability(q));
+      saveAutoRun(repo, result);
       const notes: Notice[] = [{ key: `auto:${week}:${result.test ? 't' : 'r'}`, at: day, title: '이번 주 자동 신청', text: result.summary, target: 'library' }];
       for (const n of result.needLogin)
         notes.push({ key: `login:${n.accountId}:${day}`, at: day, title: `${accounts.find((a) => a.id === n.accountId)?.nickname ?? ''} · 앱 열어 로그인해 주세요`, text: n.reason, target: `login:${n.accountId}` });
@@ -182,36 +165,6 @@ async function main() {
   post(notes);
   report.notices = notes.length;
 
-  function saveRun(result: AutoRunResult) {
-    repo.addAutoRun(result);
-    // 신청 기록·다음 주로 넘긴 책
-    const reading = repo.readingList();
-    for (const row of result.rows) {
-      if ((row.done === 'applied' || row.done === 'reserved' || row.done === 'failed') && row.accountId) {
-        const acc = accounts.find((x) => x.id === row.accountId);
-        repo.addApplyLog({
-          id: newId(),
-          accountId: row.accountId,
-          accountName: acc?.nickname ?? '',
-          title: row.title,
-          isbn13: row.isbn13,
-          at: result.ranAt,
-          ok: row.done !== 'failed',
-          kind: row.done === 'reserved' ? 'reservation' : 'interloan',
-          libraryName: row.libraryName ?? '',
-          pickupName: null,
-          message: `자동 신청: ${row.note}`,
-          test: result.test,
-        });
-      }
-      if (row.done === 'deferred' && row.deferTo) {
-        const item = reading.find((i) => i.id === row.itemId);
-        if (item) item.week = row.deferTo;
-      }
-    }
-    repo.saveReadingList(reading);
-    for (const [id, st] of Object.entries(result.statuses)) repo.updateAccount(id, { status: st, sessionState: 'ok', sessionCheckedAt: result.ranAt });
-  }
 }
 
 main().then(

@@ -9,7 +9,12 @@ import type { Rules } from '../../src/core/quota.ts';
 import { booksForWeek } from '../../src/core/routine.ts';
 import { weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import type { Availability } from './api.ts';
+import { DEFAULT_AUTO_APPLY } from '../../src/core/autoapply.ts';
+import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
+import { RULES } from '../../src/core/quota.ts';
+import type { AppConfig } from './api.ts';
 import { SessionExpired, prepareApply, readMyLibrary, submitApply, withSession } from './library.ts';
+import { newId, type Repo } from './storage.ts';
 
 export interface AutoRunInput {
   today: string;
@@ -139,4 +144,69 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
   const applied = result.rows.some((r) => r.done === 'applied');
   result.summary = `${input.testMode ? '[시험 모드] ' : ''}${summarizeRun(result.rows, applied ? arrivalText(input.today, libraryById(input.pickupId)).replace('보통 ', '') : null)}${result.needLogin.length ? ' / 로그인 필요한 계정이 있어요' : ''}`;
   return result;
+}
+
+/** 저장된 설정으로 이번 주 실행 입력 만들기 (백그라운드와 앱 화면 공용) */
+export function weeklyInputFrom(repo: Repo, day: string, apiBase: string): AutoRunInput {
+  const s = repo.settings();
+  const config = repo.cachedConfig<AppConfig>();
+  const accounts = repo.accounts();
+  return {
+    today: day,
+    accounts,
+    autoSettings: Object.fromEntries(accounts.map((a) => [a.id, { ...DEFAULT_AUTO_APPLY, ...s.autoApply[a.id] }])),
+    reading: repo.readingList(),
+    pickupId: s.defaultPickupId ?? config?.pickup.defaultPickupId ?? PICKUP_CONFIG.defaultPickupId,
+    savedPickupId: s.defaultPickupId,
+    myLibraryIds: s.myLibraryIds,
+    applyLog: repo.applyLog(),
+    rules: config?.rules ?? RULES,
+    testMode: s.testMode,
+    apiBase,
+  };
+}
+
+/** 이번 주 자동 신청이 필요한데 아직 안 돌았는지 (켠 계정·이번 주 책이 있고 실제 실행 기록이 없음) */
+export function weeklyMissed(repo: Repo, day: string, weekday: number): boolean {
+  const s = repo.settings();
+  const anyAuto = repo.accounts().some((a) => s.autoApply[a.id]?.enabled);
+  if (!anyAuto || !booksForWeek(repo.readingList(), day).length) return false;
+  // 신청 요일 이후에만 (그 전엔 아직 시간이 아님)
+  const [y, m, d] = day.split('-').map(Number);
+  const dow = new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay();
+  if (((dow + 6) % 7) < ((weekday + 6) % 7)) return false;
+  const week = weekStart(day);
+  return !repo.autoRuns<AutoRunResult>().some((r) => r.week === week && !r.test);
+}
+
+/** 실행 결과 저장: 실행 기록, 신청 기록, 다음 주로 넘긴 책, 내 서재 상태 */
+export function saveAutoRun(repo: Repo, result: AutoRunResult) {
+  repo.addAutoRun(result);
+  const accounts = repo.accounts();
+  const reading = repo.readingList();
+  for (const row of result.rows) {
+    if ((row.done === 'applied' || row.done === 'reserved' || row.done === 'failed') && row.accountId) {
+      const acc = accounts.find((x) => x.id === row.accountId);
+      repo.addApplyLog({
+        id: newId(),
+        accountId: row.accountId,
+        accountName: acc?.nickname ?? '',
+        title: row.title,
+        isbn13: row.isbn13,
+        at: result.ranAt,
+        ok: row.done !== 'failed',
+        kind: row.done === 'reserved' ? 'reservation' : 'interloan',
+        libraryName: row.libraryName ?? '',
+        pickupName: null,
+        message: `자동 신청: ${row.note}`,
+        test: result.test,
+      });
+    }
+    if (row.done === 'deferred' && row.deferTo) {
+      const item = reading.find((i) => i.id === row.itemId);
+      if (item) item.week = row.deferTo;
+    }
+  }
+  repo.saveReadingList(reading);
+  for (const [id, st] of Object.entries(result.statuses)) repo.updateAccount(id, { status: st, sessionState: 'ok', sessionCheckedAt: result.ranAt });
 }
