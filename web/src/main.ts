@@ -52,7 +52,7 @@ import { applyInfoAll, closureNotices, todayStatus, type LibInfoDoc } from '../.
 import { libInfoSheetHtml, statusChip, statusLine } from './libinfo-ui.ts';
 import { walkInOptions } from '../../src/core/walkin.ts';
 import { walkInSheetHtml } from './walkin-ui.ts';
-import { cardOpen, closeCard, openMemberCards, type CardCtx, type CardLoad } from './membercard-ui.ts';
+import { cardOpen, closeCard, openCardLink, openMemberCards, type CardCtx, type CardLoad } from './membercard-ui.ts';
 import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
 import type { BookAction } from '../../src/core/bookinfo.ts';
 import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
@@ -2353,11 +2353,12 @@ function openBookLink(href: string) {
   searchFor({ title: link.title || link.isbn13 || '', isbn13: link.isbn13 });
 }
 
-/** 앱(APK): 알림을 눌러 열었거나 가족 링크(libraryloan://book)로 열린 경우 */
+/** 앱(APK): 알림을 눌러 열었거나 가족 링크(libraryloan://book)·회원증 바로가기(libraryloan://card)로 열린 경우 */
 async function takeLaunch() {
   if (!isNative()) return;
   try {
     const l = await Background.takeLaunch();
+    if (l.link && openCardLink(cardCtx(), l.link)) return; // 앱 아이콘 길게 누르기 → 회원증
     if (l.link) openBookLink(l.link);
     else if (l.notice) openTarget(l.notice);
     else if (l.image) {

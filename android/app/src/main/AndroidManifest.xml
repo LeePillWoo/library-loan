@@ -42,6 +42,11 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
+            <!-- 앱 아이콘 길게 누르기 → 회원증 (libraryloan://card) -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+
         </activity>
 
         <provider

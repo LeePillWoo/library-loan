@@ -11,7 +11,7 @@ public class MainActivity extends BridgeActivity {
     /** 앱 화면이 떠 있는지 (떠 있으면 백그라운드 실행은 건너뛰고 앱이 직접 권한다) */
     private static volatile boolean visible = false;
 
-    // 앱을 연 이유: libraryloan://book/… 링크, 알림을 눌러 연 경우의 대상. BackgroundPlugin.takeLaunch 가 한 번 읽고 지운다
+    // 앱을 연 이유: libraryloan://book/… 링크, 회원증 바로가기(libraryloan://card), 알림을 눌러 연 경우의 대상. BackgroundPlugin.takeLaunch 가 한 번 읽고 지운다
     private static String launchLink;
     private static String launchNotice;
     // 공유로 받은 사진(커리큘럼)·글(책 목록). 사진은 주소만 들고 있다가 글자 인식 때 한 번 읽는다
@@ -65,6 +65,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SharePlugin.class);
         registerPlugin(BackgroundPlugin.class);
         registerPlugin(CardScreenPlugin.class);
+        registerPlugin(HapticPlugin.class);
         super.onCreate(savedInstanceState);
         capture(getIntent());
         EdgeToEdge.enable(this);
