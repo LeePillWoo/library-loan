@@ -1,7 +1,33 @@
 import rulesJson from '../../config/rules.json' with { type: 'json' };
 import { toIsoDate } from './libraries.ts';
 
-export const RULES = {
+export interface Rules {
+  interloanMax: number;
+  /** 대출 한도 (의왕은 도서관마다: loanMaxPerLibrary) */
+  loanMax: number;
+  reservationMax: number;
+  loanDays: number;
+  deliveryDaysMin: number;
+  deliveryDaysMax: number;
+  /** 어느 도서관 규정인지 (없으면 안양) */
+  site?: 'anyang' | 'uiwang';
+  /** loanMax 가 도서관마다인지 (의왕: 도서관별 1인 5권) */
+  loanMaxPerLibrary?: boolean;
+  /** 무인예약대출 1인 권수 (의왕) */
+  unmannedMax?: number;
+  /** 반납연기(대출 연장) 일수·횟수 */
+  renewDays?: number;
+  renewMax?: number;
+  /** 대출 당일엔 연장 안 됨 (의왕) */
+  noRenewOnLoanDay?: boolean;
+  /** 예약 한 권에 몇 명까지 (의왕) */
+  reservationPerBook?: number;
+  /** 도착 안내 뒤 며칠(개관일) 안에 안 빌리면 예약 취소 (의왕) */
+  reservationKeepOpenDays?: number;
+}
+
+/** 안양시립도서관 규정 (config/rules.json 맨 위 칸) */
+export const RULES: Rules = {
   interloanMax: rulesJson.interloanMax,
   loanMax: rulesJson.loanMax,
   reservationMax: rulesJson.reservationMax,
@@ -9,7 +35,33 @@ export const RULES = {
   deliveryDaysMin: rulesJson.deliveryDaysMin,
   deliveryDaysMax: rulesJson.deliveryDaysMax,
 };
-export type Rules = typeof RULES;
+
+const uw = rulesJson.uiwang;
+/** 의왕시 도서관 자체 회원 규정 (config/rules.json 의 uiwang 칸). 상호대차(책드림)는 앱에서 안 함 */
+export const UIWANG_RULES: Rules = {
+  site: 'uiwang',
+  interloanMax: uw.interloanMax,
+  loanMax: uw.loanMaxPerLibrary,
+  loanMaxPerLibrary: true,
+  reservationMax: uw.reservationMax,
+  loanDays: uw.loanDays,
+  deliveryDaysMin: 0,
+  deliveryDaysMax: 0,
+  unmannedMax: uw.unmannedMax,
+  renewDays: uw.renewDays,
+  renewMax: uw.renewMax,
+  noRenewOnLoanDay: true,
+  reservationPerBook: uw.reservationPerBook,
+  reservationKeepOpenDays: uw.reservationKeepOpenDays,
+};
+
+/**
+ * 계정의 도서관에 맞는 규정. 안양은 서버가 준 값(anyang)을 그대로, 의왕은 앱에 든 의왕 규정.
+ * 계정 칸 site 가 없으면 안양 (옛 계정).
+ */
+export function rulesFor(site: 'anyang' | 'uiwang' | null | undefined, anyang: Rules = RULES): Rules {
+  return site === 'uiwang' ? UIWANG_RULES : anyang;
+}
 
 export type RecordKind = 'interloan' | 'reservation';
 export type RecordStatus = 'requested' | 'arrived' | 'borrowed' | 'returned' | 'cancelled';

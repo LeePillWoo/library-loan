@@ -1,0 +1,34 @@
+<!-- 가짜 데이터: 의왕시 도서관 실제 계정 화면이 아님. 대출현황 + 반납연기 버튼 구조만 흉내 (이름·번호는 지어낸 값).
+     공개 안내(2026-12-19): '내서재 > 대출현황의 반납연기 버튼으로 연장', 권당 1회 7일, 대출 당일·연체·예약된 책은 안 됨.
+     실제 화면을 보면 이 파일을 실제 구조(가짜 값)로 바꾸고 tests/uiwang-actions.test.ts 부터 고친다. -->
+<div class="myInfo"><p><strong>홍길동</strong>님</p><a href="/intro/logout.do">로그아웃</a></div>
+<form name="delayForm" id="delayForm" method="post">
+  <input type="hidden" name="loanKey" id="loanKey" value="">
+  <input type="hidden" name="manageCode" id="manageCode" value="">
+</form>
+<table class="tbl_list">
+  <caption>대출현황</caption>
+  <thead><tr><th>번호</th><th>서명</th><th>소장도서관</th><th>대출일</th><th>반납예정일</th><th>대출상태</th><th>반납연기</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td class="left"><a href="#">구름빵</a></td><td>내손글마루</td><td>2026.12.10</td><td>2026.12.24</td><td>대출</td>
+      <td><button type="button" class="btn" onclick="fnReturnDelay('UL90001', 'MB'); return false;">반납연기</button></td></tr>
+    <tr><td>2</td><td class="left"><a href="#">만복이네 떡집</a></td><td>글로벌</td><td>2026.12.03</td><td>2026.12.24</td><td>반납연기</td><td>-</td></tr>
+    <tr><td>3</td><td class="left"><a href="#">이상한 과자 가게 전천당 1</a></td><td>중앙책마루</td><td>2026.12.19</td><td>2027.01.02</td><td>대출</td><td>-</td></tr>
+  </tbody>
+</table>
+<script type="text/javascript">
+  // 반납연기 (가짜)
+  function fnReturnDelay(loanKey, manageCode) {
+    if (!confirm("반납연기 하시겠습니까?\n반납연기는 1회 7일만 가능합니다.")) return;
+    var form = document.delayForm;
+    form.loanKey.value = loanKey;
+    form.manageCode.value = manageCode;
+    $.ajax({
+      url: "/loan/returnDelayProc.do",
+      type: "POST",
+      dataType: "json",
+      data: $("#delayForm").serialize(),
+      success: function (res) { alert(res.msg); location.reload(); }
+    });
+  }
+</script>

@@ -6,6 +6,18 @@
   "loanDays": 14,
   "deliveryDaysMin": 3,
   "deliveryDaysMax": 5,
+  "uiwang": {
+    "_comment": "의왕시 도서관 자체 회원 규정 (docs/VERIFY.md '의왕 내 서재 동작'). 안양 시민 = 경기도민·책이음(타시) 회원 기준. 출처 https://www.uwlib.or.kr/jungang/menu/10060/contents/40010/contents.do",
+    "loanMaxPerLibrary": 5,
+    "loanDays": 14,
+    "renewDays": 7,
+    "renewMax": 1,
+    "reservationMax": 2,
+    "reservationPerBook": 3,
+    "reservationKeepOpenDays": 3,
+    "unmannedMax": 3,
+    "interloanMax": 0
+  },
   "links": {
     "anyangHome": "https://lib.anyang.go.kr/intro/index.do",
     "anyangSearch": "https://lib.anyang.go.kr/intro/searchResultList.do",

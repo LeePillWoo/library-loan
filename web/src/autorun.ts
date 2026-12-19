@@ -1,7 +1,7 @@
 // 주간 자동 신청 실행. 앱 화면(지금 할까요?)과 백그라운드(화면 없는 WebView, web/src/auto-entry.ts)가 같이 쓴다.
 // 판단은 src/core/autoapply.ts, 도서관과 주고받기는 library.ts (세션 끊기면 묻지 않고 재로그인).
 // 신청은 폰에서만 한다. 우리 서버에는 책 ISBN 으로 소장 현황만 묻는다(계정·쿠키 없음).
-import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
+import { accountQuota, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
 import { arrivalText } from '../../src/core/arrival.ts';
 import { planAutoApply, summarizeRun, type AutoApplySettings, type AutoBookInput } from '../../src/core/autoapply.ts';
 import { libraryById } from '../../src/core/libraries.ts';
@@ -13,7 +13,7 @@ import type { Availability } from './api.ts';
 import type { LibraryHolding } from '../../src/core/types.ts';
 import { DEFAULT_AUTO_APPLY } from '../../src/core/autoapply.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
-import { RULES } from '../../src/core/quota.ts';
+import { RULES, UIWANG_RULES } from '../../src/core/quota.ts';
 import type { AppConfig } from './api.ts';
 import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
@@ -134,6 +134,7 @@ export async function runWeekly(
   // 3) 할 일 정하고 실행
   const plan = planAutoApply(inputs, live, family, input.applyLog, input.rules, input.today, input.myLibraryIds);
   const pickupName = name(input.pickupId);
+  let uwUsed = 0;
   for (const row of plan) {
     const base = { itemId: row.itemId, title: row.title, isbn13: inputs.find((i) => i.itemId === row.itemId)?.isbn13 ?? null };
     const a = row.action;
@@ -173,7 +174,11 @@ export async function runWeekly(
       const acc = uwAuto[0];
       // 학원(MSC) 커리큘럼 책은 안양만 신청 대상, 의왕은 보여 주기만
       const academy = books.find((b) => b.id === row.itemId)?.source?.kind === 'academy';
-      if (machine && acc && !academy) {
+      // 의왕 규정(1인 무인예약 3권·연체·정지): 마지막으로 읽은 내 서재 + 이번 실행에서 신청한 권수
+      const uq = machine && acc?.status ? accountQuota(acc.status, input.today, UIWANG_RULES) : null;
+      const uwBlock = uq ? (uq.unmannedBlocks.find((b) => !/무인예약은 1인/.test(b)) ?? (uwUsed >= uq.unmannedLeft ? `무인예약은 1인 ${UIWANG_RULES.unmannedMax}권까지예요` : null)) : null;
+      if (machine && acc && !academy && uwBlock) result.rows.push({ ...base, done: 'failed', note: uwBlock, accountId: acc.id, libraryName: name(machine.libraryId) });
+      else if (machine && acc && !academy) {
         const code = unmannedByLibrary(machine.libraryId)!;
         try {
           const prep = await withSession(acc, () => prepareUnmanned(acc, machine.uw!, code));
@@ -185,6 +190,7 @@ export async function runWeekly(
               return x;
             });
             result.rows.push({ ...base, done: r.ok ? 'unmanned' : 'failed', note: r.message, accountId: acc.id, libraryName: name(machine.libraryId) });
+            if (r.ok) uwUsed++;
           }
         } catch (e) {
           const reason = e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message;

@@ -3,12 +3,12 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './a
 // 웹앱 진입점. 화면 5개(찾기·읽을 목록·내 서재·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
-import { accountQuota, dLabel, duplicateWarnings, homeSummary, titleKey, type LibraryAccount } from '../../src/core/account.ts';
+import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, titleKey, type LibraryAccount } from '../../src/core/account.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
 import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
 import { booksForWeek, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
-import { RULES, computeQuota, recordDates, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
+import { RULES, UIWANG_RULES, computeQuota, recordDates, rulesFor, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
 import { groupByWeek, moveItem, nextOrder, renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
@@ -423,10 +423,14 @@ function sourceBadge() {
   return config.source === 'mock' ? '<span class="tag warn" title="MOCK=1 로 켠 샘플 데이터">샘플 데이터</span>' : '';
 }
 
+/** 계정 도서관에 맞는 규정 (의왕 계정은 의왕 규정) */
+const rulesOf = (acc: Pick<LibraryAccount, 'site'> | null | undefined) => rulesFor(siteOf(acc), config.rules);
+
 function quotaLine(): string {
   const acc = nativeUi() ? activeAccount() : null;
   if (acc?.status) {
-    const q = accountQuota(acc.status, today(), config.rules);
+    const q = accountQuota(acc.status, today(), rulesOf(acc));
+    if (siteOf(acc) === 'uiwang') return `${esc(acc.nickname)}(의왕) · 무인예약 ${q.unmannedLeft}권, 예약 ${q.reservationLeft}권 더 가능`;
     return `${esc(acc.nickname)} · 상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 가능`;
   }
   const q = computeQuota(repo.records(), repo.settings().loansNow, config.rules);
@@ -454,9 +458,15 @@ function homeHtml() {
   if (acc?.status) {
     // 앱: 도서관에서 읽어 온 내 서재 기준
     const sm = homeSummary(acc.status);
-    const q = accountQuota(acc.status, today(), r);
+    const q = accountQuota(acc.status, today(), rulesOf(acc));
     const pickup = lib(repo.settings().defaultPickupId ?? config.pickup.defaultPickupId);
-    tiles = [
+    const uw = siteOf(acc) === 'uiwang';
+    tiles = uw ? [
+      tile('#records', 'shelf', 'coral', `빌린 책 ${sm.loans}권`, sm.nearestDue ? `반납 ${dLabel(today(), sm.nearestDue)} (${md(sm.nearestDue)})` : `도서관마다 ${UIWANG_RULES.loanMax}권까지`),
+      tile('#records', 'arrow', 'main', `무인예약 ${q.activeUnmanned}권`, `${q.unmannedLeft}권 더 가능`),
+      tile('#records', 'star', 'lemon', `예약 ${q.activeReservations}권`, `${q.reservationLeft}권 더 가능`),
+      tile('#reading', 'book', 'sky', `읽을 목록 ${reading.length}권`, thisWeek ? `이번 주 ${thisWeek}권` : '이번 주 책 없음'),
+    ] : [
       tile('#records', 'shelf', 'coral', `빌린 책 ${sm.loans}권`, sm.nearestDue ? `반납 ${dLabel(today(), sm.nearestDue)} (${md(sm.nearestDue)})` : `${r.loanMax}권까지 빌릴 수 있어요`),
       tile('#records', 'arrow', 'main', `오는 중 ${sm.incoming}권`, sm.arrived ? `${sm.arrived}권 도착, 찾으러 가요` : sm.earliestRequest ? arrivalShort(sm.earliestRequest, pickup) : `상호대차 ${q.interloanLeft}권 더 가능`),
       tile('#records', 'star', 'lemon', `예약 ${sm.reservations}권`, `${q.reservationLeft}권 더 가능`),
@@ -1234,10 +1244,13 @@ function renderUwSheet() {
     return;
   }
   const q = acc.status;
-  const activeRes = q?.reservations.filter((x) => x.active) ?? [];
-  const unCount = activeRes.filter((x) => x.unmanned).length;
-  const rvCount = activeRes.filter((x) => !x.unmanned).length;
-  const block = st.kind === 'unmanned' ? (unCount >= UNMANNED_RULES.max ? `무인예약은 1인 ${UNMANNED_RULES.max}권까지예요 (지금 ${unCount}권)` : null) : rvCount >= UW_RESERVE_RULES.max ? `예약은 1인 ${UW_RESERVE_RULES.max}권까지예요 (지금 ${rvCount}권)` : null;
+  // 의왕 규정(config/rules.json uiwang): 무인예약 1인 3권, 예약 1인 2권, 도서관마다 대출 5권
+  const uq = q ? accountQuota(q, today(), UIWANG_RULES) : null;
+  const full = st.kind === 'unmanned' && uq ? libraryFull(uq, name) : null;
+  const block =
+    (st.kind === 'unmanned'
+      ? uq && uq.activeUnmanned >= UNMANNED_RULES.max ? `무인예약은 1인 ${UNMANNED_RULES.max}권까지예요 (지금 ${uq.activeUnmanned}권)` : full
+      : uq && uq.activeReservations >= UW_RESERVE_RULES.max ? `예약은 1인 ${UW_RESERVE_RULES.max}권까지예요 (지금 ${uq.activeReservations}권)` : null) ?? null;
   const suspended = q?.suspendedUntil && q.suspendedUntil >= today() ? '대출 정지 중이에요' : null;
   const load = unmannedLoadDay(new Date());
   const rows =
@@ -1351,7 +1364,7 @@ function renderConfirm() {
       <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><a class="btn primary" href="#records" data-sheet="close">계정 추가하러 가기</a></div>`, { center: true });
     return;
   }
-  const q = acc?.status ? accountQuota(acc.status, today(), config.rules) : null;
+  const q = acc?.status ? accountQuota(acc.status, today(), rulesOf(acc)) : null;
   const blocks = q ? (c.kind === 'interloan' ? q.interloanBlocks : q.reservationBlocks) : [];
   const dups = duplicateWarnings(book, acc?.id ?? '', list, repo.applyLog().filter((e) => !e.test));
   const sessionNote =
@@ -2395,7 +2408,7 @@ function accountsHtml(): string {
     <select name="site" aria-label="어느 도서관 회원"><option value="anyang">안양</option><option value="uiwang" ${addSiteDefault === 'uiwang' ? 'selected' : ''}>의왕</option></select><button class="btn">${icon('plus')} 계정</button>${avatarPicker()}</form>`;
   if (!acc) return `<section class="group">${emptyShelf('도서관 계정을 추가하면 빌린 책이 보여요')}<p class="note">로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
   const st = acc.status;
-  const q = st ? accountQuota(st, today(), config.rules) : null;
+  const q = st ? accountQuota(st, today(), rulesOf(acc)) : null;
   const r = config.rules;
   const busy = refreshing.has(acc.id);
   const session =
@@ -2410,7 +2423,7 @@ function accountsHtml(): string {
       <form id="edit-family" data-family-name="${esc(acc.nickname)}" data-id="${esc(acc.id)}">${avatarPicker(acc.id,acc.nickname)}</form>
       ${
         q && siteOf(acc) === 'uiwang'
-          ? uwFiguresHtml(st!)
+          ? uwFiguresHtml(st!, q)
           : q
           ? `<div class="big-figures">
               <div class="fig coral"><b class="num">${q.loans}<small>/${r.loanMax}</small></b><span>빌린 책</span></div>
@@ -2424,7 +2437,7 @@ function accountsHtml(): string {
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
       </div>
-      ${acc.sessionState === 'ok' ? (siteOf(acc) === 'uiwang' ? `<div class="row wrap"><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약·무인예약 현황·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-loans" data-id="${acc.id}">대출 현황 ${siteIcon()}</button></div>` : `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${siteIcon()}</button></div>`) : ''}
+      ${acc.sessionState === 'ok' ? (siteOf(acc) === 'uiwang' ? `<div class="row wrap"><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">홈페이지 예약 현황 ${siteIcon()}</button><button class="link inline" data-acc="site-loans" data-id="${acc.id}">대출 현황 ${siteIcon()}</button></div>` : `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${siteIcon()}</button></div>`) : ''}
       <label class="auto-login sw">
         <span>자동 로그인<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
         <input type="checkbox" role="switch" class="switch" data-acc-sw="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}" ${acc.autoLogin ? 'checked' : ''} />
@@ -2437,18 +2450,16 @@ function accountsHtml(): string {
     <div class="row wrap"><a class="link inline" href="#settings?view=accounts">가족 계정 로그인 관리 ${icon('chevron')}</a><button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button></div>`;
 }
 
-/** 의왕 계정: 빌린 책·예약(1인 2권)·무인예약(1인 3권) */
-function uwFiguresHtml(st: NonNullable<LibraryAccount['status']>): string {
-  const act = st.reservations.filter((x) => x.active);
-  const un = act.filter((x) => x.unmanned).length;
-  const rv = act.length - un;
-  const blocks = [st.suspendedUntil && st.suspendedUntil >= today() ? '대출 정지 중이에요' : '', st.loans.some((l) => l.overdueDays > 0) ? '연체 중인 책이 있어요' : ''].filter(Boolean);
+/** 의왕 계정: 빌린 책(도서관마다 5권)·무인예약(1인 3권)·예약(1인 2권). 규정은 config/rules.json uiwang 칸 */
+function uwFiguresHtml(st: NonNullable<LibraryAccount['status']>, q: ReturnType<typeof accountQuota>): string {
+  const r = UIWANG_RULES;
+  const blocks = [...new Set([...q.reservationBlocks, ...q.unmannedBlocks, ...q.fullLibraries.map((n) => `${n}은(는) 대출 한도 ${r.loanMax}권이 찼어요`)])];
   return `<div class="big-figures">
-      <div class="fig coral"><b class="num">${st.loans.length}<small>/5</small></b><span>빌린 책</span></div>
-      <div class="fig main"><b class="num">${un}<small>/${UNMANNED_RULES.max}</small></b><span>무인예약</span></div>
-      <div class="fig lemon"><b class="num">${rv}<small>/${UW_RESERVE_RULES.max}</small></b><span>예약</span></div>
+      <div class="fig coral"><b class="num">${st.loans.length}</b><span>빌린 책</span></div>
+      <div class="fig main"><b class="num">${q.activeUnmanned}<small>/${r.unmannedMax}</small></b><span>무인예약</span></div>
+      <div class="fig lemon"><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b><span>예약</span></div>
     </div>
-    <p class="meta">의왕시 도서관 계정 · 책이음 회원은 도서관마다 5권 14일</p>
+    <p class="meta">의왕시 도서관 계정 · 도서관마다 ${r.loanMax}권 ${r.loanDays}일 · 한 번 ${r.renewDays}일 연장</p>
     ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}`;
 }
 
@@ -2553,7 +2564,10 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   ].join('');
 }
 
-/** 의왕 계정 내 서재: 대출 중, 무인예약(기기에 들어감·보관 기한), 예약. 취소는 홈페이지 화면(앱 안, 로그인 유지)에서 */
+/**
+ * 의왕 계정 내 서재: 대출 중(반납 연기), 무인예약(기기에 들어감·보관 기한, 넣기 전 취소), 예약(취소).
+ * 버튼은 안양과 같은 흐름(myAction): 화면 읽기 → 한 번 묻기 → 보내기. 앱이 못 따라 하면 그 홈페이지 화면을 앱 안에서 연다.
+ */
 function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
   const thumb = shelfCovers(repo, esc);
   const t = today();
@@ -2561,20 +2575,28 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
   const tags = sourceTagger(repo);
   const reads = readMarker(repo, esc);
   const rv = st.reservations.filter((r) => r.active && !r.unmanned);
-  const site = (act: string, label: string) => (nativeUi() && acc.sessionState === 'ok' ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
+  const can = nativeUi() && acc.sessionState === 'ok';
+  const site = (act: string, label: string) => (can ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
+  const btn = (kind: ActionKind, title: string, label: string) => (can ? `<button class="link inline lib-act" data-my="${kind}" data-id="${acc.id}" data-title="${esc(title)}">${label}</button>` : '');
   const sec = (title: string, items: string[], empty: string, unread = false) =>
     `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
       <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${unread ? `목록을 읽지 못했어요 ${site('site-reservations', '홈페이지에서 보기')}` : emptyShelf(empty)}</li>`}</ul></section>`;
+  const loanRow = (l: (typeof st.loans)[number]) => {
+    const late = l.overdueDays > 0 || (l.dueDate != null && l.dueDate < t);
+    const rn = renewInfo(l, t, UIWANG_RULES);
+    const act = late ? '' : rn.block ? `<span class="lib-sub renew-note">${esc(rn.block)}</span>` : btn('renew', l.title, '반납 연기');
+    return `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(l)}${act}</li>`;
+  };
   const unRow = (r: (typeof un)[number]) => {
     const state = unmannedState(r.status);
     const until = r.pickupBy ?? (state === 'loaded' ? unmannedPickupUntil(r.reservedAt && r.reservedAt > t ? r.reservedAt : t) : null);
     return `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state ${state === 'loaded' ? 'ok' : 'busy'}">${state === 'loaded' ? '기기에 있어요' : esc(r.status ?? '신청함')}</span>
-      <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? site('site-reservations', '취소') : ''}</li>`;
+      <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? btn('cancelUnmanned', r.title, '무인예약 취소') : ''}</li>`;
   };
   return [
-    sec('대출 중', st.loans.map((l) => `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(l)}</li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
+    sec('대출 중', st.loans.map(loanRow), '빌린 책이 없어요', st.unreadable?.includes('loans')),
     sec('무인예약', un.map(unRow), '무인예약한 책이 없어요'),
-    sec('예약', rv.map((r) => `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
+    sec('예약', rv.map((r) => `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
   ].join('');
 }
 
@@ -2701,7 +2723,12 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
     }
     const req = prep.request;
     const siteAsk = req.confirmText ? `\n홈페이지 안내: ${req.confirmText}` : '';
-    if (!(await ask({ title: `'${title}' ${name}할까요?`, body: siteAsk.trim() || undefined, ok: name }))) return;
+    // 반납연기: 연장하면 바뀌는 반납일 (규정을 아는 도서관만: 의왕 7일)
+    const loan = kind === 'renew' ? acc.status?.loans.find((l) => titleKey(l.title) === titleKey(title)) : null;
+    const newDue = loan ? renewInfo(loan, today(), rulesOf(acc)).newDue : null;
+    const dueLine = loan?.dueDate && newDue ? `반납일이 ${md(loan.dueDate)} → ${md(newDue)}로 바뀌어요 (한 번만 할 수 있어요)` : '';
+    const where = siteOf(acc) === 'uiwang' ? '의왕시 도서관' : '안양시 도서관';
+    if (!(await ask({ title: `'${title}' ${name}할까요?`, body: [`${acc.nickname} · ${where}`, dueLine, siteAsk.trim()].filter(Boolean).join('\n'), ok: name }))) return;
     button.textContent = '보내는 중';
     const res = await withSession(acc, () => runAction(acc, req));
     toast(res.ok ? `${name} 했어요${res.message ? `: ${res.message}` : ''}` : `${name} 못 했어요: ${res.message || '도서관 안내를 확인해 주세요'}`);

@@ -36,12 +36,14 @@ import {
   parseReservations,
   type ApplyResult,
 } from '../../src/sources/anyang-mypage.ts';
-import { ACTION_NAMES, buildAction, isAnyangUrl, parseActionResult, type ActionKind, type ActionRequest } from '../../src/sources/anyang-actions.ts';
+import { ACTION_NAMES, buildAction, isAnyangUrl, parseActionResult, rowActions, scriptActions, type ActionKind, type ActionRequest } from '../../src/sources/anyang-actions.ts';
 import {
   UW_HOST,
   UW_PAGES,
   UW_RESERVE_URL,
   UW_RESERVE_URL2,
+  UW_ACTION_PAGES,
+  buildUwAction,
   collectionForm,
   collectionLoggedOut,
   isUiwangUrl,
@@ -759,48 +761,75 @@ export async function openPopupAndWait(account: LibraryAccount, url: string): Pr
 
 // ---------- 내 서재 버튼: 반납 연기, 상호대차 취소, 예약 취소 ----------
 
-/** 동작별로 버튼이 있는 내 서재 화면 */
+/** 동작별로 버튼이 있는 내 서재 화면 (안양) */
 export const ACTION_PAGES: Record<ActionKind, string> = {
   renew: ANYANG_MYPAGE.loans,
   cancelInterloan: ANYANG_MYPAGE.interloans,
   cancelReservation: ANYANG_MYPAGE.reservations,
+  cancelUnmanned: ANYANG_MYPAGE.reservations,
 };
+/** 계정 도서관에 맞는 화면 (의왕은 대출현황·예약현황) */
+export const actionPage = (account: Pick<LibraryAccount, 'site'>, kind: ActionKind) => (siteOf(account) === 'uiwang' ? UW_ACTION_PAGES[kind] : ACTION_PAGES[kind]);
 
 export type PrepareActionResult = { ok: true; request: ActionRequest } | { ok: false; reason: string; pageUrl: string };
 
 /** 그 화면을 한 번 읽어(조회만) 홈페이지 버튼이 보낼 요청을 똑같이 만든다. 확실하지 않으면 홈페이지 화면을 열도록 */
 async function prepareActionNow(account: LibraryAccount, kind: ActionKind, title: string): Promise<PrepareActionResult> {
   await activate(account);
-  const pageUrl = ACTION_PAGES[kind];
-  const r = await http(pageUrl, { referer: `${ANYANG_HOST}/intro/index.do`, step: 'action-page' });
+  const uw = siteOf(account) === 'uiwang';
+  const pageUrl = actionPage(account, kind);
+  const where = uw ? '의왕 ' : '';
+  const r = await http(pageUrl, { referer: uw ? `${UW_HOST}/jungang/index.do` : `${ANYANG_HOST}/intro/index.do`, step: `${where}action-page` });
   if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) {
     debugDecision('로그인 풀림 → 다시 로그인');
     throw new SessionExpired();
   }
-  keepForm(`${ACTION_NAMES[kind]} 화면`, r.body);
-  const built = buildAction(r.body, title, kind, pageUrl);
+  keepForm(`${where}${ACTION_NAMES[kind]} 화면`, r.body);
+  if (uw) keepText(`의왕 ${ACTION_NAMES[kind]} 버튼 구조`, actionStructure(r.body));
+  const built = uw ? buildUwAction(r.body, title, kind) : buildAction(r.body, title, kind, pageUrl);
   if (!built.ok) {
-    debugDecision(`${ACTION_NAMES[kind]}: 앱이 못 만듦 → 홈페이지 화면으로 (${built.reason})`);
+    debugDecision(`${where}${ACTION_NAMES[kind]}: 앱이 못 만듦 → 홈페이지 화면으로 (${built.reason})`);
     return { ok: false, reason: built.reason, pageUrl };
   }
-  debugDecision(`${ACTION_NAMES[kind]} 준비 됨: ${built.request.method} ${safePath(built.request.url)} (값 ${Object.keys(built.request.fields).length}개)`);
+  debugDecision(`${where}${ACTION_NAMES[kind]} 준비 됨: ${built.request.method} ${safePath(built.request.url)} (값 ${Object.keys(built.request.fields).length}개: ${Object.keys(built.request.fields).join(', ')})`);
   return built;
+}
+
+/** 버튼 구조만 (함수 이름·인자 개수·보낼 주소 경로·값 이름). 값·제목은 남기지 않는다 */
+function actionStructure(html: string): string {
+  const rows = rowActions(html).map((r, i) => `줄${i + 1}: ${r.calls.map((c) => `${c.label || '(글자 없음)'}→${c.fn}(${c.args.length})`).join(' ') || '(버튼 없음)'}`);
+  const defs = scriptActions(html, UW_HOST + '/').map((d) => `${d.kind} ${d.fn} ${d.method} ${safePath(d.url).split('?')[0]} [${d.fields.map((f) => `${f.name}:${f.source.kind}`).join(', ')}]`);
+  return [...rows.slice(0, 20), '— 스크립트 —', ...(defs.length ? defs : ['(반납연기·취소 함수 못 찾음)'])].join('\n');
 }
 
 /** 실제로 보낸다 (사용자가 확인을 누른 뒤에만) */
 async function runActionNow(account: LibraryAccount, req: ActionRequest): Promise<ApplyResult> {
-  if (!isAnyangUrl(req.url)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
+  const site = siteOf(account);
+  const uw = site === 'uiwang';
+  if (uw ? !isUiwangUrl(req.url) : !isAnyangUrl(req.url)) return { ok: false, message: uw ? '의왕시 도서관이 아닌 주소로는 보내지 않아요' : '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
   await activate(account);
   const url = req.method === 'GET' ? `${req.url}?${new URLSearchParams(req.fields).toString()}` : req.url;
-  const r = await http(url, { method: req.method, data: req.method === 'POST' ? req.fields : undefined, referer: ACTION_PAGES[req.kind], ajax: req.method === 'POST', step: 'action-send' });
+  const r = await http(url, { method: req.method, data: req.method === 'POST' ? req.fields : undefined, referer: actionPage(account, req.kind), ajax: req.method === 'POST', step: uw ? `의왕 ${ACTION_NAMES[req.kind]} 전송` : 'action-send' });
   if (r.status >= 400) {
     debugDecision(`서버 오류 ${r.status}`);
     return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
   }
   const res = parseActionResult(r.body);
+  if (uw) keepText(`의왕 ${ACTION_NAMES[req.kind]} 결과 구조`, resultStructure(r.body));
   debugDecision(res.ok ? `${ACTION_NAMES[req.kind]} 성공으로 판단` : `${ACTION_NAMES[req.kind]} 실패로 판단: ${res.message}`);
-  await saveSession(account.id, await captureCookies());
+  await saveSession(account.id, await captureCookies(site));
   return res;
+}
+
+/** 결과 응답 구조만 (JSON 열쇠 이름·alert 개수·글자 수). 사이트 문구에 이름이 섞일 수 있어 값은 남기지 않는다 */
+function resultStructure(body: string): string {
+  try {
+    const j = JSON.parse(body) as Record<string, unknown>;
+    return `JSON {${Object.keys(j).map((k) => `${k}:${typeof j[k]}`).join(', ')}}`;
+  } catch {
+    const n = (body.match(/alert\(/g) ?? []).length;
+    return `HTML ${body.length}자 · alert ${n}개 · ${/location\.(href|replace|reload)|history\.back/.test(body) ? '이동 스크립트 있음' : '이동 없음'}`;
+  }
 }
 
 // ---------- 의왕시 도서관 (무인예약대출·도서예약·내 서재) ----------
