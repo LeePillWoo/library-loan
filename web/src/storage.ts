@@ -97,9 +97,10 @@ export interface Settings {
   weekdayV2?: boolean;
 }
 
-/** 학원 커리큘럼에 연결한 학생 (별명·연결 계정만. 이름·전화는 보관함 'msc:<id>' 에만) */
+/** 학원 커리큘럼에 연결한 학생 (연결 계정만. 이름·전화는 보관함 'msc:<id>' 에만, 화면엔 거기서 꺼낸 이름) */
 export interface Student {
   id: string;
+  /** 예전 별명 (없앰. 이름을 보관함에서 꺼내면 비운다) */
   nickname: string;
   /** 누구 이름으로 신청할 계정 */
   accountId: string | null;

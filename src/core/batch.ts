@@ -35,7 +35,7 @@ export function parseBookList(text: string): ListEntry[] {
   const seen = new Set<string>();
   for (const rawLine of text.split(/\r?\n/)) {
     const line = cleanLine(rawLine);
-    if (line.length < 2) continue;
+    if (line.length < 2 || !/[가-힣A-Za-z0-9]/.test(line)) continue;
     // ISBN 만 있거나 줄 안에 ISBN 이 있으면 그걸로
     const isbnMatch = line.match(/(?:97[89][-\s]?)?\d{1,5}[-\s]?\d{1,7}[-\s]?\d{1,7}[-\s]?[\dX]/i);
     const isbn = isbnMatch ? normalizeIsbn(isbnMatch[0]) : null;

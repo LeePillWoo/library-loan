@@ -752,7 +752,8 @@ function bindAvailability(view: HTMLElement) {
       const b = search.chosen!;
       const items = repo.readingList();
       if (items.some((i) => i.isbn13 && i.isbn13 === b.isbn13)) return toast('이미 읽을 목록에 있어요');
-      items.push({ id: newId(), title: b.title, authors: b.authors, isbn13: b.isbn13, week: null, order: nextOrder(items) });
+      if (!b.title.trim()) return toast('제목이 없는 책은 넣을 수 없어요');
+      items.push({ id: newId(), title: b.title.trim(), authors: b.authors, isbn13: b.isbn13, week: null, order: nextOrder(items) });
       repo.saveReadingList(items);
       toast('읽을 목록에 넣었어요');
     };
@@ -1202,7 +1203,7 @@ function renderReading(view: HTMLElement) {
     e.preventDefault();
     const fd = new FormData(form);
     const title = String(fd.get('title') ?? '').trim();
-    if (!title) return;
+    if (title.length < 2 || !/[가-힣A-Za-z0-9]/.test(title)) return toast('책 제목을 적어 주세요');
     const week = String(fd.get('week') ?? '') || null;
     items.push({ id: newId(), title, week: week ? weekStart(week) : null, order: nextOrder(items) });
     repo.saveReadingList(items);
@@ -1236,7 +1237,7 @@ function readingItemHtml(i: ReadingItem) {
       <button class="link inline" data-ri="history" data-id="${i.id}">이 책 이력 보기</button>${i.flag ? ` <button class="link inline" data-ri="unflag" data-id="${i.id}">표시 지우기</button>` : ''}</li>`;
   return `<li class="item ${i.done ? 'done' : ''}">
     <button class="check" data-ri="done" data-id="${i.id}" aria-label="${i.done ? '다 읽음 취소' : '다 읽음'}" aria-pressed="${!!i.done}">${i.done ? icon('check') : ''}</button>
-    <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'edit'}" data-id="${i.id}"><b>${esc(i.title)}</b>${
+    <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'edit'}" data-id="${i.id}"><b>${esc(i.title.trim() || '(제목 없음)')}</b>${
       i.needsChoice && !i.done ? `<small class="warn-line">확인 필요 · ${esc(i.needsChoice)}</small>` : ''
     }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
     <span class="item-tools">
@@ -1352,19 +1353,30 @@ function editionChoiceSheet(id: string) {
   const item = repo.readingList().find((i) => i.id === id);
   if (!item) return;
   const older = item.alternates?.[0];
-  openSheet(`<h2>판 고르기</h2><p><b>${esc(item.title)}</b></p><p class="meta">${esc(item.needsChoice ?? '')}</p>
+  openSheet(`<h2>${item.isbn13 ? '판 고르기' : '어느 책인지 고르기'}</h2><p><b>${esc(item.title || '(제목 없음)')}</b></p><p class="meta">${esc(item.needsChoice ?? '')}</p>
     <div class="stack">
       ${item.isbn13 ? '<button class="btn" data-ec="wait">최신판 기다리기</button>' : ''}
       ${older ? '<button class="btn" data-ec="older">옛 판 빌리기</button>' : ''}
       <button class="btn" data-ec="any">판 상관없음 (대출가능한 판 아무거나)</button>
       <button class="btn ghost" data-ec="find">다시 찾아서 고르기</button>
     </div>
-    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+    <div class="sheet-actions"><button class="btn danger" data-ec="delete">지우기</button><button class="btn" data-ec="edit">고치기</button><button class="btn" data-sheet="close">닫기</button></div>`);
   $('#sheet').querySelectorAll<HTMLElement>('[data-ec]').forEach((el) => {
     el.onclick = () => {
       const items = repo.readingList();
       const it = items.find((i) => i.id === id)!;
       const act = el.dataset.ec;
+      if (act === 'delete') {
+        if (!confirm(`"${it.title || '제목 없는 항목'}"을(를) 목록에서 지울까요?`)) return;
+        repo.saveReadingList(renumber(items.filter((i) => i.id !== id)));
+        closeSheet();
+        return render();
+      }
+      if (act === 'edit') {
+        editingId = id;
+        closeSheet();
+        return render();
+      }
       if (act === 'find') {
         closeSheet();
         return void doSearch(it.memo ?? it.title).then(() => (location.hash = '#search'));

@@ -556,6 +556,8 @@ function save(force: boolean) {
   for (const c of state.cards) {
     if (c.removed) continue;
     const e = c.entry;
+    // 제목이 비거나 글자가 없는 줄(기호·빈칸만)은 항목을 만들지 않는다
+    if (!/[가-힣A-Za-z0-9]/.test(tidyTitle(c.book?.title ?? e.title ?? e.raw))) continue;
     const base: ReadingItem = {
       id: newId(),
       title: tidyTitle(c.book?.title ?? e.title ?? e.raw),

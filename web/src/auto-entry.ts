@@ -169,7 +169,8 @@ async function main() {
       notes.push({
         key: `season:${st.id}:${st.seasonStart}:${due}`,
         at: day,
-        title: `${st.nickname} · 다음 시즌 커리큘럼이 나올 때예요`,
+        // 이름은 보관함에만 있어 백그라운드에선 꺼내지 않는다
+        title: '다음 시즌 학원 커리큘럼이 나올 때예요',
         text: due === 'last' ? `${when} 시작까지 1주 남았어요. 커리큘럼을 확인해 보세요` : `${when} 시작 전에 커리큘럼을 확인해 보세요`,
         target: `academy:${st.id}`,
       });

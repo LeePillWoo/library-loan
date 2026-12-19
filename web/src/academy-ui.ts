@@ -3,7 +3,8 @@
 // - 다시 확인: 같으면 '바뀐 내용 없어요', 바뀌면 차이 화면 → 반영 (신청 전 책만 날짜 갱신, 신청한 책은 '커리큘럼이 바뀌었어요',
 //   빠진 책은 지우지 않고 '커리큘럼에서 빠짐')
 // - 시즌 알림: 다음 시즌 시작 2주 전부터 백그라운드가 날짜만 보고 알린다(auto-entry.ts)
-// 학생 이름·부모님 전화번호는 폰 보관함에만. 여기 화면·이력·백업에는 별명만 남는다.
+// 학생 이름·부모님 전화번호는 폰 보관함에만. 화면엔 보관함에서 꺼낸 이름을 메모리로만 보여 주고, 저장소·이력·백업에는 id 만 남는다.
+// (별명 칸은 없앴다. 예전에 저장된 별명은 이름을 못 꺼낼 때만 대신 보여 준다)
 import {
   academyBooks,
   academyHash,
@@ -18,7 +19,7 @@ import {
 } from '../../src/core/academy.ts';
 import { titleKey } from '../../src/core/account.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
-import { fetchCurriculum, phoneDigits, removeStudentSecret, saveStudentSecret } from './academy-client.ts';
+import { fetchCurriculum, forgetStudentName, loadStudentNames, phoneDigits, rememberStudentName, removeStudentSecret, renameStudentSecret, saveStudentSecret, studentName } from './academy-client.ts';
 import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { isNative } from './library.ts';
 import { newId, type Student } from './storage.ts';
@@ -34,16 +35,28 @@ const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10
 const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '아직 안 함';
 
+/** 화면에 보일 학생 이름: 보관함의 이름 → (예전) 별명 → '학생' */
+export const displayName = (s: Pick<Student, 'id' | 'nickname'> | null | undefined) => (s ? studentName(s.id) ?? (s.nickname?.trim() || '학생') : '학생');
+let namesLoading = false;
+
 export function academyHtml(): string {
   const { esc, icon, repo } = ctx;
   const list = repo.students();
+  // 이름은 보관함에서 한 번 꺼내 메모리에만. 다 꺼내면 한 번 다시 그린다. 꺼낸 사람은 예전 별명을 지운다(이름으로 옮김)
+  if (!namesLoading && list.some((s) => !studentName(s.id))) {
+    namesLoading = true;
+    void loadStudentNames(list.map((s) => s.id)).then((changed) => {
+      for (const s of repo.students()) if (studentName(s.id) && s.nickname) repo.updateStudent(s.id, { nickname: '' });
+      if (changed) ctx.render();
+    });
+  }
   const accName = (id: string | null) => repo.accounts().find((a) => a.id === id)?.nickname ?? null;
   const rows = list
     .map((s) => {
       const busy = checking.has(s.id);
       const season = s.seasonStart && s.seasonStart > ctx.today() ? ` · 다음 시즌 ${md(s.seasonStart)} 시작 예상` : '';
       return `<li class="student">
-        <div><b>${esc(s.nickname)}</b>${accName(s.accountId) ? ` <small class="meta">신청 계정 ${esc(accName(s.accountId))}</small>` : ''}
+        <div><b>${esc(displayName(s))}</b>${accName(s.accountId) ? ` <small class="meta">신청 계정 ${esc(accName(s.accountId))}</small>` : ''}
           <small class="meta">확인 ${esc(when(s.lastCheckedAt))}${esc(season)}</small>
           ${s.lastError ? `<small class="warn-line">${esc(s.lastError)}</small>` : ''}</div>
         <div class="row wrap">
@@ -84,9 +97,8 @@ function studentSheet(id: string | null) {
   const accs = repo.accounts();
   ctx.openSheet(`<h2>${s ? '학생 설정' : '학생 추가'}</h2>
     <form id="student-form" class="stack">
-      <label class="field"><span>별명 (앱에서 부를 이름)</span><input name="nickname" maxlength="12" required value="${esc(s?.nickname ?? '')}" placeholder="예: 첫째" /></label>
-      <label class="field"><span>학생 이름 ${s ? '(바꿀 때만)' : ''}</span><input name="name" maxlength="20" ${s ? '' : 'required'} autocomplete="off" /></label>
-      <label class="field"><span>부모님 휴대폰 번호 ${s ? '(바꿀 때만)' : ''}</span><input name="phone" inputmode="numeric" maxlength="13" ${s ? '' : 'required'} autocomplete="off" placeholder="01012345678" /></label>
+      <label class="field"><span>학생 이름</span><input name="name" maxlength="20" required autocomplete="off" value="${esc(s ? studentName(s.id) ?? '' : '')}" /></label>
+      <label class="field"><span>부모님 휴대폰 번호 ${s ? '(바꿀 때만)' : ''}</span><input name="phone" inputmode="numeric" maxlength="13" ${s ? '' : 'required'} autocomplete="off" placeholder="숫자만 입력" /></label>
       ${accs.length ? `<label class="field"><span>누구 도서관 계정으로 신청할까요</span><select name="account"><option value="">정하지 않음</option>${accs.map((a) => `<option value="${a.id}" ${s?.accountId === a.id ? 'selected' : ''}>${esc(a.nickname)}</option>`).join('')}</select></label>` : ''}
       <p class="meta">이름과 번호는 이 폰 보관함(암호화)에만 두고, 확인할 때 이 폰에서 학원 사이트로만 보내요. 백업·문제 내용 복사에는 안 들어가요</p>
       <div class="sheet-actions">${s ? '<button type="button" class="btn danger" data-st="delete">학생 지우기</button>' : '<button type="button" class="btn" data-sheet="close">닫기</button>'}<button class="btn primary">${s ? '저장' : '추가하고 확인하기'}</button></div>
@@ -95,27 +107,31 @@ function studentSheet(id: string | null) {
   f.onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(f);
-    const nickname = String(fd.get('nickname') ?? '').trim();
     const name = String(fd.get('name') ?? '').trim();
     const phone = phoneDigits(String(fd.get('phone') ?? ''));
-    if (!nickname) return;
-    if ((name || phone || !s) && (!name || phone.length < 10)) return ctx.toast('학생 이름과 휴대폰 번호(숫자만)를 넣어 주세요');
+    if (!name) return ctx.toast('학생 이름을 넣어 주세요');
+    if ((phone || !s) && phone.length < 10) return ctx.toast('부모님 휴대폰 번호를 숫자만 넣어 주세요');
     const sid = s?.id ?? newId();
+    const renamed = !!s && name !== (studentName(sid) ?? '');
     try {
-      if (name) await saveStudentSecret(sid, name, phone);
+      if (phone) await saveStudentSecret(sid, name, phone);
+      else if (renamed && !(await renameStudentSecret(sid, name))) return ctx.toast('번호도 다시 넣어 주세요');
     } catch {
       return ctx.toast('보관함에 저장하지 못했어요');
     }
+    rememberStudentName(sid, name);
+    const changed = !!phone || renamed;
     const accountId = String(fd.get('account') ?? '') || null;
-    if (s) repo.updateStudent(sid, { nickname, accountId, ...(name ? { hash: null, lastError: null } : {}) });
-    else repo.saveStudents([...repo.students(), { id: sid, nickname, accountId, lastCheckedAt: null, hash: null }]);
+    if (s) repo.updateStudent(sid, { nickname: '', accountId, ...(changed ? { hash: null, lastError: null } : {}) });
+    else repo.saveStudents([...repo.students(), { id: sid, nickname: '', accountId, lastCheckedAt: null, hash: null }]);
     ctx.closeSheet();
     ctx.render();
-    if (!s || name) void check(sid);
+    if (!s || changed) void check(sid);
   };
   f.querySelector<HTMLElement>('[data-st="delete"]')?.addEventListener('click', async () => {
-    if (!s || !confirm(`${s.nickname} 학생을 지울까요? 읽을 목록의 책은 그대로 둬요`)) return;
+    if (!s || !confirm(`${displayName(s)} 학생을 지울까요? 읽을 목록의 책은 그대로 둬요`)) return;
     await removeStudentSecret(s.id).catch(() => {});
+    forgetStudentName(s.id);
     repo.saveStudents(repo.students().filter((x) => x.id !== s.id));
     ctx.closeSheet();
     ctx.render();
@@ -200,7 +216,7 @@ function openCards(s: Student, books: AcademyBook[], hash: string) {
     memo: b.classDates.length > 1 ? `${b.classDates.length}주 나눠 읽기` : null,
   }));
   startBatch(ctx, entries, {
-    title: `${s.nickname} 커리큘럼 ${books.length}권`,
+    title: `${displayName(s)} 커리큘럼 ${books.length}권`,
     source: { kind: 'academy', studentId: s.id },
     extras: books.map((b) => ({ cover: b.cover, classDates: b.classDates })),
     onSaved: () => ctx.repo.updateStudent(s.id, { hash }),
@@ -218,7 +234,7 @@ function diffSheet(s: Student, d: AcademyDiff, hash: string) {
   const items = repo.readingList();
   const plan = planAcademyUpdate(items, s.id, d, appliedCheck());
   const li = (t: string) => `<li>${t}</li>`;
-  ctx.openSheet(`<h2>${esc(s.nickname)} 커리큘럼이 바뀌었어요</h2>
+  ctx.openSheet(`<h2>${esc(displayName(s))} 커리큘럼이 바뀌었어요</h2>
     <p class="meta">${esc(diffSummary(d))}</p>
     <ul class="plain-list diff">
       ${d.added.map((b) => li(`<b>추가</b> ${esc(b.title)} <small class="meta">수업 ${md(b.classDate)}</small>`)).join('')}
@@ -279,7 +295,7 @@ function historySheet(id: string) {
   const { esc, repo } = ctx;
   const s = repo.students().find((x) => x.id === id);
   const hist = repo.academyHistory(id);
-  ctx.openSheet(`<h2>${esc(s?.nickname ?? '')} 커리큘럼 이력</h2>
+  ctx.openSheet(`<h2>${esc(displayName(s))} 커리큘럼 이력</h2>
     ${
       hist.length
         ? `<ul class="plain-list">${hist

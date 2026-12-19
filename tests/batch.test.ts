@@ -21,6 +21,9 @@ describe('붙여넣기 파서', () => {
       ['불편한 편의점', '김호연', null],
     ]);
   });
+  it('기호·빈칸만 있는 줄은 책으로 만들지 않음 (지울 수 없는 빈 항목이 생기던 문제)', () => {
+    expect(parseBookList('-----\n***\n · \n   \n==\n혼모노')).toEqual([{ raw: '혼모노', isbn13: null, title: '혼모노', author: null }]);
+  });
   it('괄호 안이 판·권 표시면 저자로 보지 않음', () => {
     expect(parseBookList('코스모스 (개정판)')[0]).toMatchObject({ title: '코스모스 (개정판)', author: null });
   });

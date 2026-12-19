@@ -40,6 +40,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
+/* PC 브라우저: 탭마다 내용 길이가 달라 세로 스크롤바가 생겼다 없어지며 화면이 옆으로 밀리지 않게 자리를 늘 비워 둔다 (폰은 겹쳐 그리는 스크롤바라 영향 없음) */
+html { scrollbar-gutter: stable; }
 body { font-size: 1rem; line-height: 1.55; overscroll-behavior-y: none; word-break: keep-all; overflow-wrap: anywhere; }
 h1, h2, h3 { margin: 0; line-height: 1.35; font-weight: 600; }
 h1, h2, .brand, .hero-title { font-family: var(--display); font-weight: 400; letter-spacing: 0; }
@@ -451,7 +453,8 @@ li:nth-child(3n) .cover.blank { background: var(--coral-weak); border-color: #f7
 .action-bar { max-height: 40dvh; overflow-y: auto; }
 .action-choice + .action-sub { min-height: 0; padding: 0 0 8px; text-align: left; font-size: 0.8125rem; }
 .action-bar .btn.wide { display: flex; padding-block: 10px; }
-input::placeholder { color: var(--muted); opacity: 1; }
+/* 예시는 입력값과 구분되게 옅은 회색 (흰 바탕 4.5:1 이상), 글자도 기울이지 않고 보통 굵기 */
+input::placeholder, textarea::placeholder { color: #687773; opacity: 1; font-weight: 400; }
 @media (max-width: 380px) {
   .tiles { gap: 8px; }
   .tile { padding: 10px; gap: 2px 7px; grid-template-columns: 38px 1fr; }
