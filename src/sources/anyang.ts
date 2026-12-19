@@ -128,6 +128,24 @@ export function parseSmallLibraryList(html: string): SmallLibrary[] {
 
 const HOST = 'https://lib.anyang.go.kr';
 
+/** 책 상세 화면 주소 (검색 결과의 fnDetail 과 같은 값, GET 으로 열림) */
+export const anyangDetailUrl = (b: Pick<AnyangBook, 'speciesKey' | 'pubFormCode' | 'isbn13'>) =>
+  `${HOST}/intro/menu/10003/program/30001/searchResultDetail.do?${new URLSearchParams({ speciesKey: b.speciesKey, isbn: b.isbn13 ?? '', pubFormCode: b.pubFormCode })}`;
+
+/** 책 상세 화면의 '책소개'(div.bookInformation). 없으면 null */
+export function parseAnyangBookIntro(html: string): string | null {
+  const start = html.indexOf('<div class="bookInformation">');
+  if (start < 0) return null;
+  const end = html.indexOf('</div>', start);
+  const raw = html.slice(start + '<div class="bookInformation">'.length, end).replace(/<br\s*\/?>/gi, '\n');
+  const out = raw
+    .split('\n')
+    .map((l) => text(l))
+    .filter(Boolean)
+    .join('\n');
+  return out || null;
+}
+
 export function anyangClient(fetchFn: FetchFn = politeFetch) {
   return {
     async search(keyword: string) {
@@ -143,6 +161,11 @@ export function anyangClient(fetchFn: FetchFn = politeFetch) {
       });
       if (!res.ok) throw new Error(`안양 소장정보 실패: HTTP ${res.status}`);
       return parseAnyangHoldings(await res.text());
+    },
+    async intro(book: Pick<AnyangBook, 'speciesKey' | 'pubFormCode' | 'isbn13'>) {
+      const res = await fetchFn(anyangDetailUrl(book));
+      if (!res.ok) throw new Error(`안양 책 상세 실패: HTTP ${res.status}`);
+      return parseAnyangBookIntro(await res.text());
     },
   };
 }

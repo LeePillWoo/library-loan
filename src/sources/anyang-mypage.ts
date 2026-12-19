@@ -11,6 +11,8 @@ export const ANYANG_MYPAGE = {
   loans: `${ANYANG_HOST}/intro/menu/10076/program/30024/mypage/loanStatusList.do`,
   reservations: `${ANYANG_HOST}/intro/menu/10077/program/30025/mypage/reservationStatusList.do`,
   interloans: `${ANYANG_HOST}/intro/menu/10083/program/30027/mypage/libraryOneLillStatusList.do`,
+  /** 지난 대출 이력 (메뉴 '대출이력'). 로그인 뒤 화면 구조는 아직 모름 → parseLoanHistory 가 머리글 이름으로 읽음 */
+  loanHistory: `${ANYANG_HOST}/intro/menu/10078/program/30026/mypage/loanHistoryList.do`,
   login: `${ANYANG_HOST}/intro/memberLogin.do`,
 } as const;
 
@@ -179,6 +181,35 @@ export function parseLoans(html: string, todayIso: string): LoanItem[] {
       };
     })
     .filter((l) => l.title && (l.loanDate || l.dueDate));
+}
+
+/** 지난 대출 (내 서재 '대출이력' 화면 한 줄) */
+export interface PastLoan {
+  title: string;
+  library: string | null;
+  loanDate: string | null;
+  /** 실제 반납한 날 (칸이 있으면) */
+  returnDate: string | null;
+  dueDate: string | null;
+}
+
+/**
+ * 대출이력 화면 → 지난 대출. 실제 화면을 아직 못 봐서 머리글 이름으로 일반적으로 읽는다
+ * (서명·도서명 / 대출일 / 반납일·반납일자 / 반납예정일 / 소장처·도서관). 다르면 디버그 기록의 '목록 구조'를 보고 고친다.
+ */
+export function parseLoanHistory(html: string): PastLoan[] {
+  return parseRows(html)
+    .map((r) => {
+      const returned = Object.keys(r).find((k) => k !== '_html' && /반납/.test(k) && !/예정|기한|연기/.test(k));
+      return {
+        title: pick(r, TITLE) ?? '',
+        library: pick(r, /소장|대출관|도서관|대출처/),
+        loanDate: dotDate(pick(r, /대출일/)),
+        returnDate: returned ? dotDate(r[returned]) : null,
+        dueDate: dotDate(pick(r, /반납예정|반납기한/)),
+      };
+    })
+    .filter((l) => l.title && l.loanDate);
 }
 
 export interface InterloanItem {

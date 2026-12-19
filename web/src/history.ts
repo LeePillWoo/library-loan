@@ -60,7 +60,7 @@ export function openHistory(ctx: HistoryCtx) {
       ${sites.size > 1 ? `<label class="field"><span>도서관</span><select id="hist-site"><option value="">전체</option><option value="anyang" ${sel('anyang', state.filter.site)}>안양</option><option value="uiwang" ${sel('uiwang', state.filter.site)}>의왕</option></select></label>` : ''}
     </div>
     <input id="hist-q" type="search" placeholder="제목·도서관으로 찾기" value="${esc(state.filter.q ?? '')}" aria-label="제목이나 도서관으로 찾기" autocomplete="off" />
-    ${rows ? `<ul class="hist-list">${rows}</ul>` : `<p class="note">${all.length ? '조건에 맞는 기록이 없어요' : '아직 기록이 없어요. 내 서재에서 계정을 새로고침하면 그때 빌린 책부터 쌓여요'}</p>`}
+    ${rows ? `<ul class="hist-list">${rows}</ul>` : `<p class="note">${all.length ? '조건에 맞는 기록이 없어요' : '앞으로 빌린 책이 여기 쌓여요. 계정을 처음 읽을 때 홈페이지 대출이력도 한 번 가져와요'}</p>`}
     <p class="meta">반납일은 내 서재 목록에서 빠진 걸 처음 본 날이에요. 기록은 이 폰에만 있어요</p>
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
   const d = document.getElementById('sheet')!;

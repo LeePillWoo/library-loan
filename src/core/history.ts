@@ -67,6 +67,29 @@ export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAcco
   return next;
 }
 
+/**
+ * 홈페이지 '대출이력' 화면에서 읽은 지난 대출로 처음 채우기 (계정마다 한 번). 이미 있는 책(같은 제목·대출일)은 건드리지 않는다.
+ * 반납일 칸이 없으면 반납예정일(지났으면)이나 대출일로 '반납 확인일'을 둔다.
+ */
+export function seedLoanHistory(
+  prev: HistoryEntry[],
+  account: Pick<LibraryAccount, 'id' | 'site'>,
+  past: Array<{ title: string; library: string | null; loanDate: string | null; returnDate: string | null; dueDate: string | null }>,
+  todayIso: string,
+): HistoryEntry[] {
+  const site = account.site === 'uiwang' ? 'uiwang' : 'anyang';
+  const have = new Set(prev.map((e) => e.id));
+  const add: HistoryEntry[] = [];
+  for (const p of past) {
+    const id = entryId(account.id, p);
+    if (have.has(id)) continue;
+    have.add(id);
+    const returnedAt = p.returnDate ?? (p.dueDate && p.dueDate < todayIso ? p.dueDate : null) ?? p.loanDate ?? todayIso;
+    add.push({ id, accountId: account.id, site, title: p.title, library: p.library, loanDate: p.loanDate, dueDate: p.dueDate, returnedAt, seenAt: todayIso });
+  }
+  return add.length ? [...prev, ...add] : prev;
+}
+
 export function historyState(e: HistoryEntry, todayIso: string): HistoryState {
   if (e.returnedAt) return 'returned';
   if ((e.dueDate && e.dueDate < todayIso) || (e.overdueDays ?? 0) > 0) return 'overdue';

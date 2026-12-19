@@ -99,3 +99,26 @@ describe('할 수 있는 일', () => {
     expect(actionLabel({ kind: 'interloan', libraryId: 'anyang-bisan', primary: true, note: null }, name)).toBe('상호대차 신청 · 비산도서관');
   });
 });
+
+describe('책 소개 (키 없이: 안양시립도서관 책소개)', () => {
+  it('책 상세 화면의 책소개를 읽는다', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parseAnyangBookIntro, anyangDetailUrl } = await import('../src/sources/anyang.ts');
+    const intro = parseAnyangBookIntro(readFileSync('tests/fixtures/anyang-book-detail.html', 'utf8'));
+    expect(intro).toMatch(/^섬세한 감수성과 치밀한 문장으로/);
+    expect(intro).toContain('1980년 5월');
+    expect(parseAnyangBookIntro('<html></html>')).toBeNull();
+    expect(anyangDetailUrl({ speciesKey: '1', pubFormCode: 'MO', isbn13: '9788936434120' })).toBe(
+      'https://lib.anyang.go.kr/intro/menu/10003/program/30001/searchResultDetail.do?speciesKey=1&isbn=9788936434120&pubFormCode=MO',
+    );
+  });
+  it('/api/bookintro: ISBN 만, 하루 캐시', async () => {
+    const { createApp } = await import('../src/server/app.ts');
+    const app = createApp();
+    const bad = await app.request('/api/bookintro?isbn=abc', {}, { MOCK: '1' } as never);
+    expect(bad.status).toBe(400);
+    const ok = await app.request('/api/bookintro?isbn=9788936434120', {}, { MOCK: '1' } as never);
+    expect(ok.headers.get('cache-control')).toContain('86400');
+    expect(((await ok.json()) as { description: string }).description).toContain('샘플');
+  });
+});

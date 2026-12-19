@@ -19,7 +19,7 @@ import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/a
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { siteOf, prepareUnmanned, prepareUwReserve, submitUw, findUwRef, type UwPlan } from './library.ts';
-import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
@@ -44,6 +44,7 @@ import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } fr
 import type { BookAction } from '../../src/core/bookinfo.ts';
 import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
 import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
+import { seedLoanHistory } from '../../src/core/history.ts';
 
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
@@ -854,6 +855,7 @@ function bookInfoCtx(withFull: boolean): BookInfoCtx {
       return st?.state === 'closed' ? `<span class="tag">${st.label === '임시 휴관' ? '휴관' : '오늘 휴관'}</span>` : '';
     },
     run: runBookAction,
+    bookIntro: (isbn) => api.bookIntro(isbn),
     openSearch: (title) => {
       location.hash = '#search';
       void doSearch(title);
@@ -881,7 +883,8 @@ function runBookAction(act: BookAction, book: BookCandidate, a: Availability) {
     if (addToReading(book)) closeSheet();
     return;
   }
-  if (act.kind === 'walkIn') return act.libraryId ? libInfoSheet(act.libraryId) : undefined;
+  // 직접 빌리러 가기: 대출가능한 도서관을 지금 열린 곳부터 (고른 도서관이 있으면 맨 위)
+  if (act.kind === 'walkIn') return openWalkIn(book.title, a.holdings, act.libraryId ?? undefined);
   adoptBook(book, a, act.libraryId);
   if (currentTab() === 'search') render();
   if (act.kind === 'interloan' || act.kind === 'reservation') {
@@ -1893,6 +1896,7 @@ async function refreshAccount(id: string, quiet = false) {
     const r = await withSession(acc, () => readMyLibrary(acc, today()));
     repo.updateAccount(id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
     if (!quiet) toast(`${acc.nickname} 내 서재를 읽었어요`);
+    void seedHistoryOnce(acc);
   } catch (e) {
     if (e instanceof SessionExpired) {
       repo.updateAccount(id, { sessionState: 'expired' });
@@ -1905,6 +1909,21 @@ async function refreshAccount(id: string, quiet = false) {
   }
   refreshing.delete(id);
   render();
+}
+
+/** 가족 대출 이력을 홈페이지 '대출이력' 첫 쪽으로 처음 한 번 채운다 (계정마다, 실패해도 다시 묻지 않음 → 요청 최소) */
+async function seedHistoryOnce(acc: LibraryAccount) {
+  if (!isNative() || repo.historySeeded().includes(acc.id)) return;
+  repo.markHistorySeeded(acc.id);
+  try {
+    const past = await withSession(acc, () => readLoanHistory(acc));
+    if (past?.length) {
+      repo.saveLoanHistory(seedLoanHistory(repo.loanHistory(), acc, past, today()));
+      render();
+    }
+  } catch {
+    /* 이력은 앞으로 내 서재를 읽을 때마다 쌓인다 */
+  }
 }
 
 /** "오늘 07:10 갱신" (백그라운드 하루 한 번 + 앱에서 읽은 것 중 가장 최근) */

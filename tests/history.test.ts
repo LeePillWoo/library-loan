@@ -98,3 +98,24 @@ describe('정지 기간', () => {
     expect(suspensionText(st([], { suspendedUntil: '2026-12-28' }), '2026-12-19')).toBe('대출 정지 12/28까지');
   });
 });
+
+describe('홈페이지 대출이력으로 처음 채우기', () => {
+  it('머리글 이름으로 읽고(반납일·반납예정일 구분), 이미 있는 책은 건드리지 않는다', async () => {
+    const { parseLoanHistory } = await import('../src/sources/anyang-mypage.ts');
+    const { seedLoanHistory } = await import('../src/core/history.ts');
+    // 가짜 화면 (실제 대출이력 화면 구조는 아직 모름)
+    const html = `<table><thead><tr><th>번호</th><th>서명</th><th>소장처</th><th>대출일</th><th>반납예정일</th><th>반납일</th></tr></thead><tbody>
+      <tr><td>1</td><td>가짜 책 하나</td><td>석수도서관</td><td>2026.10.01</td><td>2026.10.15</td><td>2026.10.12</td></tr>
+      <tr><td>2</td><td>가짜 책 둘</td><td>만안도서관</td><td>2026.11.02</td><td>2026.11.16</td><td></td></tr>
+      <tr><td colspan="6">조회된 자료가 없습니다</td></tr></tbody></table>`;
+    const past = parseLoanHistory(html);
+    expect(past).toEqual([
+      { title: '가짜 책 하나', library: '석수도서관', loanDate: '2026-10-01', returnDate: '2026-10-12', dueDate: '2026-10-15' },
+      { title: '가짜 책 둘', library: '만안도서관', loanDate: '2026-11-02', returnDate: null, dueDate: '2026-11-16' },
+    ]);
+    const acc = { id: 'a1', site: 'anyang' as const };
+    const seeded = seedLoanHistory([], acc, past, '2026-12-19');
+    expect(seeded.map((e) => e.returnedAt)).toEqual(['2026-10-12', '2026-11-16']);
+    expect(seedLoanHistory(seeded, acc, past, '2026-12-19')).toBe(seeded);
+  });
+});

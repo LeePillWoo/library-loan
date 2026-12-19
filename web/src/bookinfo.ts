@@ -41,7 +41,12 @@ export interface BookInfoCtx {
   openSearch: (title: string) => void;
   /** 찾기 화면에서 크게 보기 (이미 그 화면이면 null) */
   openFull: ((book: BookCandidate, a: Availability) => void) | null;
+  /** 키 없이 책 소개 (서버 /api/bookintro: 안양시립도서관 책소개). 없으면 소개 칸에 홈페이지 링크만 */
+  bookIntro?: (isbn13: string) => Promise<{ description: string | null; source: string | null; url: string | null }>;
 }
+
+/** 책 소개 출처 (ISBN → 출처 이름·주소). 카카오 검색 소개는 '카카오 책 검색' */
+const introSources = new Map<string, { source: string | null; url: string | null }>();
 
 /** 다른 기능이 버튼 동작을 대신할 자리. true 를 돌려주면 기본 동작은 안 한다 */
 export type BookInfoHook = (x: { book: BookCandidate; availability: Availability; libraryId: string | null }) => boolean | void;
@@ -95,7 +100,10 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
     });
   };
   const ready = known && known.isbn13 === book.isbn13 ? known : book.isbn13 ? cached(book.isbn13) : null;
-  if (ready) return show(ready, 'ready');
+  if (ready) {
+    show(ready, 'ready');
+    return fillIntro(book, ctx, () => stillOpen(token) && show(ready, 'ready'));
+  }
   show(null, 'loading');
   try {
     if (!book.isbn13) {
@@ -109,6 +117,7 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
     rememberAvailability(a);
     if (!book.title && a.title) book.title = a.title;
     if (stillOpen(token)) show(a, 'ready');
+    await fillIntro(book, ctx, () => stillOpen(token) && show(a, 'ready'));
   } catch (e) {
     if (stillOpen(token)) show(null, 'error', (e as Error).message);
   }
@@ -132,6 +141,35 @@ function rowHtml(r: StatusRow, pickupId: string, ctx: BookInfoCtx): string {
   return `<li class="lib-row ${r.state === 'notOwned' ? 'dim' : ''}"><span class="lib-name">${esc(ctx.libName(r.libraryId))}${ctx.closedTag(r.libraryId)}${r.libraryId === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</span>
     <span class="lib-state ${r.tone}">${r.tone === 'none' ? '' : `<i class="dot ${r.tone}"></i>`}${esc(r.label)}${r.count ? ` <span class="num">${esc(r.count)}</span>` : ''}</span>
     ${sub.length ? `<span class="lib-sub">${sub.join(' · ')}</span>` : ''}</li>`;
+}
+
+/** 소개가 없으면 서버에 한 번 묻고(하루 캐시) 다시 그린다. 실패해도 조용히 */
+async function fillIntro(book: BookCandidate, ctx: BookInfoCtx, redraw: () => unknown): Promise<void> {
+  if (!book.isbn13) return;
+  if (book.description) {
+    if (!introSources.has(book.isbn13)) introSources.set(book.isbn13, { source: '카카오 책 검색', url: null });
+    return;
+  }
+  if (!ctx.bookIntro) return;
+  try {
+    const r = await ctx.bookIntro(book.isbn13);
+    if (!r.description) return;
+    book.description = r.description;
+    introSources.set(book.isbn13, { source: r.source, url: r.url });
+    redraw();
+  } catch {
+    /* 소개는 없어도 된다 */
+  }
+}
+
+const INTRO_MAX = 500;
+function introHtml(book: BookCandidate, a: Availability, esc: BookInfoCtx['esc']): string {
+  const src = book.isbn13 ? introSources.get(book.isbn13) : undefined;
+  if (!book.description) return `<p class="meta">소개 글이 없어요. <a class="link inline" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">도서관 홈페이지에서 보기</a></p>`;
+  const long = book.description.length > INTRO_MAX;
+  const body = long ? `${book.description.slice(0, INTRO_MAX).trimEnd()}…` : `${book.description}${/[.…!?」"]$/.test(book.description) ? '' : '…'}`;
+  const more = src?.url ? ` <a class="link inline" href="${esc(src.url)}" target="_blank" rel="noopener">${long ? '전체 보기' : '도서관에서 보기'}</a>` : '';
+  return `<p class="bi-desc">${esc(body)}</p>${src?.source ? `<p class="meta">출처: ${esc(src.source)}${more}</p>` : ''}`;
 }
 
 export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'loading' | 'ready' | 'error' | 'notFound', error: string, ctx: BookInfoCtx): string {
@@ -175,7 +213,7 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
     ${hiddenNotOwned ? `<p class="meta">내 도서관이 아닌 미소장 ${hiddenNotOwned}곳은 뺐어요</p>` : ''}
     ${rows.some((r) => r.due) ? '<p class="meta">반납예정일은 늦어지거나 빨라질 수 있어요</p>' : ''}
     <h3 class="sheet-sub">책 소개</h3>
-    ${book.description ? `<p class="bi-desc">${esc(book.description)}${/[.…]$/.test(book.description) ? '' : '…'}</p>` : `<p class="meta">소개 글이 없어요. <a class="link inline" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">도서관 홈페이지에서 보기</a></p>`}
+    ${introHtml(book, a, esc)}
     <div class="sheet-actions ${ctx.openFull ? '' : 'one'}"><button class="btn" data-sheet="close">닫기</button>${ctx.openFull ? '<button class="btn" data-bi="full">찾기 화면에서 크게</button>' : ''}</div>`;
 }
 
