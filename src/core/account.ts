@@ -7,8 +7,6 @@ export interface LibraryAccount {
   id: string;
   /** 앱에서만 보이는 이름 (예: 엄마, 첫째) */
   nickname: string;
-  /** 도서관 세션 쿠키 ("이름=값" 목록, 도메인별). 로그아웃·만료되면 비움 */
-  cookies?: Record<string, string[]>;
   /** 마지막으로 세션이 살아 있음을 확인한 시각 */
   sessionCheckedAt?: string | null;
   sessionState?: 'none' | 'ok' | 'expired';

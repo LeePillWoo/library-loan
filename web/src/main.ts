@@ -12,8 +12,9 @@ import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } fr
 import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { SessionExpired, isNative, loginInApp, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
+import { SessionExpired, forgetSession, isNative, loginInApp, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
+import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 
 const repo = new Repo(new LocalStorageStore());
@@ -124,10 +125,102 @@ function currentTab(): Tab {
 
 function renderNav() {
   const tab = currentTab();
-  $('#tabs').innerHTML = TABS.map(
-    ([k, label, ic]) =>
-      `<a href="#${k}" class="tab ${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${icon(ic)}<span>${label}</span></a>`,
-  ).join('');
+  $('#tabs').innerHTML = TABS.map(([k, label, ic]) => {
+    const dot = k === 'settings' && hasUpdate() ? '<i class="badge-dot" aria-label="새 버전 있음"></i>' : '';
+    return `<a href="#${k}" class="tab ${k === tab ? 'on' : ''}" ${k === tab ? 'aria-current="page"' : ''}>${icon(ic)}${dot}<span>${label}</span></a>`;
+  }).join('');
+}
+
+// ---------- 앱 업데이트 (APK) ----------
+interface UpdateState {
+  current: string | null;
+  latest: LatestRelease | null;
+  checking: boolean;
+  /** 내려받는 중 % (null 이면 안 받는 중) */
+  percent: number | null;
+  message: string | null;
+  needPermission: boolean;
+}
+const upd: UpdateState = { current: null, latest: null, checking: false, percent: null, message: null, needPermission: false };
+const hasUpdate = () => !!(upd.current && upd.latest && compareVersions(upd.latest.version, upd.current) > 0);
+
+async function checkUpdate(quiet: boolean) {
+  if (!isNative() || upd.checking) return;
+  upd.checking = true;
+  if (!quiet) upd.message = null;
+  if (currentTab() === 'settings') render();
+  try {
+    upd.current ??= await currentVersion();
+    upd.latest = await fetchLatestRelease();
+    repo.setDayCache('update', today(), upd.latest);
+    if (!quiet) upd.message = hasUpdate() ? null : '지금 최신 버전이에요';
+  } catch (e) {
+    if (!quiet) upd.message = `확인하지 못했어요 (${(e as Error).message}). 인터넷 연결을 확인해 주세요`;
+  }
+  upd.checking = false;
+  render();
+}
+
+async function installUpdate() {
+  if (!upd.latest || upd.percent !== null) return;
+  upd.message = null;
+  upd.needPermission = false;
+  try {
+    if (!(await canInstall())) upd.needPermission = true;
+    upd.percent = 0;
+    render();
+    await downloadAndInstall(upd.latest.apkUrl, (p) => {
+      upd.percent = p;
+      const el = document.querySelector('[data-upd-progress]');
+      if (el) el.textContent = `내려받는 중 ${p}%`;
+    });
+    upd.needPermission = false;
+    upd.message = '설치 화면이 열렸어요. "업데이트"(또는 "설치")를 누르면 끝나요';
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    if (err.code === NEED_PERMISSION) {
+      upd.needPermission = true;
+      upd.message = null;
+    } else upd.message = err.message ?? '업데이트를 내려받지 못했어요';
+  }
+  upd.percent = null;
+  render();
+}
+
+function updateCardHtml(): string {
+  if (!isNative()) {
+    return `<section class="card"><h2>안드로이드 앱</h2>
+      <p class="meta">갤럭시에서 앱으로 쓰면 가족 계정으로 바로 신청할 수 있어요. 처음 한 번만 내려받으면, 그다음부터는 앱 설정의 "업데이트 확인"으로 새 버전을 받아요.</p>
+      <a class="btn small" href="${LATEST_APK_URL}" rel="noopener">앱(APK) 내려받기</a></section>`;
+  }
+  const newer = hasUpdate();
+  const busy = upd.percent !== null;
+  const status = upd.checking
+    ? '확인하는 중…'
+    : newer
+      ? `<b class="upd-new">새 버전 ${esc(upd.latest!.version)}이 나왔어요</b>`
+      : upd.latest
+        ? '최신 버전이에요'
+        : '';
+  return `<section class="card update-card${newer ? ' has-new' : ''}" id="update">
+      <h2>앱 버전</h2>
+      <p class="meta">지금 ${esc(upd.current ?? '확인 중')}${status ? ` · ${status}` : ''}</p>
+      ${newer && upd.latest!.notes ? `<p class="upd-notes">${esc(upd.latest!.notes).replace(/\n/g, '<br>')}</p>` : ''}
+      ${
+        upd.needPermission
+          ? `<div class="notice lemon"><b>설치 권한을 한 번 켜 주세요</b>
+              <ol class="steps-list"><li>방금 열린 화면에서 "이 출처 허용"(출처를 알 수 없는 앱)을 켜요</li><li>뒤로 가기로 앱에 돌아와요</li><li>"새 버전 받기"를 다시 눌러요</li></ol>
+              <p class="meta">이 앱의 업데이트 파일만 받아요 (github.com/LeePillWoo/library-loan 릴리스).</p></div>`
+          : ''
+      }
+      ${busy ? `<p class="meta" data-upd-progress aria-live="polite">내려받는 중 ${upd.percent}%</p>` : ''}
+      ${upd.message ? `<p class="meta" aria-live="polite">${esc(upd.message)}</p>` : ''}
+      <div class="row wrap">${
+        newer
+          ? `<button class="btn primary" data-upd="install" ${busy ? 'disabled' : ''}>${busy ? '내려받는 중' : '새 버전 받기'}</button>`
+          : `<button class="btn" data-upd="check" ${upd.checking ? 'disabled' : ''}>업데이트 확인</button>`
+      }</div>
+    </section>`;
 }
 
 function render() {
@@ -265,7 +358,7 @@ function homeHtml() {
       ${tile('#reading', 'book', 'main', '읽을 목록', `${reading}권 담겨 있어요`)}
       ${tile('#records', 'shelf', 'lemon', '내 서재', nativeUi() ? `가족 계정 ${acc}개` : '신청 기록')}
       ${tile('#libraries', 'building', 'sky', '도서관', '내 도서관·받는 곳')}
-      ${tile('#settings', 'settings', 'coral', '설정', `${weekdayName(routineWeekday())}요일 신청`)}
+      ${tile('#settings', 'settings', 'coral', '설정', hasUpdate() ? '새 버전이 나왔어요' : `${weekdayName(routineWeekday())}요일 신청`)}
     </nav>
     ${quotaFigures()}`;
 }
@@ -762,7 +855,8 @@ async function sendApply() {
   } catch (e) {
     if (e instanceof SessionExpired) {
       c.expired = true;
-      repo.updateAccount(acc.id, { sessionState: 'expired', cookies: {} });
+      repo.updateAccount(acc.id, { sessionState: 'expired' });
+      void forgetSession(acc.id);
     } else c.error = `연결 오류: ${(e as Error).message}`;
   }
   c.busy = false;
@@ -923,8 +1017,8 @@ function loginAccount(id: string): Promise<void> {
       going = true;
       closeSheet();
       try {
-        const cookies = await loginInApp();
-        repo.updateAccount(id, { cookies, sessionState: 'ok' });
+        await loginInApp(id);
+        repo.updateAccount(id, { sessionState: 'ok' });
         await refreshAccount(id, true);
         const now = accounts().find((a) => a.id === id);
         const ok = now?.sessionState === 'ok' && !!now.status;
@@ -947,11 +1041,12 @@ async function refreshAccount(id: string, quiet = false) {
   render();
   try {
     const r = await readMyLibrary(acc, today());
-    repo.updateAccount(id, { status: r.status, cookies: r.cookies, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
+    repo.updateAccount(id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
     if (!quiet) toast(`${acc.nickname} 내 서재를 읽었어요`);
   } catch (e) {
     if (e instanceof SessionExpired) {
-      repo.updateAccount(id, { sessionState: 'expired', cookies: {} });
+      repo.updateAccount(id, { sessionState: 'expired' });
+      void forgetSession(id);
       toast(`${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
     } else toast(`읽지 못했어요: ${(e as Error).message}`);
   }
@@ -1064,6 +1159,7 @@ function bindAccounts(view: HTMLElement) {
         const a = accounts().find((x) => x.id === id);
         if (!a || !confirm(`${a.nickname} 계정을 이 폰에서 지울까요? (도서관 회원 탈퇴가 아니에요)`)) return;
         repo.saveAccounts(accounts().filter((x) => x.id !== id));
+        if (isNative()) void forgetSession(id);
         render();
       }
     };
@@ -1293,6 +1389,7 @@ function renderSettings(view: HTMLElement) {
       <label class="field"><span>서버 주소</span><input name="apiBase" value="${esc(s.apiBase)}" placeholder="${isNative() ? esc((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '') : '비우면 이 웹앱과 같은 주소'}" inputmode="url" /></label>
       <button class="btn primary">저장</button>
     </form>
+    ${updateCardHtml()}
     <section class="card">
       <h2>데이터</h2>
       <p class="meta">읽을 목록·기록·설정은 이 폰에만 있어요. 다른 폰으로 옮길 땐 내보내기와 가져오기를 써요. 도서관 계정과 로그인 정보는 내보내지 않아요.</p>
@@ -1304,6 +1401,8 @@ function renderSettings(view: HTMLElement) {
       <p class="meta">서버 ${serverOk === false ? '<span class="late">연결 안 됨</span>' : serverOk ? '연결됨' : '확인 중'} · ${config.source === 'mock' ? '샘플 데이터(MOCK)' : config.source === 'data4library' ? '정보나루' : '도서관 홈페이지 실시간 (안양·의왕)'}</p>
       <p class="meta">${nativeUi() ? '앱 안 신청은 확인 화면에서 신청을 누를 때만 보내요. 비밀번호는 저장하지 않고, 로그인 세션만 이 폰에 둬요.' : '웹에서는 신청 화면(홈페이지)을 열어 드려요. 앱 안 신청은 안드로이드 앱에서 돼요.'}</p>
     </section>`;
+  view.querySelector<HTMLElement>('[data-upd="check"]')?.addEventListener('click', () => void checkUpdate(false));
+  view.querySelector<HTMLElement>('[data-upd="install"]')?.addEventListener('click', () => void installUpdate());
   const f = $<HTMLFormElement>('#settings', view);
   f.onsubmit = (e) => {
     e.preventDefault();
@@ -1363,6 +1462,18 @@ void loadConfig().then(() => {
     void checkRoutine();
   }
 });
+
+// 앱 시작 때 조용히 업데이트 확인 (하루 한 번만 GitHub 에 묻고, 나머지는 그날 결과를 씀)
+if (isNative()) {
+  void (async () => {
+    upd.current = await currentVersion();
+    const cached = repo.dayCache<LatestRelease>('update', today());
+    if (cached) {
+      upd.latest = cached;
+      render();
+    } else void checkUpdate(true);
+  })();
+}
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !isNative()) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

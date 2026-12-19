@@ -319,6 +319,8 @@ details > summary h3 { display: inline; }
 .tab .i { width: 22px; height: 22px; }
 .tab.on { color: var(--accent); }
 .tab.on .i { stroke-width: 2; }
+.tab { position: relative; }
+.badge-dot { position: absolute; top: 8px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 2px var(--surface); }
 
 /* 신청 확인 시트 */
 .sheet {
@@ -368,3 +370,11 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + en
 .link.inline { min-height: 32px; padding: 0 2px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .steps-list { margin: 8px 0; padding-left: 22px; display: grid; gap: 8px; font-size: 15px; color: var(--text-2); }
 .chip-note { font-size: 11px; font-weight: 500; opacity: 0.85; }
+
+/* 앱 업데이트 */
+.update-card.has-new { border: 1.5px solid var(--accent); }
+.upd-new { color: var(--accent); font-weight: 600; }
+.upd-notes { margin: 8px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--accent-weak); font-size: 14px; line-height: 1.55; }
+.notice { margin: 12px 0; padding: 14px 16px; border-radius: 16px; }
+.notice.lemon { background: var(--lemon-weak); color: #4a3800; }
+.notice.lemon b { display: block; margin-bottom: 6px; }

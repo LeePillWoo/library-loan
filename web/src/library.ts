@@ -2,6 +2,7 @@
 // - 로그인: 앱 안 브라우저(InAppBrowser)로 도서관 로그인 화면을 연다. 아이디·비밀번호는 사용자가 그 화면에 직접 넣고,
 //   앱은 비밀번호를 보지도 저장하지도 않는다. 로그인 뒤 남는 세션 쿠키만 계정별로 폰에 보관한다.
 // - 계정 바꾸기: 앱의 쿠키를 모두 지우고 그 계정의 세션 쿠키를 다시 심는다 (SessionCookies 플러그인, android/…/SessionCookiesPlugin.java)
+// - 계정별 세션 쿠키는 localStorage 가 아니라 안드로이드 키스토어로 암호화한 보관함(vault)에 둔다
 // - 요청: CapacitorHttp(네이티브 HTTP). 앱 브라우저와 같은 쿠키 저장소를 쓴다. 요청 사이 0.8초 쉰다.
 // 웹 브라우저에서는 이 기능을 못 쓴다(다른 사이트 쿠키를 못 다룸) → 홈페이지를 열어 주는 방식 그대로.
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
@@ -29,6 +30,9 @@ interface SessionCookiesPlugin {
   get(o: { url: string }): Promise<{ cookie: string }>;
   set(o: { url: string; cookies: string[] }): Promise<void>;
   clear(): Promise<void>;
+  vaultSet(o: { key: string; value: string }): Promise<void>;
+  vaultGet(o: { key: string }): Promise<{ value: string | null }>;
+  vaultRemove(o: { key: string }): Promise<void>;
 }
 const SessionCookies = registerPlugin<SessionCookiesPlugin>('SessionCookies');
 
@@ -71,11 +75,28 @@ async function captureCookies(): Promise<Record<string, string[]>> {
   return out;
 }
 
+const vaultKey = (accountId: string) => `cookies:${accountId}`;
+
+async function saveSession(accountId: string, cookies: Record<string, string[]>) {
+  await SessionCookies.vaultSet({ key: vaultKey(accountId), value: JSON.stringify(cookies) });
+}
+
+/** 계정의 보관된 세션을 지운다 (계정 삭제·세션 만료) */
+export async function forgetSession(accountId: string) {
+  await SessionCookies.vaultRemove({ key: vaultKey(accountId) });
+  if (activeId === accountId) {
+    await SessionCookies.clear();
+    activeId = null;
+  }
+}
+
 /** 계정의 세션을 앱 쿠키로 올린다 (다른 계정 쿠키는 지움) */
 export async function activate(account: LibraryAccount, force = false) {
   if (!force && activeId === account.id) return;
   await SessionCookies.clear();
-  for (const [url, list] of Object.entries(account.cookies ?? {})) if (list.length) await SessionCookies.set({ url, cookies: list });
+  const { value } = await SessionCookies.vaultGet({ key: vaultKey(account.id) });
+  const cookies = value ? (JSON.parse(value) as Record<string, string[]>) : {};
+  for (const [url, list] of Object.entries(cookies)) if (list.length) await SessionCookies.set({ url, cookies: list });
   activeId = account.id;
 }
 
@@ -83,7 +104,7 @@ export async function activate(account: LibraryAccount, force = false) {
  * 도서관 로그인 화면을 앱 안에서 연다. 로그인을 마치면(내 정보 화면이 열리면) 자동으로 닫히고,
  * 사용자가 닫아도 된다. 닫힌 뒤 세션 쿠키를 읽어 돌려준다. 로그인됐는지는 checkSession 으로 확인.
  */
-export async function loginInApp(): Promise<Record<string, string[]>> {
+export async function loginInApp(accountId: string): Promise<void> {
   await SessionCookies.clear();
   activeId = null;
   const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
@@ -106,7 +127,8 @@ export async function loginInApp(): Promise<Record<string, string[]>> {
   });
   await done;
   InAppBrowser.removeAllListeners();
-  return captureCookies();
+  await saveSession(accountId, await captureCookies());
+  activeId = accountId;
 }
 
 /** 상호대차 신청 팝업을 앱 안 브라우저로 연다 (팝업 구조를 못 읽을 때 사용자가 홈페이지 버튼으로 신청) */
@@ -125,7 +147,7 @@ export class SessionExpired extends Error {
 }
 
 /** 내 서재 4쪽(대출·상호대차·예약·내 정보)을 차례로 읽는다. 세션이 끊겼으면 SessionExpired */
-export async function readMyLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus; cookies: Record<string, string[]> }> {
+export async function readMyLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus }> {
   await activate(account);
   const get = async (url: string) => {
     const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do` });
@@ -137,7 +159,7 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
   const reservationHtml = await get(ANYANG_MYPAGE.reservations);
   const infoHtml = await get(ANYANG_MYPAGE.myInfo);
   const member = parseMemberState(infoHtml + loansHtml);
-  return {
+  const result = {
     status: {
       fetchedAt: new Date().toISOString(),
       loans: parseLoans(loansHtml, todayIso),
@@ -146,8 +168,10 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
       suspendedUntil: member.suspendedUntil,
       notes: member.notes,
     },
-    cookies: await captureCookies(),
   };
+  // 사이트가 세션 쿠키를 새로 줬으면 보관함도 새로
+  await saveSession(account.id, await captureCookies());
+  return result;
 }
 
 export interface ApplyPlan {
@@ -184,6 +208,8 @@ export async function prepareApply(
   if (isLoginRequired(r.body)) throw new SessionExpired();
   const form = parseApplyForm(r.body);
   const blocking = form.messages.filter((m) => !/선택하|입력하|확인하/.test(m));
+  // 폼 값은 안양시 도서관 주소로만 보낸다 (팝업 HTML 이 다른 곳을 가리켜도)
+  if (form.submitUrl && !form.submitUrl.startsWith(`${ANYANG_HOST}/`)) form.submitUrl = null;
   if (!form.submitUrl) return { ok: false, reason: blocking[0] ?? '신청 화면 구조를 읽지 못했어요. 홈페이지 화면에서 신청해 주세요.', popupUrl };
   const fields: Record<string, string> = { ...form.fields, bookKey: form.fields.bookKey ?? copy.bookKey, regNo: form.fields.regNo ?? copy.regNo };
   const notes: string[] = [];
@@ -199,6 +225,7 @@ export async function prepareApply(
 
 /** 실제로 보낸다. 시험 모드에서는 부르지 않는다. */
 export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult> {
+  if (!plan.url.startsWith(`${ANYANG_HOST}/`)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
   await activate(account);
   const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true });
   if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
