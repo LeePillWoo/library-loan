@@ -1,0 +1,279 @@
+package io.github.leepillwoo.libraryloan;
+
+import android.Manifest;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.util.Base64;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * 백그라운드 실행 예약·알림 권한·배터리 설정·공유·글자 인식(사진 → 책 제목 줄).
+ * - 예약된 일은 BackgroundWorker 가 auto.html 로 한다 (Scheduler)
+ * - 글자 인식은 폰 안에서만(ML Kit 한국어, 모델 내장). 사진은 어디에도 저장하지 않는다
+ */
+@CapacitorPlugin(
+    name = "Background",
+    permissions = @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
+)
+public class BackgroundPlugin extends Plugin {
+
+    // ---------- 예약 ----------
+
+    /** { weeklyAt: epoch ms (0 = 끔), daily: boolean } */
+    @PluginMethod
+    public void schedule(PluginCall call) {
+        Double weeklyAt = call.getDouble("weeklyAt");
+        Boolean daily = call.getBoolean("daily");
+        if (weeklyAt != null) Scheduler.weekly(getContext(), weeklyAt.longValue());
+        if (daily != null) Scheduler.daily(getContext(), daily);
+        call.resolve();
+    }
+
+    /** 지금 예약 상태 { weeklyAt, daily } */
+    @PluginMethod
+    public void status(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("weeklyAt", Scheduler.weeklyAt(getContext()));
+        ret.put("daily", Scheduler.dailyOn(getContext()));
+        call.resolve(ret);
+    }
+
+    // ---------- 알림 권한 ----------
+
+    private boolean notificationsGranted() {
+        boolean enabled = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
+        if (Build.VERSION.SDK_INT >= 33) return enabled && getPermissionState("notifications") == PermissionState.GRANTED;
+        return enabled;
+    }
+
+    @PluginMethod
+    public void notificationStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", notificationsGranted());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "notifCallback");
+            return;
+        }
+        notificationStatus(call);
+    }
+
+    @PermissionCallback
+    private void notifCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", notificationsGranted());
+        call.resolve(ret);
+    }
+
+    // ---------- 배터리 최적화 ----------
+
+    @PluginMethod
+    public void batteryStatus(PluginCall call) {
+        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        JSObject ret = new JSObject();
+        ret.put("ignoring", pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName()));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        Context c = getContext();
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            call.resolve();
+            return;
+        } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("배터리 설정을 열지 못했어요");
+        }
+    }
+
+    // ---------- 앱을 연 이유 (딥링크·알림) ----------
+
+    @PluginMethod
+    public void takeLaunch(PluginCall call) {
+        String[] got = MainActivity.takeLaunch();
+        JSObject ret = new JSObject();
+        ret.put("link", got[0] == null ? JSObject.NULL : got[0]);
+        ret.put("notice", got[1] == null ? JSObject.NULL : got[1]);
+        call.resolve(ret);
+    }
+
+    // ---------- 공유 ----------
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null) {
+            call.reject("text 필요");
+            return;
+        }
+        String title = call.getString("title");
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        if (title != null) send.putExtra(Intent.EXTRA_SUBJECT, title);
+        try {
+            getActivity().startActivity(Intent.createChooser(send, title));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("공유하지 못했어요");
+        }
+    }
+
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String name = call.getString("name", "library-loan.txt");
+        String text = call.getString("text");
+        String mime = call.getString("mime", "text/plain");
+        if (text == null) {
+            call.reject("text 필요");
+            return;
+        }
+        if (mime == null || !mime.matches("[a-z]+/[a-z0-9.+-]+")) mime = "text/plain";
+        String safe = (name == null ? "" : name).replaceAll("[^0-9A-Za-z가-힣._-]", "_");
+        while (safe.startsWith(".")) safe = safe.substring(1);
+        if (safe.isEmpty()) safe = "library-loan.txt";
+        if (safe.length() > 80) safe = safe.substring(safe.length() - 80);
+        try {
+            Context c = getContext();
+            File dir = new File(c.getCacheDir(), "share");
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("폴더");
+            File file = new File(dir, safe);
+            try (OutputStream out = new FileOutputStream(file)) {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+            }
+            Uri uri = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", file);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newRawUri(safe, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, safe);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("파일로 공유하지 못했어요");
+        }
+    }
+
+    // ---------- 글자 인식 (책 목록 사진 → 줄) ----------
+
+    @PluginMethod
+    public void recognizeText(PluginCall call) {
+        String b64 = call.getString("base64");
+        if (b64 == null || b64.isEmpty()) {
+            call.reject("사진이 없어요");
+            return;
+        }
+        int comma = b64.indexOf(',');
+        if (b64.startsWith("data:") && comma >= 0) b64 = b64.substring(comma + 1);
+        Bitmap bmp;
+        try {
+            byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+            bmp = decodeScaled(bytes, 2000);
+        } catch (Exception | OutOfMemoryError e) {
+            bmp = null;
+        }
+        if (bmp == null) {
+            call.reject("사진을 읽지 못했어요");
+            return;
+        }
+        final Bitmap image = bmp;
+        final TextRecognizer recognizer;
+        try {
+            recognizer = TextRecognition.getClient(new KoreanTextRecognizerOptions.Builder().build());
+        } catch (Exception e) {
+            image.recycle();
+            call.reject("글자 인식을 준비하지 못했어요");
+            return;
+        }
+        recognizer
+            .process(InputImage.fromBitmap(image, 0))
+            .addOnSuccessListener(result -> {
+                JSArray lines = new JSArray();
+                for (Text.TextBlock block : result.getTextBlocks()) {
+                    for (Text.Line line : block.getLines()) {
+                        String t = line.getText();
+                        if (t != null && !t.trim().isEmpty()) lines.put(t.trim());
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("lines", lines);
+                call.resolve(ret);
+                closeQuietly(recognizer);
+                image.recycle();
+            })
+            .addOnFailureListener(e -> {
+                call.reject("사진에서 글자를 읽지 못했어요");
+                closeQuietly(recognizer);
+                image.recycle();
+            });
+    }
+
+    private static void closeQuietly(TextRecognizer r) {
+        try {
+            r.close();
+        } catch (Exception ignored) {}
+    }
+
+    /** 긴 변이 max 이하가 되도록 줄여서 연다 */
+    private static Bitmap decodeScaled(byte[] bytes, int max) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= max) sample *= 2;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        Bitmap b = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        if (b == null) return null;
+        int w = b.getWidth();
+        int h = b.getHeight();
+        int longSide = Math.max(w, h);
+        if (longSide <= max) return b;
+        float scale = (float) max / longSide;
+        Bitmap scaled = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), true);
+        if (scaled != b) b.recycle();
+        return scaled;
+    }
+}
