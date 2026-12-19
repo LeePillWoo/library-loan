@@ -72,7 +72,7 @@ await page.click('[data-pp="fetch-all"]');
 await page.waitForFunction(() => !document.querySelector('[data-pp="fetch-all"][disabled]'), null, { timeout: 30000 });
 await page.waitForTimeout(600);
 await page.locator('.academy').scrollIntoViewIfNeeded();
-await page.evaluate(() => document.querySelector('.btabs')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => document.querySelector('.seg-tabs')?.scrollIntoView({ block: 'start' }));
 await page.evaluate(() => window.scrollBy(0, -80));
 await page.screenshot({ path: `${OUT}/412x915-p4-purple-week.png` });
 // 배지 펼침
@@ -104,7 +104,7 @@ await page.locator('.pbook', { hasText: 'Magic Tree House' }).scrollIntoViewIfNe
 await page.waitForTimeout(200);
 await page.screenshot({ path: `${OUT}/412x915-p10-purple-picked.png` });
 // 텍스트로 보기 → 팝업 안 [복사]
-await page.evaluate(() => document.querySelector('.btabs')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => document.querySelector('.seg-tabs')?.scrollIntoView({ block: 'start' }));
 await page.evaluate(() => window.scrollBy(0, -80));
 await page.click('[data-pp="text"]');
 await page.waitForSelector('#sheet[open] .tp-text');
@@ -155,7 +155,7 @@ await page.reload();
 await page.waitForTimeout(600);
 await page.click('[data-ac-tab="msc"]');
 await page.waitForTimeout(400);
-await page.evaluate(() => document.querySelector('.btabs')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => document.querySelector('.seg-tabs')?.scrollIntoView({ block: 'start' }));
 await page.evaluate(() => window.scrollBy(0, -80));
 await page.screenshot({ path: `${OUT}/412x915-m1-msc-tab.png` });
 await page.click('[data-ac="text"]');
