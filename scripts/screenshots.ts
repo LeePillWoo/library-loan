@@ -64,7 +64,6 @@ async function seed(page: Page) {
       ]);
       const s = JSON.parse(localStorage.getItem('ll:v1:settings'));
       s.activeAccountId = 'a1';
-      s.testMode = true;
       // 자동 신청 켠 계정 + 알림함 (가짜)
       s.autoApply = { a1: { enabled: true, maxPerRun: 2, whenAllOnLoan: 'reserve', member: null } };
       set('notices', [
@@ -105,7 +104,7 @@ for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.e
   if (picks.length > 1) await picks[1]!.click();
   await page.waitForTimeout(200);
   await page.screenshot({ path: `${OUT}/${size.name}-3b-status-full.png`, fullPage: true });
-  // 신청 확인 시트 (시험 모드, 실제로 보내지 않음. 미리보기라 누르지도 않음)
+  // 신청 확인 시트 (미리보기라 누르지 않음)
   await page.click('[data-act="apply"]');
   await page.waitForSelector('#sheet[open]');
   await page.waitForTimeout(300);
@@ -133,7 +132,7 @@ for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.e
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${OUT}/${size.name}-5b-login.png` });
       await page.keyboard.press('Escape');
-      await page.click('[data-acc="auto-on"]');
+      await page.click('label:has([data-acc-sw="auto-on"])');
       await page.waitForSelector('#sheet[open]');
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${OUT}/${size.name}-5c-auto-login.png` });

@@ -29,6 +29,77 @@ export function isLoginRequired(html: string): boolean {
   return false;
 }
 
+/**
+ * 로그인 판정 (근거 포함). 로그인된 도서관 화면에는 머리글에 '로그아웃'(또는 memberLogout 링크)이 있다.
+ * - out: '로그인 후 이용' 안내, 로그인 화면으로 보내는 폼
+ * - in: 로그아웃 표시가 있음
+ * - unknown: 둘 다 없음 (손님 화면일 수도, 짧은 조각일 수도)
+ */
+export function loginEvidence(html: string): { state: 'in' | 'out' | 'unknown'; why: string } {
+  if (/로그아웃|memberLogout|logout\.do/i.test(html)) return { state: 'in', why: '로그아웃 표시 있음' };
+  if (/로그인\s*후\s*이용|로그인이\s*필요/.test(html)) return { state: 'out', why: '로그인 후 이용 안내' };
+  if (/name="redirectForm"[^>]*memberLogin\.do|action="\/intro\/memberLogin\.do"/.test(html)) return { state: 'out', why: '로그인 화면으로 보내는 폼' };
+  if (/id="login_id"|name="login_pwd"|memberLoginProc/.test(html)) return { state: 'out', why: '로그인 입력 칸' };
+  return { state: 'unknown', why: '로그아웃 표시 없음' };
+}
+
+/** 목록 화면을 읽을 수 있었는지: 줄이 있거나 '없습니다' 안내가 있으면 읽은 것 */
+export function listReadable(html: string): boolean {
+  if (parseRows(html).length) return true;
+  return /(내역|자료|목록|정보|도서)(이|가)?\s*없습니다|조회된\s*(자료|내역|결과)가\s*없|검색\s*결과가\s*없/.test(text(html));
+}
+
+/**
+ * 목록 영역 구조 요약 (디버그용, 값 없음): 반복되는 항목(tr·li·div)의 태그·class, 항목 수, 첫 항목의 라벨 글자.
+ * 라벨은 짧은 글자(숫자 없음, 12자 이하)만 남기고 이름·번호는 가린다.
+ */
+export function listStructure(html: string): string[] {
+  const out: string[] = [];
+  const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<header[\s\S]*?<\/header>|<footer[\s\S]*?<\/footer>/gi, '');
+  const labelsOf = (chunk: string) =>
+    [...new Set([...chunk.matchAll(/<(th|dt|span|em|strong|label|b)[^>]*>([^<]{1,14})<\/\1>/g)].map((m) => m[2]!.trim()).filter((t) => t && !/\d/.test(t) && !/[가-힣]{2,4}\s*(님|씨)$/.test(t)))]
+      .slice(0, 12)
+      .map((t) => maskNames(t));
+  // 표
+  [...body.matchAll(/<table([^>]*)>([\s\S]*?)<\/table>/gi)].forEach((t, i) => {
+    const cls = t[1]!.match(/class="([^"]*)"/)?.[1] ?? '';
+    const heads = [...t[2]!.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]!)).filter((x) => x && x.length <= 14).slice(0, 10);
+    const trs = [...t[2]!.matchAll(/<tr[\s>]/g)].length;
+    out.push(`표${i + 1}${cls ? `.${cls}` : ''}: 줄 ${trs}, 머리글 ${heads.join('/') || '없음'}`);
+  });
+  // 반복되는 li·div (같은 class 가 2번 이상, 또는 목록 쪽 class)
+  const counts = new Map<string, number>();
+  for (const m of body.matchAll(/<(li|div|dl|article)\s[^>]*class="([^"]+)"/g)) {
+    const key = `${m[1]}.${m[2]!.trim().split(/\s+/)[0]}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const [key, n] of counts) {
+    if (n < 2 && !/book|list|item|lill|loan|resv|reserv|mutual/i.test(key)) continue;
+    if (/menu|gnb|lnb|nav|snb|footer|banner|quick|sitemap|util|tab/i.test(key)) continue;
+    const [tag, cls] = key.split('.') as [string, string];
+    const first = body.split(new RegExp(`<${tag}\\s[^>]*class="${cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s"]`))[1]?.slice(0, 1500) ?? '';
+    out.push(`${key}: ${n}개, 라벨 ${labelsOf(first).join('/') || '없음'}`);
+    if (out.length > 14) break;
+  }
+  const empty = text(body).match(/[^.。]{0,20}(없습니다|없어요)/)?.[0];
+  if (empty) out.push(`안내: ${maskNames(empty.trim())}`);
+  return out.length ? out : ['목록 영역 못 찾음'];
+}
+
+/**
+ * 같은 이름 쿠키가 여러 개면 첫 번째만 (CookieManager 는 경로가 긴 것=그 주소에 맞는 것을 먼저 준다).
+ * 전부 같은 경로로 다시 심으면 뒤의 것이 앞의 것을 덮어 엉뚱한 세션이 남는다.
+ */
+export function firstOfEachName(list: string[]): string[] {
+  const seen = new Set<string>();
+  return list.filter((c) => {
+    const name = c.split('=')[0]!.trim();
+    if (!name || seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
+
 /** 화면에 뜬 alert 메시지들 */
 export function alerts(html: string): string[] {
   return [...html.matchAll(/alert\(\s*(["'])((?:\\.|(?!\1).)*)\1\s*\)/g)].map((m) => m[2]!.replace(/\\n/g, ' ').replace(/\\(.)/g, '$1').trim());

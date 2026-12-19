@@ -787,7 +787,7 @@ function openSheet(html: string) {
     // showModal은 배경을 비활성화하고 닫을 때 호출한 버튼으로 포커스를 돌려준다.
     d.showModal();
   } else {
-    // 계정·시험 모드 변경으로 시트를 다시 그려도 조작하던 곳을 유지한다.
+    // 계정 변경으로 시트를 다시 그려도 조작하던 곳을 유지한다.
     const control = previous && d.querySelector<HTMLElement>(`#${CSS.escape(previous)}`);
     if (control) $('.sheet-body', d).scrollTop = scroll;
     (control || title).focus({ preventScroll: true });
@@ -894,7 +894,6 @@ function renderConfirm() {
   const list = accounts();
   const acc = list.find((x) => x.id === c.accountId) ?? null;
   const copy = pickCopy(c.kind, c.libraryId);
-  const testMode = repo.settings().testMode;
   const what = c.kind === 'interloan' ? '상호대차' : '예약';
   if (!list.length) {
     openSheet(`<h2>도서관 계정이 필요해요</h2>
@@ -932,19 +931,14 @@ function renderConfirm() {
     <dl class="confirm">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${sessionNote}
     ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}
-    ${dups.map((d) => `<p class="warn-line">${esc(d)}</p>`).join('')}
-    <label class="toggle"><input type="checkbox" id="confirm-test" ${testMode ? 'checked' : ''} /> 시험 모드 <span class="meta">보내기 직전에 멈추고 보낼 내용만 보여 줘요</span></label>`;
+    ${dups.map((d) => `<p class="warn-line">${esc(d)}</p>`).join('')}`;
   if (c.preparing) body += '<p class="meta">도서관 신청 화면을 확인하는 중이에요</p>';
   if (c.fallback && !c.result)
     body += `<p class="warn-line">앱이 받을 도서관을 채우지 못해요 (${esc(c.fallback)}). 신청을 누르면 도서관 신청 화면이 앱 안에서 열려요. 받을 도서관만 고르고 신청을 누르세요.</p>`;
   if (c.error) body += `<p class="block-line">${esc(c.error)}</p>`;
-  // 디버그 모드: 보내기 전에 보낼 값을 보여 준다
-  if (repo.settings().debug && c.prep && !c.result && !testMode)
-    body += `<div class="plan"><p><b>보낼 값 미리보기 (디버그)</b></p>${planFieldsHtml(c.prep, c.member)}</div>`;
-  if (c.plan && c.result?.test)
-    body += `<div class="plan"><p><b>시험 모드: 보내지 않았어요.</b> 실제로는 아래 내용을 보내요.</p>
-      ${planFieldsHtml(c.plan, c.member)}
-      <p class="warn-line">아직 신청되지 않았어요. 진짜로 신청하려면 위의 시험 모드를 끄고 다시 누르세요.</p></div>`;
+  // 보내기 전에 보낼 내용을 보여 준다 (개인 값은 가림)
+  if (c.prep && !c.result)
+    body += `<details class="plan"><summary>보낼 내용 보기</summary>${planFieldsHtml(c.prep, c.member)}</details>`;
   if (c.result && !c.result.test)
     body += `<div class="result ${c.result.ok ? 'ok' : 'fail'}"><b>${c.result.ok ? '신청됐어요' : '신청이 안 됐어요'}</b><p>도서관 안내: ${esc(c.result.message)}</p>${
       c.result.ok && c.kind === 'interloan' ? `<p>${esc(arrivalText(today(), lib(a.pickupId)))}</p>` : ''
@@ -958,7 +952,7 @@ function renderConfirm() {
     actions.push(`<button class="btn primary" data-confirm="popup" ${acc && !c.busy ? '' : 'disabled'}>${c.busy ? '확인하는 중' : '도서관 화면에서 신청'}</button>`);
   else if (c.popupUrl && !c.result?.ok) actions.push('<button class="btn primary" data-confirm="popup">홈페이지 화면으로 신청</button>');
   else if (!c.result || c.result.test || !c.result.ok)
-    actions.push(`<button class="btn primary" data-confirm="send" ${canSend ? '' : 'disabled'}>${c.busy ? '보내는 중' : c.preparing ? '확인하는 중' : testMode ? '시험으로 확인' : `${what} 신청`}</button>`);
+    actions.push(`<button class="btn primary" data-confirm="send" ${canSend ? '' : 'disabled'}>${c.busy ? '보내는 중' : c.preparing ? '확인하는 중' : `${what} 신청`}</button>`);
   body += `<div class="sheet-actions">${actions.join('')}</div>`;
   openSheet(body);
   const d = $('#sheet');
@@ -973,14 +967,9 @@ function renderConfirm() {
     c.member = (e.target as HTMLSelectElement).value;
     renderConfirm();
   });
-  $<HTMLInputElement>('#confirm-test', d).onchange = (e) => {
-    repo.saveSettings({ testMode: (e.target as HTMLInputElement).checked });
-    Object.assign(c, { plan: null, result: null });
-    renderConfirm();
-  };
   d.querySelector<HTMLElement>('[data-confirm="send"]')?.addEventListener('click', () => void sendApply());
   d.querySelector<HTMLElement>('[data-confirm="diag"]')?.addEventListener('click', () =>
-    void copyDiagnostic(c.error ?? (c.result?.test ? '시험 모드 결과' : `신청 실패: ${c.result?.message ?? ''}`)),
+    void copyDiagnostic(c.error ?? (`신청 실패: ${c.result?.message ?? ''}`)),
   );
   d.querySelector<HTMLElement>('[data-confirm="login"]')?.addEventListener('click', async () => {
     if (acc) await loginAccount(acc.id);
@@ -1036,7 +1025,6 @@ async function sendApply() {
   const acc = accounts().find((x) => x.id === c.accountId);
   const copy = pickCopy(c.kind, c.libraryId);
   if (!acc || !copy) return;
-  const test = repo.settings().testMode;
   const book = search.chosen!;
   const a = search.availability!;
   c.busy = true;
@@ -1056,10 +1044,7 @@ async function sendApply() {
         c.prep = prep.plan;
         c.prepAt = Date.now();
       }
-      if (test) {
-        c.plan = plan;
-        c.result = { ok: true, message: '시험 모드', test: true };
-      } else {
+      {
         const r = await submitApply(acc, plan);
         if (r.loginRequired) throw new SessionExpired();
         if (r.fallback) {
@@ -1086,16 +1071,16 @@ async function sendApply() {
         libraryName: libName(c.libraryId),
         pickupName: c.kind === 'interloan' ? libName(a.pickupId) : null,
         message: c.result.message,
-        test,
+        test: false,
       });
-      if (!test && c.result.ok) void refreshAccount(acc.id, true);
+      if (c.result.ok) void refreshAccount(acc.id, true);
     }
   } catch (e) {
     if (e instanceof SessionExpired) {
       c.expired = true;
       c.error = `다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`;
+      // 보관된 쿠키는 지우지 않는다 (통합로그인 쿠키가 남아 있으면 다음 재로그인에 쓴다)
       repo.updateAccount(acc.id, { sessionState: 'expired' });
-      void forgetSession(acc.id);
     } else c.error = `연결 오류: ${(e as Error).message}`;
   }
   c.busy = false;
@@ -1223,7 +1208,7 @@ function readingItemHtml(i: ReadingItem) {
       <input name="title" value="${esc(i.title)}" aria-label="제목" />
       <label class="field"><span>읽을 주</span><input name="week" type="date" value="${esc(i.week ?? '')}" /></label>
       <input name="memo" placeholder="메모" value="${esc(i.memo ?? '')}" aria-label="메모" />
-      <label class="toggle"><input type="checkbox" name="anyEdition" ${i.anyEdition ? 'checked' : ''} /> 판 상관없음 <span class="meta">대출가능한 판 아무거나 (최신판 먼저)</span></label>
+      <label class="toggle sw"><span class="sw-text">판 상관없음<small class="meta">대출가능한 판 아무거나 (최신판 먼저)</small></span><input type="checkbox" role="switch" class="switch" name="anyEdition" ${i.anyEdition ? 'checked' : ''} /></label>
       <div class="row"><button class="btn primary" data-ri="save" data-id="${i.id}">저장</button>
       <button class="btn" data-ri="cancel" data-id="${i.id}">취소</button>
       <button class="btn danger" data-ri="delete" data-id="${i.id}">지우기</button></div></li>`;
@@ -1393,7 +1378,7 @@ function batchReviewSheet() {
         : `<label class="choice"><input type="radio" name="b${idx}" value="wait" ${r.pick === 'wait' ? 'checked' : ''} /> <span><b>최신판 기다리기</b><small>${esc(r.book!.title)} · ${who(r.book!)}</small></span></label>
            <label class="choice"><input type="radio" name="b${idx}" value="older" ${r.pick === 'older' ? 'checked' : ''} /> <span><b>옛 판 빌리기</b><small>${esc(r.older!.availableAt.join(', '))}에 대출가능</small></span></label>`;
     return `<li class="batch-ask" data-row="${idx}"><p><b>${i + 1}. ${esc(r.raw)}</b></p><p class="meta">${esc(r.reason ?? '')}</p>${opts}
-      <label class="toggle"><input type="checkbox" data-any="${idx}" ${r.anyEdition ? 'checked' : ''} /> 판 상관없음 <span class="meta">대출가능한 판 아무거나</span></label></li>`;
+      <label class="toggle sw"><span class="sw-text">판 상관없음<small class="meta">대출가능한 판 아무거나</small></span><input type="checkbox" role="switch" class="switch" data-any="${idx}" ${r.anyEdition ? 'checked' : ''} /></label></li>`;
   };
   openSheet(`<h2>찾은 책 확인</h2>
     <p class="meta">바로 넣을 책 ${ok.length}권 · 확인 필요 ${ask.length}권 · 못 찾음 ${none.length}권</p>
@@ -1573,7 +1558,7 @@ function loginAccount(id: string): Promise<void> {
       <form id="login-form" class="stack">
         <label class="field"><span>안양시 통합회원 아이디</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
         <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" /></label>
-        <label class="toggle"><input type="checkbox" name="keep" checked /> 로그인 유지 (자동 로그인) <span class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</span></label>
+        <label class="toggle sw"><span class="sw-text">로그인 유지 (자동 로그인)<small class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</small></span><input type="checkbox" role="switch" class="switch" name="keep" checked /></label>
         <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">나중에</button><button class="btn primary">로그인</button></div>
         <button type="button" class="link inline" data-login="manual">도서관 로그인 화면에서 직접 하기 (비밀번호 저장 안 함)</button>
       </form>`);
@@ -1587,7 +1572,7 @@ function loginAccount(id: string): Promise<void> {
         await loginInApp(id);
         repo.updateAccount(id, { sessionState: 'ok', autoLogin: false });
         await refreshAccount(id, true);
-        loginResultSheet(id, acc.nickname, null);
+        loginResultSheet(id, acc.nickname, loggedInNow(id));
       } catch (e) {
         toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
       }
@@ -1616,7 +1601,7 @@ function loginAccount(id: string): Promise<void> {
         } else {
           repo.updateAccount(id, { sessionState: 'ok' });
           await refreshAccount(id, true);
-          loginResultSheet(id, acc.nickname, null);
+          loginResultSheet(id, acc.nickname, loggedInNow(id));
         }
       } catch (err) {
         toast(`로그인하지 못했어요: ${(err as Error).message}`);
@@ -1627,6 +1612,13 @@ function loginAccount(id: string): Promise<void> {
 }
 
 let lastReadError: string | null = null;
+
+/** 로그인 뒤 내 서재를 읽어 본 결과: 로그인 표시를 확인했으면 null, 아니면 이유 */
+function loggedInNow(id: string): string | null {
+  return accounts().find((a) => a.id === id)?.sessionState === 'ok'
+    ? null
+    : '로그인 화면은 지나갔지만 내 서재에서 로그인 표시(로그아웃 버튼)를 찾지 못했어요. 한 번 더 해 보고, 그래도 안 되면 설정의 디버그 기록을 보내 주세요';
+}
 
 async function refreshAccount(id: string, quiet = false) {
   const acc = accounts().find((a) => a.id === id);
@@ -1641,7 +1633,6 @@ async function refreshAccount(id: string, quiet = false) {
     if (e instanceof SessionExpired) {
       repo.updateAccount(id, { sessionState: 'expired' });
       lastReadError = `로그인이 풀렸어요: ${e.autoLoginFailed ?? ''}`;
-      void forgetSession(id);
       toast(`${acc.nickname}: 다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`);
     } else {
       lastReadError = `내 서재 읽기 실패: ${(e as Error).message}`;
@@ -1702,7 +1693,7 @@ function missedRunHtml(): string {
     <button class="btn primary" data-act="run-weekly" ${weeklyRunning ? 'disabled' : ''}>${weeklyRunning ? '신청하는 중' : '지금 신청하기'}</button></section>`;
 }
 
-/** 놓친 주간 자동 신청을 앱 화면에서 바로 (켠 계정만, 시험 모드면 보내기 직전에 멈춤) */
+/** 놓친 주간 자동 신청을 앱 화면에서 바로 (켠 계정만) */
 async function runWeeklyNow() {
   if (weeklyRunning) return;
   if (!confirm('이번 주 책을 자동 신청 켠 계정으로 지금 신청할까요?')) return;
@@ -1798,10 +1789,10 @@ function accountsHtml(): string {
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
       </div>
       ${acc.sessionState === 'ok' ? `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${icon('external')}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${icon('external')}</button></div>` : ''}
-      <div class="auto-login">
-        <span>${acc.autoLogin ? '자동 로그인 켜짐' : '자동 로그인 꺼짐'}<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
-        <button class="btn small ${acc.autoLogin ? 'ghost' : ''}" data-acc="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}">${acc.autoLogin ? '끄기' : '켜기'}</button>
-      </div>
+      <label class="auto-login sw">
+        <span>자동 로그인<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
+        <input type="checkbox" role="switch" class="switch" data-acc-sw="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}" ${acc.autoLogin ? 'checked' : ''} />
+      </label>
       ${autoApplyRowHtml(acc)}
     </section>
     ${st ? myLibraryListsHtml(st, acc) : ''}
@@ -1816,16 +1807,16 @@ function autoApplyRowHtml(acc: LibraryAccount): string {
   const a = { ...DEFAULT_AUTO_APPLY, ...s.autoApply[acc.id] };
   const block = canEnableAutoApply(acc, repo.applyLog());
   const members = repo.memberOptions(acc.id);
-  return `<div class="auto-login auto-apply">
-      <span>${a.enabled ? '매주 자동 신청 켜짐' : '매주 자동 신청 꺼짐'}<small class="meta">${
+  return `<label class="auto-login auto-apply sw">
+      <span>매주 자동 신청<small class="meta">${
         a.enabled
           ? `${esc(weekdayName(routineWeekday()))}요일 ${s.notify.hour}시에 이번 주 책을 한 번에 최대 ${a.maxPerRun}권 신청해요`
           : block
             ? esc(block)
             : '신청 요일 아침에 이번 주 책을 앱이 대신 신청해요'
       }</small></span>
-      <button class="btn small ${a.enabled ? 'ghost' : ''}" data-acc="${a.enabled ? 'aa-off' : 'aa-on'}" data-id="${acc.id}" ${!a.enabled && block ? 'disabled' : ''}>${a.enabled ? '끄기' : '켜기'}</button>
-    </div>
+      <input type="checkbox" role="switch" class="switch" data-acc-sw="${a.enabled ? 'aa-off' : 'aa-on'}" data-id="${acc.id}" ${a.enabled ? 'checked' : ''} ${!a.enabled && block ? 'disabled' : ''} />
+    </label>
     ${
       a.enabled
         ? `<div class="auto-apply-opts">
@@ -1838,7 +1829,6 @@ function autoApplyRowHtml(acc: LibraryAccount): string {
               .join('')}</select></label>`
           : ''
       }
-      ${s.testMode ? '<p class="warn-line">시험 모드가 켜져 있어 자동 신청도 보내기 직전에 멈춰요</p>' : ''}
       <p class="meta">신청 직전에 소장 상태를 다시 확인하고, 한도·연체·정지·가족 중복을 지켜요. 결과는 알림 한 건으로 알려 드려요. 취소는 아래 목록의 '신청 취소'로 해요</p>
     </div>`
         : ''
@@ -1858,11 +1848,27 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   const can = nativeUi() && acc.sessionState === 'ok';
   const btn = (kind: ActionKind, title: string, label: string) =>
     can ? `<button class="link inline lib-act" data-my="${kind}" data-id="${acc.id}" data-title="${esc(title)}">${label}</button>` : '';
-  const sec = (title: string, items: string[], empty: string) =>
-    `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
-      <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${empty}</li>`}</ul></section>`;
+  const pages = { loans: 'site-loans', interloans: 'site-interloans', reservations: 'site-reservations' } as const;
+  // 목록을 못 읽었으면 '0건' 대신 못 읽었다고 하고 홈페이지 화면(앱 안, 로그인 유지)으로
+  const sec = (key: keyof typeof pages, title: string, items: string[], empty: string) =>
+    st.unreadable?.includes(key) && !items.length
+      ? `<section class="group"><div class="group-head"><h3>${title}</h3></div>
+          <ul class="lib-list"><li class="lib-row empty">목록을 읽지 못했어요 <button class="link inline" data-acc="${pages[key]}" data-id="${acc.id}">홈페이지에서 보기 ${icon('external')}</button></li></ul></section>`
+      : `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
+          <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${empty}</li>`}</ul></section>`;
+  // 앱에서 방금 신청했는데 홈페이지 목록에 아직 없는 책 (최근 7일)
+  const since = new Date(Date.now() - 7 * 864e5).toISOString();
+  const listed = new Set([...st.interloans.map((i) => titleKey(i.title)), ...st.reservations.map((r) => titleKey(r.title))]);
+  const pending = repo
+    .applyLog()
+    .filter((e) => e.accountId === acc.id && e.ok && !e.test && e.at > since && !listed.has(titleKey(e.title)));
+  const pendingRow = (kind: 'interloan' | 'reservation') =>
+    pending
+      .filter((e) => e.kind === kind)
+      .map((e) => `<li class="lib-row"><span class="lib-name">${esc(e.title)}</span><span class="lib-state none">앱에서 신청함</span><span class="lib-sub">${md(e.at.slice(0, 10))} · 홈페이지 목록에는 아직 안 보여요</span></li>`);
   return [
     sec(
+      'loans',
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
@@ -1871,13 +1877,15 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
       '빌린 책이 없어요',
     ),
     sec(
+      'interloans',
       '상호대차',
-      st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`),
+      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
       '진행 중인 상호대차가 없어요',
     ),
     sec(
+      'reservations',
       '예약',
-      st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`),
+      [...pendingRow('reservation'), ...st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`)],
       '예약한 책이 없어요',
     ),
   ].join('');
@@ -1908,50 +1916,62 @@ function bindAccounts(view: HTMLElement) {
       $('#add-account button', view).focus({ preventScroll: true });
       void loginAccount(a.id);
     };
-  view.querySelectorAll<HTMLElement>('[data-acc]').forEach((b) => {
-    b.onclick = () => {
-      const id = b.dataset.id!;
-      const act = b.dataset.acc;
-      if (act === 'pick') {
-        repo.saveSettings({ activeAccountId: id });
-        render();
-      }
-      if (act === 'refresh') void refreshAccount(id);
-      if (act === 'login') void loginAccount(id);
-      if (act === 'auto-on') autoLoginSheet(id);
-      if (act === 'site-interloans' || act === 'site-reservations') {
-        const a = accounts().find((x) => x.id === id);
-        // 로그인된 세션을 그대로 쓰는 앱 안 브라우저로 연다 (밖의 브라우저는 로그인이 안 돼 있다)
-        if (a) void openPopupInApp(a, act === 'site-interloans' ? ANYANG_MYPAGE.interloans : ANYANG_MYPAGE.reservations);
-      }
-      if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
-      if (act === 'aa-on') {
-        const a = accounts().find((x) => x.id === id);
-        const block = a ? canEnableAutoApply(a, repo.applyLog()) : '계정이 없어요';
-        if (block) return toast(block);
-        if (!confirm(`${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`)) return;
-        setAutoApply(id, { enabled: true });
-        void askNotifications();
-      }
-      if (act === 'aa-off') setAutoApply(id, { enabled: false });
-      if (act === 'auto-off') {
-        void removeAutoLogin(id);
-        repo.updateAccount(id, { autoLogin: false });
-        toast('자동 로그인을 끄고 저장된 로그인 정보를 지웠어요');
-        render();
-      }
-      if (act === 'remove') {
-        const a = accounts().find((x) => x.id === id);
-        if (!a || !confirm(`${a.nickname} 계정을 이 폰에서 지울까요? (도서관 회원 탈퇴가 아니에요)`)) return;
-        repo.saveAccounts(accounts().filter((x) => x.id !== id));
-        if (isNative()) {
-          void forgetSession(id);
-          void removeAutoLogin(id);
-        }
-        render();
-      }
+  // 켜기/끄기 스위치: 같은 동작으로 보내고, 취소되면 화면을 다시 그려 원래 상태로
+  view.querySelectorAll<HTMLInputElement>('[data-acc-sw]').forEach((el) => {
+    el.onchange = () => {
+      accountAction(el.dataset.accSw!, el.dataset.id!);
+      render();
     };
   });
+  view.querySelectorAll<HTMLElement>('[data-acc]').forEach((b) => {
+    b.onclick = () => accountAction(b.dataset.acc!, b.dataset.id!);
+  });
+}
+
+function accountAction(act: string, id: string): void {
+  if (act === 'pick') {
+    repo.saveSettings({ activeAccountId: id });
+    render();
+  }
+  if (act === 'refresh') void refreshAccount(id);
+  if (act === 'login') void loginAccount(id);
+  if (act === 'auto-on') autoLoginSheet(id);
+  if (act === 'site-interloans' || act === 'site-reservations' || act === 'site-loans') {
+    const a = accounts().find((x) => x.id === id);
+    const url = act === 'site-interloans' ? ANYANG_MYPAGE.interloans : act === 'site-loans' ? ANYANG_MYPAGE.loans : ANYANG_MYPAGE.reservations;
+    // 로그인된 세션을 그대로 쓰는 앱 안 브라우저로 연다 (밖의 브라우저는 로그인이 안 돼 있다). 닫으면 내 서재를 다시 읽는다
+    if (a)
+      void openPopupInApp(a, url).then(
+        () => refreshAccount(id, true),
+        (e) => toast(e instanceof SessionExpired ? `다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})` : `화면을 열지 못했어요: ${(e as Error).message}`),
+      );
+  }
+  if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
+  if (act === 'aa-on') {
+    const a = accounts().find((x) => x.id === id);
+    const block = a ? canEnableAutoApply(a, repo.applyLog()) : '계정이 없어요';
+    if (block) return void toast(block);
+    if (!confirm(`${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`)) return;
+    setAutoApply(id, { enabled: true });
+    void askNotifications();
+  }
+  if (act === 'aa-off') setAutoApply(id, { enabled: false });
+  if (act === 'auto-off') {
+    void removeAutoLogin(id);
+    repo.updateAccount(id, { autoLogin: false });
+    toast('자동 로그인을 끄고 저장된 로그인 정보를 지웠어요');
+    render();
+  }
+  if (act === 'remove') {
+    const a = accounts().find((x) => x.id === id);
+    if (!a || !confirm(`${a.nickname} 계정을 이 폰에서 지울까요? (도서관 회원 탈퇴가 아니에요)`)) return;
+    repo.saveAccounts(accounts().filter((x) => x.id !== id));
+    if (isNative()) {
+      void forgetSession(id);
+      void removeAutoLogin(id);
+    }
+    render();
+  }
 }
 
 /** 반납 연기·상호대차 취소·예약 취소: 화면 읽기(조회) → 한 번 확인 → 보내기 → 내 서재 다시 읽기 */
@@ -1973,10 +1993,6 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
     }
     const req = prep.request;
     const siteAsk = req.confirmText ? `\n홈페이지 안내: ${req.confirmText}` : '';
-    if (repo.settings().testMode) {
-      alert(`시험 모드라 보내지 않았어요.\n${name}: ${title}${siteAsk}\n보낼 곳: ${new URL(req.url).pathname}`);
-      return;
-    }
     if (!confirm(`'${title}' ${name}할까요?${siteAsk}`)) return;
     button.textContent = '보내는 중';
     const res = await withSession(acc, () => runAction(acc, req));
@@ -2143,7 +2159,7 @@ function renderLibraries(view: HTMLElement, ordering = false) {
   view.innerHTML = `
     <header class="page-head"><h1>도서관</h1></header>
     <p class="note">별을 누른 곳이 내 도서관이에요. 찾기 결과가 이 순서로 나와요. 의왕 도서관도 별을 누르면 항상 같이 확인해요.</p>
-    <label class="toggle"><input type="checkbox" id="only-mine" ${s.onlyMyLibraries ? 'checked' : ''} /> 찾기 결과에 내 도서관만</label>
+    <label class="toggle sw"><span class="sw-text">찾기 결과에 내 도서관만</span><input type="checkbox" role="switch" class="switch" id="only-mine" ${s.onlyMyLibraries ? 'checked' : ''} /></label>
     <section class="group ${ordering ? 'ordering' : ''}"><div class="group-head library-head">
       <h3>내 도서관 <span class="meta num">${mine.length}</span></h3>
       ${mine.length > 1 ? `<button id="order-toggle" class="btn small ${ordering ? 'primary' : ''}" aria-controls="my-libraries">${ordering ? icon('check') + '완료' : icon('reorder') + '순서 바꾸기'}</button>` : ''}
@@ -2233,7 +2249,6 @@ function renderSettings(view: HTMLElement) {
       <label class="field"><span>주간 신청 요일</span><select name="routineWeekday">${[1, 2, 3, 4, 5, 6, 0]
         .map((d) => `<option value="${d}" ${d === routineWeekday() ? 'selected' : ''}>${weekdayName(d)}요일</option>`)
         .join('')}</select></label>
-      <label class="toggle"><input type="checkbox" name="testMode" ${s.testMode ? 'checked' : ''} /> 시험 모드 <span class="meta">신청 직전에 멈추고 보낼 내용만 보여 줘요</span></label>
       <label class="field"><span>집 주소·메모 (이 폰에만 저장)</span><input name="homeMemo" value="${esc(s.homeMemo)}" placeholder="가까운 도서관 고를 때 참고" /></label>
       <label class="field"><span>서버 주소</span><input name="apiBase" value="${esc(s.apiBase)}" placeholder="${isNative() ? esc((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '') : '비우면 이 웹앱과 같은 주소'}" inputmode="url" /></label>
       <button class="btn primary">저장</button>
@@ -2264,7 +2279,6 @@ function renderSettings(view: HTMLElement) {
       homeMemo: String(fd.get('homeMemo') ?? ''),
       routineWeekday: Number(fd.get('routineWeekday')),
       apiBase: String(fd.get('apiBase') ?? '').trim(),
-      testMode: fd.get('testMode') === 'on',
     });
     toast('저장했어요');
     void loadConfig();
@@ -2316,11 +2330,11 @@ function autoNotifyCardHtml(): string {
     <h2>알림과 자동 실행</h2>
     <p class="meta">${bg.notif === false ? '<span class="late">알림이 꺼져 있어요</span>' : bg.notif ? '알림 허용됨' : '알림 확인 중'}${next ? ` · 다음 실행 ${next.getMonth() + 1}/${next.getDate()} ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''}</p>
     ${bg.notif === false ? '<button class="btn small" data-an="perm">알림 허용</button>' : ''}
-    <label class="toggle"><input type="checkbox" data-nt="weekly" ${n.weekly ? 'checked' : ''} /> 신청 요일 아침 "이번 주 책 n권 준비됐어요"</label>
+    <label class="toggle sw"><span class="sw-text">신청 요일 아침 "이번 주 책 n권 준비됐어요"</span><input type="checkbox" role="switch" class="switch" data-nt="weekly" ${n.weekly ? 'checked' : ''} /></label>
     <label class="field"><span>알림·자동 신청 시각 (${esc(weekdayName(routineWeekday()))}요일)</span><input type="time" id="nt-time" value="${hhmm}" /></label>
-    <label class="toggle"><input type="checkbox" data-nt="due" ${n.due ? 'checked' : ''} /> 반납 3일 전·1일 전</label>
-    <label class="toggle"><input type="checkbox" data-nt="arrival" ${n.arrival ? 'checked' : ''} /> 상호대차 도착</label>
-    <label class="toggle"><input type="checkbox" data-nt="watch" ${n.watch ? 'checked' : ''} /> 반납되면 알려줘 (하루 두 번 확인)</label>
+    <label class="toggle sw"><span class="sw-text">반납 3일 전·1일 전</span><input type="checkbox" role="switch" class="switch" data-nt="due" ${n.due ? 'checked' : ''} /></label>
+    <label class="toggle sw"><span class="sw-text">상호대차 도착</span><input type="checkbox" role="switch" class="switch" data-nt="arrival" ${n.arrival ? 'checked' : ''} /></label>
+    <label class="toggle sw"><span class="sw-text">반납되면 알려줘 (하루 두 번 확인)</span><input type="checkbox" role="switch" class="switch" data-nt="watch" ${n.watch ? 'checked' : ''} /></label>
     <p class="meta">자동 신청: ${autoOn.length ? `${autoOn.map((a) => esc(a.nickname)).join(', ')} 켜짐` : '꺼짐'} · <a class="link inline" href="#records">내 서재</a>의 계정에서 켜요</p>
     <details class="battery"><summary>폰이 알림·자동 신청을 막지 않게 (배터리)</summary>
       <p class="meta">${bg.battery ? '배터리 최적화 예외로 되어 있어요' : '갤럭시는 오래 안 쓴 앱의 예약 작업을 멈출 수 있어요. 예외로 해 두세요'}</p>
@@ -2417,7 +2431,7 @@ function debugCardHtml(on: boolean): string {
   if (!nativeUi()) return '';
   return `<section class="card">
     <h2>디버그 모드</h2>
-    <label class="toggle"><input type="checkbox" id="debug-toggle" ${on ? 'checked' : ''} /> 도서관 요청 기록 남기기 <span class="meta">문제가 생겼을 때만 켜세요. 끄면 기록을 지워요</span></label>
+    <label class="toggle sw"><span class="sw-text">도서관 요청 기록 남기기<small class="meta">지금은 기본으로 켜 둬요. 기록은 이 폰에만, 개인 값은 가려요. 끄면 기록을 지워요</small></span><input type="checkbox" role="switch" class="switch" id="debug-toggle" ${on ? 'checked' : ''} /></label>
     ${on ? `<div class="row wrap"><button class="btn small" data-debug="view">기록 보기 (${debugEntries().length}건)</button></div>` : ''}
   </section>`;
 }

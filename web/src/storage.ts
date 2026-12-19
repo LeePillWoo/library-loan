@@ -74,12 +74,10 @@ export interface Settings {
   routineWeekday: number | null;
   /** 지금 고른 도서관 계정 (APK) */
   activeAccountId: string | null;
-  /** 시험 모드: 신청 직전까지만 하고 보낼 내용을 보여준다. 처음엔 켜져 있음 */
-  testMode: boolean;
   /** 디버그 모드: 도서관 요청 기록(최근 50건)·폼 구조를 이 폰에 남긴다. 끄면 기록을 지운다 */
   debug: boolean;
-  /** 시험 모드 기본값을 '꺼짐'으로 바꾼 뒤 한 번 정리했는지 (0.3.2x) */
-  testModeReset?: boolean;
+  /** 디버그 기본값(DEBUG_DEFAULT)을 마지막으로 적용한 판 */
+  debugDefaultVersion?: number;
   /** 계정별 주간 자동 신청 (기본 꺼짐). 이 폰에만, 백업 파일에 넣지 않음 */
   autoApply: Record<string, AutoApplySettings>;
   /** 알림 (신청 요일 아침·반납 전·도착·반납되면 알려줘) */
@@ -87,6 +85,13 @@ export interface Settings {
   /** 읽을 목록 일괄 입력: 한 주에 몇 권씩 */
   perWeek: number;
 }
+
+/**
+ * 디버그 모드 기본값 (한 곳). 안정되면 false 로 바꾸고 DEBUG_DEFAULT_VERSION 을 1 올리면
+ * 업데이트한 폰도 한 번 그 값으로 바뀐다. 그 뒤 사용자가 설정에서 바꾼 값은 그대로 둔다.
+ */
+export const DEBUG_DEFAULT = true;
+export const DEBUG_DEFAULT_VERSION = 1;
 
 const DEFAULT_SETTINGS: Settings = {
   autoApply: {},
@@ -101,12 +106,11 @@ const DEFAULT_SETTINGS: Settings = {
   homeMemo: '',
   routineWeekday: null,
   activeAccountId: null,
-  testMode: false,
-  debug: false,
-  testModeReset: true,
+  debug: DEBUG_DEFAULT,
+  debugDefaultVersion: DEBUG_DEFAULT_VERSION,
 };
 
-/** 신청 기록 한 건 (앱 안에서 신청했을 때의 결과, 시험 모드 포함) */
+/** 신청 기록 한 건 (앱 안에서 신청했을 때의 결과. test 는 예전 시험 모드 기록) */
 export interface ApplyLog extends ApplyLogEntry {
   id: string;
   accountName: string;
@@ -126,11 +130,22 @@ export class Repo {
 
   settings(): Settings {
     const saved = this.store.get<Partial<Settings>>('settings');
-    // 시험 모드는 이제 기본 꺼짐: 예전 판에서 켜진 채 저장된 값은 업데이트 뒤 한 번 끈다 (그 뒤 사용자가 켜면 그대로)
-    if (saved && !saved.testModeReset) {
-      saved.testMode = false;
-      saved.testModeReset = true;
-      this.store.set('settings', saved);
+    if (saved) {
+      const old = saved as Partial<Settings> & { testMode?: unknown; testModeReset?: unknown };
+      let changed = false;
+      // 시험 모드는 없어졌다 (0.3.28): 저장된 값 정리
+      if ('testMode' in old || 'testModeReset' in old) {
+        delete old.testMode;
+        delete old.testModeReset;
+        changed = true;
+      }
+      // 디버그 기본값이 바뀌었으면 한 번 적용
+      if (old.debugDefaultVersion !== DEBUG_DEFAULT_VERSION) {
+        old.debug = DEBUG_DEFAULT;
+        old.debugDefaultVersion = DEBUG_DEFAULT_VERSION;
+        changed = true;
+      }
+      if (changed) this.store.set('settings', old);
     }
     return { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
   }

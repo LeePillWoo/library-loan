@@ -18,7 +18,11 @@ import {
   alerts,
   describeForm,
   formStructureText,
+  firstOfEachName,
   isLoginRequired,
+  listReadable,
+  listStructure,
+  loginEvidence,
   maskNames,
   maskValue,
   parseApplyForm,
@@ -143,13 +147,19 @@ export function debugNote(e: Omit<DebugEntry, 'at'>) {
 export function debugDecision(text: string) {
   if (!debugOn) return;
   const list = debugEntries();
-  if (!list.length) return;
-  list[list.length - 1]!.decision = maskNames(text);
+  const t = maskNames(text);
+  const last = list[list.length - 1];
+  // 마지막 기록이 1분 안이면 거기에 붙이고, 아니면 판단만 따로 한 줄
+  if (last && Date.now() - Date.parse(last.at) < 60_000) last.decision = last.decision ? `${last.decision} / ${t}` : t;
+  else list.push({ at: new Date().toISOString(), step: '판단', path: '', status: null, kind: 'note', length: 0, messages: [], decision: t });
+  while (list.length > 50) list.shift();
   localStorage.setItem(DEBUG_KEY, JSON.stringify(list));
 }
 const lastForms: Record<string, string> = {};
 function keepForm(step: string, html: string) {
-  const t = formStructureText(step, describeForm(html));
+  keepText(step, formStructureText(step, describeForm(html)));
+}
+function keepText(step: string, t: string) {
   lastForms[step] = t;
   if (debugOn) localStorage.setItem(FORMS_KEY, JSON.stringify({ ...debugForms(), [step]: t }));
 }
@@ -229,9 +239,34 @@ export async function activate(account: LibraryAccount, force = false) {
   await SessionCookies.clear();
   const { value } = await SessionCookies.vaultGet({ key: vaultKey(account.id) });
   const cookies = value ? (JSON.parse(value) as Record<string, string[]>) : {};
-  for (const [url, list] of Object.entries(cookies)) if (list.length) await SessionCookies.set({ url, cookies: list });
+  const planted: string[] = [];
+  for (const [url, list] of Object.entries(cookies)) {
+    const once = firstOfEachName(list);
+    if (once.length) await SessionCookies.set({ url, cookies: once });
+    planted.push(`${new URL(url).host}: ${once.map((c) => c.split('=')[0]).join(', ') || '없음'}`);
+  }
   activeId = account.id;
+  debugNote({ step: '쿠키 심음', path: '(이름·도메인만)', status: null, kind: 'cookie', length: 0, messages: planted.length ? planted : ['보관된 세션 없음'] });
 }
+
+/** 지금 앱 쿠키에 도서관 세션이 있는지 (값은 보지 않음) */
+async function hasLibSession(): Promise<boolean> {
+  const { cookie } = await SessionCookies.get({ url: ANYANG_HOST });
+  return /(^|;\s*)JSESSIONID=/.test(cookie ?? '');
+}
+
+/**
+ * 앱 안 브라우저 옵션. 플러그인 기본값은 열 때마다 캐시·'세션 쿠키'를 지운다(clearSessionCache).
+ * 우리가 심은 로그인 쿠키는 세션 쿠키라 그대로 두면 열자마자 로그인이 풀린다.
+ */
+const WEBVIEW_OPTIONS = {
+  ...DefaultWebViewOptions,
+  clearCache: false,
+  clearSessionCache: false,
+  showURL: true,
+  closeButtonText: '닫기',
+  android: { ...DefaultAndroidWebViewOptions, isIsolated: false, hardwareBack: true },
+};
 
 /**
  * 도서관 로그인 화면을 앱 안에서 연다. 로그인을 마치면(내 정보 화면이 열리면) 자동으로 닫히고,
@@ -250,27 +285,53 @@ export async function loginInApp(accountId: string): Promise<void> {
   });
   await InAppBrowser.openInWebView({
     url: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}`,
-    options: {
-      ...DefaultWebViewOptions,
-      showURL: true,
-      closeButtonText: '닫기',
-      // 앱과 같은 쿠키 저장소를 써야 로그인 세션을 이어받는다
-      android: { ...DefaultAndroidWebViewOptions, isIsolated: false, hardwareBack: true },
-    },
+    // 앱과 같은 쿠키 저장소를 써야 로그인 세션을 이어받는다
+    options: WEBVIEW_OPTIONS,
   });
   await done;
   InAppBrowser.removeAllListeners();
-  await saveSession(accountId, await captureCookies());
+  if (await hasLibSession()) await saveSession(accountId, await captureCookies());
   activeId = accountId;
 }
 
 /** 상호대차 신청 팝업을 앱 안 브라우저로 연다 (팝업 구조를 못 읽을 때 사용자가 홈페이지 버튼으로 신청) */
 export async function openPopupInApp(account: LibraryAccount, url: string) {
+  await openInApp(account, url);
+}
+
+/**
+ * 도서관 화면을 앱 안 브라우저로 연다 (닫힐 때까지 기다림).
+ * 열기 직전에 그 계정 쿠키를 심고, 열린 화면이 로그인 화면으로 넘어가면 닫고 자동 재로그인 뒤 한 번 다시 연다.
+ */
+export async function openInApp(account: LibraryAccount, url: string, retried = false): Promise<void> {
+  if (!url.startsWith(`${ANYANG_HOST}/`)) throw new Error('안양시 도서관 주소만 열어요');
   await activate(account, true);
-  await InAppBrowser.openInWebView({
-    url,
-    options: { ...DefaultWebViewOptions, showURL: true, closeButtonText: '닫기', android: { ...DefaultAndroidWebViewOptions, isIsolated: false } },
+  if (!(await hasLibSession())) debugDecision('앱 안 화면 열기: 보관된 도서관 세션 쿠키 없음');
+  let bounced = false;
+  const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
+  void InAppBrowser.addListener('browserPageNavigationCompleted', (e) => {
+    if (bounced || !e.url) return;
+    if (e.url.includes('/memberLogin.do') || e.url.includes('newsso.anyang.go.kr')) {
+      bounced = true;
+      debugDecision(`앱 안 화면이 로그인 화면으로 넘어감 (${safePath(e.url)})${retried ? '' : ' → 닫고 다시 로그인'}`);
+      if (!retried) void InAppBrowser.close();
+    }
   });
+  await InAppBrowser.openInWebView({ url, options: WEBVIEW_OPTIONS });
+  await closed;
+  InAppBrowser.removeAllListeners();
+  debugNote({ step: '앱 안 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: [bounced ? '로그인 화면으로 넘어감' : '닫음'] });
+  if (bounced && !retried) {
+    const fail = await relogin(account);
+    if (fail) {
+      const err = new SessionExpired();
+      err.autoLoginFailed = fail;
+      throw err;
+    }
+    return openInApp(account, url, true);
+  }
+  // 로그인이 살아 있을 때만 바뀐 쿠키를 보관 (풀린 쿠키로 보관함을 덮지 않는다)
+  if (!bounced && (await hasLibSession())) await saveSession(account.id, await captureCookies());
 }
 
 export class SessionExpired extends Error {
@@ -305,6 +366,7 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
   structure: '로그인 화면 모양이 예상과 달라요',
   timeout: '30초 안에 끝나지 않았어요',
   cancelled: '취소했어요',
+  not_logged_in: '로그인 뒤에도 도서관 화면에 로그인 표시가 없어요',
 };
 
 /** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */
@@ -376,19 +438,35 @@ export async function withSession<T>(account: LibraryAccount, fn: () => Promise<
 /** 내 서재 4쪽(대출·상호대차·예약·내 정보)을 차례로 읽는다. 세션이 끊겼으면 SessionExpired */
 export async function readMyLibrary(account: LibraryAccount, todayIso: string): Promise<{ status: MyLibraryStatus }> {
   await activate(account);
+  let seenLoggedIn = false;
   const get = async (url: string) => {
-    const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: `mypage:${new URL(url).pathname.split('/').pop()}` });
-    if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) {
-      lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: new URL(r.url).pathname, why: r.url.includes('memberLogin.do') ? '로그인 화면으로 넘어감' : '로그인 필요 안내' };
-      debugDecision(`로그인 풀림으로 판단 (${lastExpiry.why})`);
+    const page = new URL(url).pathname.split('/').pop()!;
+    const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: `mypage:${page}` });
+    const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const, why: '로그인 화면으로 넘어감' } : loginEvidence(r.body);
+    debugDecision(`로그인 판정 ${page}: ${ev.state === 'in' ? '됨' : ev.state === 'out' ? '안 됨' : '모름'} (${ev.why})`);
+    if (ev.state === 'out') {
+      lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: new URL(r.url).pathname, why: ev.why };
       throw new SessionExpired();
     }
+    if (ev.state === 'in') seenLoggedIn = true;
+    keepText(`목록 구조 ${page}`, listStructure(r.body).join('\n'));
     return r.body;
   };
   const loansHtml = await get(ANYANG_MYPAGE.loans);
   const interloanHtml = await get(ANYANG_MYPAGE.interloans);
   const reservationHtml = await get(ANYANG_MYPAGE.reservations);
   const infoHtml = await get(ANYANG_MYPAGE.myInfo);
+  // 네 화면 어디에도 로그아웃 표시가 없으면 로그인된 것으로 보지 않는다 (손님 화면을 빈 목록으로 읽는 것 방지)
+  if (!seenLoggedIn) {
+    lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: 'mypage', why: '내 서재 어디에도 로그아웃 표시 없음' };
+    debugDecision('로그인 풀림으로 판단 (로그아웃 표시 없음)');
+    throw new SessionExpired();
+  }
+  const unreadable: Array<'loans' | 'interloans' | 'reservations'> = [];
+  if (!listReadable(loansHtml)) unreadable.push('loans');
+  if (!listReadable(interloanHtml)) unreadable.push('interloans');
+  if (!listReadable(reservationHtml)) unreadable.push('reservations');
+  if (unreadable.length) debugDecision(`목록을 못 읽음: ${unreadable.join(', ')}`);
   const member = parseMemberState(infoHtml + loansHtml);
   const result = {
     status: {
@@ -398,6 +476,7 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
       reservations: parseReservations(reservationHtml),
       suspendedUntil: member.suspendedUntil,
       notes: member.notes,
+      unreadable,
     },
   };
   // 사이트가 세션 쿠키를 새로 줬으면 보관함도 새로
@@ -482,7 +561,7 @@ export function planProblem(plan: ApplyPlan): string | null {
   return empty.length ? `받을 도서관 값이 비어 있어요 (${empty.map(([k]) => k).join(', ')})` : null;
 }
 
-/** 실제로 보낸다. 시험 모드에서는 부르지 않는다. fallback: 수령처 때문에 거절됨 → 홈페이지 화면으로 */
+/** 실제로 보낸다. fallback: 수령처 때문에 거절됨 → 홈페이지 화면으로 */
 export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult & { fallback?: boolean }> {
   if (!plan.url.startsWith(`${ANYANG_HOST}/`)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
   const problem = planProblem(plan);
@@ -501,17 +580,7 @@ export async function submitApply(account: LibraryAccount, plan: ApplyPlan): Pro
 
 /** 홈페이지 신청 화면을 앱 안에서 열고, 닫힐 때까지 기다린다 */
 export async function openPopupAndWait(account: LibraryAccount, url: string): Promise<void> {
-  await activate(account, true);
-  const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
-  await InAppBrowser.openInWebView({
-    url,
-    options: { ...DefaultWebViewOptions, showURL: true, closeButtonText: '닫기', android: { ...DefaultAndroidWebViewOptions, isIsolated: false, hardwareBack: true } },
-  });
-  await closed;
-  InAppBrowser.removeAllListeners();
-  // 팝업에서 세션 쿠키가 바뀌었을 수 있다
-  await saveSession(account.id, await captureCookies());
-  debugNote({ step: '홈페이지 신청 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['사용자가 앱 안 화면을 닫음'] });
+  await openInApp(account, url);
 }
 
 // ---------- 내 서재 버튼: 반납 연기, 상호대차 취소, 예약 취소 ----------
