@@ -9,6 +9,7 @@ import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Availability } from './api.ts';
 import { mascot } from './mascot.ts';
+import { bookCover } from './book-row.ts';
 import { loanRule, readingStatusLine, type LoanRule } from '../../src/core/loanrule.ts';
 
 /** 누른 곳에서 아는 만큼 (내 서재는 제목뿐) */
@@ -130,10 +131,9 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
   }
 }
 
+/** 표지 (없거나 못 받으면 콩이, book-row.ts 와 같은 모양) */
 function coverHtml(b: BookCandidate, esc: BookInfoCtx['esc']): string {
-  return b.thumbnail
-    ? `<img class="cover big" src="${esc(b.thumbnail)}" alt="" referrerpolicy="no-referrer" />`
-    : `<span class="cover big blank" aria-hidden="true">${esc(b.title.slice(0, 1))}</span>`;
+  return bookCover(b.thumbnail, esc, 'xl');
 }
 
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;

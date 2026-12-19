@@ -1,4 +1,5 @@
-import { emptyShelf, shelfCover } from './shelf.ts';
+import { emptyShelf } from './shelf.ts';
+import { bookTitleBtn } from './book-row.ts';
 // 읽을 목록 '스케줄' 보기: 수업 토요일 기준 주 리스트 + 위쪽 주 띠(달력 대신 가로 칩).
 // 책마다 신청일·지금 단계(신청 전/신청됨/도착/대출중/반납)를 한 줄로. 계산은 src/core/weekplan.ts.
 import { sourceTagger } from './source-tags.ts';
@@ -16,7 +17,7 @@ export interface ScheduleCtx {
   icon: (name: string, cls?: string) => string;
   today: () => string;
   routineWeekday: () => number;
-  /** 책을 누르면 (이 책 이력 시트) */
+  /** 단계 줄을 누르면 (이 책 이력 시트). 표지·제목은 책 정보 (book-row.ts) */
   openBook: (item: ReadingItem) => void;
   /** 신청 전 책의 '찾기' */
   findBook: (item: ReadingItem) => void;
@@ -81,9 +82,8 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
       .map((b) => {
         const cls = b.classDate ? '수업 ' + mdw(b.classDate) : '';
         return `<li class="sched-item">
-          <button class="sched-main" data-sch="open" data-id="${esc(b.item.id)}">
-            ${shelfCover(b.item.cover, esc)}
-            <b>${esc(b.item.title.trim() || '(제목 없음)')}</b>
+          ${bookTitleBtn({ title: b.item.title, isbn13: b.item.isbn13, authors: b.item.authors, publisher: b.item.publisher, cover: b.item.cover }, esc, { cls: 'sched-main', cover: 'lg' })}
+          <button type="button" class="sched-stage" data-sch="open" data-id="${esc(b.item.id)}">
             <span class="sched-status">${stageChip(b, esc)}${tags(b.item)}${reads(b.item)}</span>
             ${cls ? `<small class="class-day">${esc(cls)}</small>` : ''}
             <small>${esc(bookLine(b, today))}${b.item.done ? ' · 다 읽음' : ''}</small>

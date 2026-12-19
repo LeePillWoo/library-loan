@@ -7,7 +7,7 @@ import { scorePurple, toSuggestion, uiwangQuery } from '../../src/core/purple-ma
 import { similarCard, similarChip } from '../../src/core/purple-similar.ts';
 import type { PurpleEntry, PurpleHolding, PurpleMatch, PurpleSuggestion } from '../../src/core/purple.ts';
 import { purpleBadges } from '../../src/sources/purple.ts';
-import { mascot } from './mascot.ts';
+import { bookCover } from './book-row.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { BatchCtx } from './batch-ui.ts';
 import { purpleAvailability } from './purple-sync.ts';
@@ -31,10 +31,8 @@ const seenHoldings = new Map<string, PurpleHolding[] | 'loading' | 'error'>();
 /** 열자마자 소장을 확인할 후보 수 (도서관 사이트 요청을 적게) */
 const AUTO_CHECK = 4;
 
-function coverHtml(ctx: BatchCtx, src: string | null | undefined, cls = 'bcover'): string {
-  return src
-    ? `<img class="${cls}" src="${ctx.esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-    : `<span class="${cls} blank" aria-hidden="true">${mascot('read', 40)}</span>`;
+function coverHtml(ctx: BatchCtx, src: string | null | undefined): string {
+  return bookCover(src, ctx.esc, 'md');
 }
 
 /** 위: 퍼플 원래 책 (표지·제목·저자·칩) — 아래 후보와 견주어 고른다 */

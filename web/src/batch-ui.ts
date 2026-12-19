@@ -11,7 +11,8 @@ import { libraryById, weekdayName } from '../../src/core/libraries.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Api } from './api.ts';
 import { newId, type Repo } from './storage.ts';
-import { mascot } from './mascot.ts';
+import { bookCover } from './book-row.ts';
+import { dragSort, moveButtons } from './drag-sort.ts';
 
 export interface BatchCtx {
   repo: Repo;
@@ -272,9 +273,7 @@ function edition(t: string): string {
 }
 
 function coverHtml(src: string | null, alt: string): string {
-  return src
-    ? `<img class="bcover" src="${ctx.esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-    : `<span class="bcover blank" aria-hidden="true">${mascot(alt === 'none' ? 'sleepy' : 'read', 40)}</span>`;
+  return bookCover(src, ctx.esc, 'md', { mood: alt === 'none' ? 'sleepy' : 'read' });
 }
 
 function metaLine(b: BookCandidate): string {
@@ -313,7 +312,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
     card.status === 'none' || (card.status === 'confirm' && card.expanded)
       ? `<form class="bresearch" data-b="research" data-k="${card.key}"><input name="q" value="${esc(e.title ?? e.raw)}" aria-label="다시 찾을 제목" /><button class="btn small">다시 찾기</button></form>`
       : '';
-  return `<li class="bcard is-${card.status}${card.picked ? ' picked' : ''}" data-card="${card.key}">
+  return `<li class="bcard is-${card.status}${card.picked ? ' picked' : ''}" data-card="${card.key}" data-sort-id="${card.key}">
     <div class="bcard-main">
       ${coverHtml(b?.thumbnail ?? card.cover, card.status)}
       <div class="bcard-text">
@@ -329,8 +328,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
     ${cands}
     ${research}
     <div class="bcard-tools">
-      <button class="icon-btn" data-b="up" data-k="${card.key}" aria-label="위로" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button>
-      <button class="icon-btn" data-b="down" data-k="${card.key}" aria-label="아래로">${icon('down')}</button>
+      ${moveButtons((d) => `data-b="${d}" data-k="${card.key}"`, e.title ?? e.raw, esc)}
       <button class="btn small ghost" data-b="remove" data-k="${card.key}">${card.status === 'auto' || card.picked ? '빼기' : '이 책 아님'}</button>
     </div>
   </li>`;
@@ -375,25 +373,24 @@ export function renderBatch(view: HTMLElement, c: BatchCtx) {
     <div class="batch-bar"><button class="btn primary wide" data-b="save" ${n.total ? '' : 'disabled'}>${n.total}권 읽을 목록에 담기</button></div>`;
   document.body.classList.add('has-batch');
   bind(view);
-  if (!coverFallback) {
-    // 표지를 못 받으면 콩이로
-    coverFallback = true;
-    document.addEventListener(
-      'error',
-      (ev) => {
-        const img = ev.target as HTMLElement;
-        if (img instanceof HTMLImageElement && img.classList.contains('bcover')) {
-          const span = document.createElement('span');
-          span.className = 'bcover blank';
-          span.innerHTML = mascot('read', 40);
-          img.replaceWith(span);
-        }
+  // 카드를 길게 눌러 끌어 순서 바꾸기 (화살표 대신). 날짜 없는 책은 이 순서대로 주가 정해진다
+  const list = view.querySelector<HTMLElement>('.bcards');
+  if (list)
+    dragSort(list, {
+      onOrder: (ids) => {
+        state.cards = reorderCards(state.cards, ids.map(Number));
+        rerender();
       },
-      true,
-    );
-  }
+    });
 }
-let coverFallback = false;
+
+/** 보이는 카드(keys, 새 순서)를 그 카드들이 있던 자리에 차례로 다시 넣는다 (숨은 카드는 제자리) */
+export function reorderCards<T extends { key: number }>(cards: T[], keys: number[]): T[] {
+  const set = new Set(keys);
+  const byKey = new Map(cards.map((c) => [c.key, c]));
+  const queue = keys.map((k) => byKey.get(k)).filter((c): c is T => !!c);
+  return cards.map((c) => (set.has(c.key) ? queue.shift() ?? c : c));
+}
 
 function bind(root: ParentNode) {
   root.querySelectorAll<HTMLElement>('[data-b]').forEach((el) => {

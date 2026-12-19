@@ -1,39 +1,24 @@
 import { mascot } from './mascot.ts';
+import { bindCoverFallback, bookCover, bookInfoData, coverLookup, type CoverSize } from './book-row.ts';
 import type { Repo } from './storage.ts';
 
 type Escape = (value: unknown) => string;
 
-export function shelfCover(src: string | null | undefined, esc: Escape): string {
-  const art = src
-    ? `<img src="${esc(src)}" loading="lazy" referrerpolicy="no-referrer" alt="">`
-    : mascot('read', 42);
-  return `<span class="read-cover shelf-cover" aria-hidden="true">${art}</span>`;
+/** 표지 하나 (book-row.ts bookCover). 옛 이름을 쓰는 곳을 위해 남겨 둔다 */
+export function shelfCover(src: string | null | undefined, esc: Escape, size: CoverSize = 'sm'): string {
+  return bookCover(src, esc, size);
 }
 
-export function bindShelfFallback() {
-  document.addEventListener('error', ({ target }) => {
-    if (target instanceof HTMLImageElement && target.parentElement?.classList.contains('shelf-cover')) {
-      target.parentElement.innerHTML = mascot('read', 42);
-    }
-  }, true);
-}
+export const bindShelfFallback = bindCoverFallback;
 
 // 도서관 기록에는 표지가 없어 화면마다 저장된 표지를 한 번만 모은다.
 export function shelfCovers(repo: Repo, esc: Escape) {
-  const byTitle = new Map<string, string>();
-  const byId = new Map<string, string>();
-  for (const week of repo.purpleWeeks()) {
-    for (const { book } of week.entries) {
-      if (book.cover) byTitle.set(book.title.trim(), book.cover);
-    }
-  }
-  for (const item of repo.readingList()) {
-    if (item.cover) {
-      byTitle.set(item.title.trim(), item.cover);
-      byId.set(item.id, item.cover);
-    }
-  }
-  return (title: string, id = '') => shelfCover(byId.get(id) ?? byTitle.get(title.trim()), esc);
+  const find = coverLookup(repo);
+  // 표지도 누르면 책 정보 (제목 버튼과 같이)
+  return (title: string, id = '') => {
+    const cover = find(title, id);
+    return `<span class="shelf-cover" ${bookInfoData({ title, cover }, esc)}>${bookCover(cover, esc, 'sm')}</span>`;
+  };
 }
 
 export function emptyShelf(message: string) {
