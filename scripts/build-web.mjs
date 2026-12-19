@@ -13,7 +13,11 @@ const options = {
   bundle: true,
   format: 'esm',
   target: ['es2020', 'chrome90', 'safari15'],
-  outfile: 'web/dist/app.js',
+  // 바코드 스캐너처럼 큰 부분은 누를 때만 불러온다 (chunks/)
+  outdir: 'web/dist',
+  entryNames: 'app',
+  splitting: true,
+  chunkNames: 'chunks/[name]-[hash]',
   minify: !watch,
   sourcemap: watch,
   logLevel: 'info',

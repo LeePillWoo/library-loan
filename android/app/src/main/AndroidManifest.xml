@@ -40,4 +40,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 앱 안 업데이트: 받은 APK 의 설치 화면을 열기 위해 (설치는 사용자가 누름) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 책 바코드 스캔 (처음 누를 때 권한을 물음) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

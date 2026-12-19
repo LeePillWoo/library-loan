@@ -11,7 +11,7 @@ import { groupByWeek, moveItem, nextOrder, renumber, weekStart, type ReadingItem
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
 import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
-import { interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
+import { ANYANG_MYPAGE, interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
@@ -67,6 +67,7 @@ const ICONS: Record<string, string> = {
   close: 'M6 6l12 12M18 6L6 18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   copy: 'M9 9h10v11H9zM5 15V4h10',
+  barcode: 'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
 };
 const icon = (name: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -280,6 +281,7 @@ function renderSearch(view: HTMLElement) {
       <form id="search-form" class="search-bar" role="search">
         ${icon('search', 'search-i')}
         <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="책 제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
+        ${nativeUi() ? `<button class="icon-btn scan-btn" type="button" data-act="scan" aria-label="바코드로 찾기">${icon('barcode')}</button>` : ''}
         <button class="btn primary" type="submit">찾기</button>
       </form>
     </header>
@@ -296,6 +298,7 @@ function renderSearch(view: HTMLElement) {
     const q = String(new FormData(form).get('q') ?? '').trim();
     if (q) void doSearch(q);
   };
+  view.querySelector<HTMLElement>('[data-act="scan"]')?.addEventListener('click', () => void scanAndOpen());
   view.querySelectorAll<HTMLElement>('[data-pick]').forEach((el) => {
     el.onclick = () => void choose(s.candidates![Number(el.dataset.pick)]!);
   });
@@ -567,8 +570,8 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     <p class="summary">${esc(summaryLine(a))}</p>
     ${allOnLoanKongi(a)}
     <section class="group">
-      <div class="group-head"><h3>안양</h3>
-        <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></div>
+      <div class="group-head"><h3>안양</h3><span class="row"><a class="link" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">소장정보 ${icon('external')}</a>
+        <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></span></div>
       ${selectable.length > 1 ? `<p class="hint">${mode === 'reservation' ? '예약할' : '빌려 올'} 도서관을 눌러 고르세요</p>` : ''}
       <ul class="lib-list" ${selectable.length ? 'role="radiogroup" aria-label="책을 가져올 도서관"' : ''}>${anyangRows.map(row).join('') || '<li class="lib-row empty">내 도서관에 소장 정보가 없어요</li>'}</ul>
       ${hidden > 0 ? `<p class="meta">${mineOnly ? '내 도서관이 아니거나 ' : ''}소장하지 않은 ${hidden}곳은 숨겼어요</p>` : ''}
@@ -908,7 +911,7 @@ async function sendApply() {
   } catch (e) {
     if (e instanceof SessionExpired) {
       c.expired = true;
-      if (e.autoLoginFailed) c.error = `자동 로그인이 안 됐어요 (${e.autoLoginFailed}). 직접 로그인해 주세요`;
+      c.error = `다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`;
       repo.updateAccount(acc.id, { sessionState: 'expired' });
       void forgetSession(acc.id);
     } else c.error = `연결 오류: ${(e as Error).message}`;
@@ -955,6 +958,24 @@ async function choose(b: BookCandidate) {
   search.loading = false;
   render();
   window.scrollTo(0, 0);
+}
+
+/** 바코드 → 바로 대출 현황 */
+async function scanAndOpen() {
+  if (!isNative()) return toast('바코드는 안드로이드 앱에서 돼요. ISBN 을 직접 넣어 주세요');
+  const { scanIsbn } = await import('./scan.ts');
+  const r = await scanIsbn();
+  if (r.ok) return searchFor({ title: '', isbn13: r.isbn13 });
+  if (r.reason === 'cancelled') return;
+  if (r.reason === 'notBook') return toast('책 ISBN 바코드가 아니에요. 978·979로 시작하는 바코드를 비춰 주세요');
+  if (r.reason === 'denied') {
+    openSheet(`<h2>카메라를 쓸 수 없어요</h2>
+      <p class="note">바코드를 읽으려면 카메라 권한이 필요해요. 폰 설정 &gt; 애플리케이션 &gt; 도서관 상호대차 &gt; 권한에서 카메라를 허용하거나, 책 뒤의 ISBN 숫자 13자리를 검색칸에 직접 넣어 주세요.</p>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-sheet="close" data-act="focus-q">직접 넣기</button></div>`);
+    $('#sheet').querySelector<HTMLElement>('[data-act="focus-q"]')?.addEventListener('click', () => document.querySelector<HTMLInputElement>('input[name=q]')?.focus());
+    return;
+  }
+  toast(`바코드를 읽지 못했어요${r.raw ? ` (${r.raw})` : ''}`);
 }
 
 function searchFor(item: { title: string; isbn13?: string | null; authors?: string[] }) {
@@ -1056,7 +1077,7 @@ const refreshing = new Set<string>();
 /** 로그인 전에 무엇이 열리는지 알려 주고, 끝나면 결과를 보여 준다 */
 /** 문제 내용(화면 구조만, 값 없음)을 클립보드로 */
 async function copyDiagnostic(problem: string) {
-  const report = diagnosticReport(problem, upd.current ?? (await currentVersion()));
+  const report = await diagnosticReport(problem, upd.current ?? (await currentVersion()), activeAccount()?.id ?? null);
   try {
     await navigator.clipboard.writeText(report);
     toast('복사했어요. 채팅에 붙여 넣어 보내 주세요');
@@ -1114,34 +1135,73 @@ function autoLoginSheet(id: string) {
   };
 }
 
+/** 로그인 결과 시트 */
+function loginResultSheet(id: string, nickname: string, failReason: string | null) {
+  const now = accounts().find((a) => a.id === id);
+  const ok = !failReason && now?.sessionState === 'ok' && !!now.status;
+  openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
+    <p class="note">${ok ? `내 서재(대출·상호대차·예약)를 읽어 왔어요.${now?.autoLogin ? ' 로그인이 풀려도 앱이 알아서 다시 로그인해요.' : ''}` : esc(failReason ?? '로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.')}</p>
+    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`);
+  $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
+}
+
+/** 도서관 로그인. 기본: 아이디·비밀번호를 이 폰에 암호화해 두고(자동 로그인) 앱이 로그인한다.
+ *  끄면 예전처럼 도서관 로그인 화면에서 직접 (세션만 보관) */
 function loginAccount(id: string): Promise<void> {
   const acc = accounts().find((a) => a.id === id);
   if (!acc) return Promise.resolve();
   return new Promise((resolve) => {
     openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
-      <ol class="steps-list">
-        <li>안양시 도서관 로그인 화면이 열려요 (안양시 통합회원).</li>
-        <li>도서관 아이디와 비밀번호를 넣고 로그인하세요. 여기서 넣은 비밀번호는 앱이 보지도 저장하지도 않아요.</li>
-        <li>로그인이 끝나면 저절로 돌아와요. 안 돌아오면 위쪽 <b>닫기</b>를 누르세요.</li>
-      </ol>
-      <div class="sheet-actions"><button class="btn" data-sheet="close">나중에</button><button class="btn primary" data-login="go">로그인 화면 열기</button></div>`);
+      <form id="login-form" class="stack">
+        <label class="field"><span>안양시 통합회원 아이디</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" /></label>
+        <label class="toggle"><input type="checkbox" name="keep" checked /> 로그인 유지 (자동 로그인) <span class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</span></label>
+        <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">나중에</button><button class="btn primary">로그인</button></div>
+        <button type="button" class="link inline" data-login="manual">도서관 로그인 화면에서 직접 하기 (비밀번호 저장 안 함)</button>
+      </form>`);
     let going = false;
     $('#sheet').addEventListener('close', () => !going && resolve(), { once: true });
-    $('[data-login="go"]', $('#sheet')).onclick = async () => {
+    const f = $<HTMLFormElement>('#login-form', $('#sheet'));
+    const manual = async () => {
       going = true;
       closeSheet();
       try {
         await loginInApp(id);
-        repo.updateAccount(id, { sessionState: 'ok' });
+        repo.updateAccount(id, { sessionState: 'ok', autoLogin: false });
         await refreshAccount(id, true);
-        const now = accounts().find((a) => a.id === id);
-        const ok = now?.sessionState === 'ok' && !!now.status;
-        openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
-          <p class="note">${ok ? '내 서재(대출·상호대차·예약)를 읽어 왔어요. 이제 책 찾기에서 바로 신청할 수 있어요.' : '로그인 화면에서 로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.'}</p>
-          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`);
-        $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
+        loginResultSheet(id, acc.nickname, null);
       } catch (e) {
         toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
+      }
+      resolve();
+    };
+    $('[data-login="manual"]', f).onclick = () => void manual();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(f);
+      const loginId = String(fd.get('loginId') ?? '').trim();
+      const password = String(fd.get('password') ?? '');
+      const keep = fd.get('keep') === 'on';
+      f.reset();
+      if (!keep) return void manual();
+      if (!loginId || !password) return toast('아이디와 비밀번호를 넣어 주세요');
+      going = true;
+      closeSheet();
+      try {
+        await saveAutoLogin(id, loginId, password);
+        repo.updateAccount(id, { autoLogin: true });
+        toast('로그인하는 중이에요');
+        const fail = await autoLogin(id);
+        if (fail) {
+          repo.updateAccount(id, { sessionState: 'expired' });
+          loginResultSheet(id, acc.nickname, `${fail}. 아이디·비밀번호를 확인하거나 도서관 로그인 화면에서 직접 해 보세요.`);
+        } else {
+          repo.updateAccount(id, { sessionState: 'ok' });
+          await refreshAccount(id, true);
+          loginResultSheet(id, acc.nickname, null);
+        }
+      } catch (err) {
+        toast(`로그인하지 못했어요: ${(err as Error).message}`);
       }
       resolve();
     };
@@ -1162,8 +1222,9 @@ async function refreshAccount(id: string, quiet = false) {
   } catch (e) {
     if (e instanceof SessionExpired) {
       repo.updateAccount(id, { sessionState: 'expired' });
+      lastReadError = `로그인이 풀렸어요: ${e.autoLoginFailed ?? ''}`;
       void forgetSession(id);
-      toast(e.autoLoginFailed ? `${acc.nickname}: 자동 로그인이 안 됐어요. 직접 로그인해 주세요` : `${acc.nickname}: 로그인이 끊겼어요. 다시 로그인해 주세요`);
+      toast(`${acc.nickname}: 다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`);
     } else {
       lastReadError = `내 서재 읽기 실패: ${(e as Error).message}`;
       toast(`읽지 못했어요: ${(e as Error).message}`);
@@ -1218,6 +1279,7 @@ function accountsHtml(): string {
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
       </div>
+      ${acc.sessionState === 'ok' ? `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${icon('external')}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${icon('external')}</button></div>` : ''}
       <div class="auto-login">
         <span>${acc.autoLogin ? '자동 로그인 켜짐' : '자동 로그인 꺼짐'}<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
         <button class="btn small ${acc.autoLogin ? 'ghost' : ''}" data-acc="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}">${acc.autoLogin ? '끄기' : '켜기'}</button>
@@ -1282,6 +1344,11 @@ function bindAccounts(view: HTMLElement) {
       if (act === 'refresh') void refreshAccount(id);
       if (act === 'login') void loginAccount(id);
       if (act === 'auto-on') autoLoginSheet(id);
+      if (act === 'site-interloans' || act === 'site-reservations') {
+        const a = accounts().find((x) => x.id === id);
+        // 로그인된 세션을 그대로 쓰는 앱 안 브라우저로 연다 (밖의 브라우저는 로그인이 안 돼 있다)
+        if (a) void openPopupInApp(a, act === 'site-interloans' ? ANYANG_MYPAGE.interloans : ANYANG_MYPAGE.reservations);
+      }
       if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
       if (act === 'auto-off') {
         void removeAutoLogin(id);
@@ -1650,6 +1717,13 @@ void loadConfig().then(() => {
     void checkRoutine();
   }
 });
+
+// 앱을 열 때 지금 계정의 로그인을 미리 확인 (마지막 확인이 20분보다 오래됐으면). 풀렸으면 묻지 않고 다시 로그인
+if (isNative()) {
+  const acc = activeAccount();
+  const checked = acc?.sessionCheckedAt ? Date.parse(acc.sessionCheckedAt) : 0;
+  if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) void refreshAccount(acc.id, true);
+}
 
 // 앱 시작 때 조용히 업데이트 확인 (하루 한 번만 GitHub 에 묻고, 나머지는 그날 결과를 씀)
 if (isNative()) {
