@@ -33,7 +33,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      # ubuntu-latest 에 Android SDK 가 이미 있음 (ANDROID_HOME). 필요한 플랫폼은 Gradle 이 받는다
       - run: npm ci
       - run: npm test
       - run: npm run build:web
