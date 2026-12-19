@@ -212,7 +212,8 @@ function safePath(url: string): string {
 const STEP_NAMES: Record<string, string> = { membercard: '회원증(나의정보)', 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송', 'action-page': '내서재 버튼 화면', 'action-send': '내서재 버튼 전송' };
 const stepName = (s: string) => STEP_NAMES[s] ?? (s.startsWith('mypage:') ? `세션확인·내서재(${s.slice(7).replace(/\.do$/, '')})` : s);
 
-async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
+/** structureOnly: 디버그 기록에 응답 문구를 남기지 않는다 (안양 대출예약 결과: 구조만, anyang-reserve-client.ts) */
+export async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string; structureOnly?: boolean } = {}): Promise<LibResponse> {
   await politeGap();
   // 앱 안 브라우저(로그인한 곳)와 같은 브라우저 이름으로 보낸다. 세션을 브라우저 이름에 묶는 사이트가 있다
   const headers: Record<string, string> = { 'Accept-Language': 'ko-KR,ko;q=0.9', 'User-Agent': navigator.userAgent };
@@ -229,12 +230,14 @@ async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<
   }
   const body = r.body;
   const shape = describePage(step, r.url ?? url, r.status, body);
+  if (opts.structureOnly) shape.messages = [];
   recentPages.push(shape);
   if (recentPages.length > 12) recentPages.shift();
   if (step === 'apply-popup' || step.startsWith('mypage:') || debugOn) keepForm(stepName(step), body);
   let msgs = alerts(body).map(maskNames);
   if (shape.kind === 'json') msgs = shape.messages;
   else if (shape.kind === 'text' || (shape.kind === 'html' && body.length < 600 && !msgs.length)) msgs = [maskNames(text(body)).slice(0, 160)];
+  if (opts.structureOnly) msgs = [];
   debugNote({ step: stepName(step), path: safePath(r.url ?? url), status: r.status, kind: shape.kind, length: body.length, messages: msgs.slice(0, 5) });
   return { status: r.status, url: r.url ?? url, body };
 }

@@ -9,7 +9,7 @@ import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Availability } from './api.ts';
 import { mascot } from './mascot.ts';
-import { readingStatusLine } from '../../src/core/loanrule.ts';
+import { loanRule, readingStatusLine, type LoanRule } from '../../src/core/loanrule.ts';
 
 /** 누른 곳에서 아는 만큼 (내 서재는 제목뿐) */
 export interface BookRef {
@@ -134,16 +134,31 @@ function coverHtml(b: BookCandidate, esc: BookInfoCtx['esc']): string {
 
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 
-function rowHtml(r: StatusRow, pickupId: string, ctx: BookInfoCtx): string {
+/** 줄을 누르면 할 일 (앱에서, 읽을 목록 책 아님): 안양 대출중 → 대출예약, 의왕 대출중 → 예약, 의왕 기기 도서관 대출가능 → 무인예약 */
+function rowTap(r: StatusRow, rule: LoanRule | null): BookActionKind | null {
+  if (!rule) return null;
+  if (r.state === 'onLoan' && rule.anyangReserve.includes(r.libraryId)) return 'reservation';
+  if (r.state === 'onLoan' && rule.reserve.includes(r.libraryId)) return 'uwReserve';
+  if (r.state === 'available' && rule.unmanned.includes(r.libraryId)) return 'unmanned';
+  return null;
+}
+
+function rowHtml(r: StatusRow, pickupId: string, ctx: BookInfoCtx, rule: LoanRule | null = null): string {
   const { esc } = ctx;
+  const tap = rowTap(r, rule);
   const sub = [
     r.due ? `반납예정 ${md(r.due)}${r.overdue ? ' 연체' : ''}` : '',
     r.waiting ? `예약 ${r.waiting}명` : '',
     r.callNo ? `<span class="spine" title="청구기호">${esc(r.callNo)}</span>` : '',
   ].filter(Boolean);
-  return `<li class="lib-row ${r.state === 'notOwned' ? 'dim' : ''}"><span class="lib-name">${esc(ctx.libName(r.libraryId))}${ctx.closedTag(r.libraryId)}${r.libraryId === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</span>
+  const inner = `<span class="lib-name">${esc(ctx.libName(r.libraryId))}${ctx.closedTag(r.libraryId)}${r.libraryId === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</span>
     <span class="lib-state ${r.tone}">${r.tone === 'none' ? '' : `<i class="dot ${r.tone}"></i>`}${esc(r.label)}${r.count ? ` <span class="num">${esc(r.count)}</span>` : ''}</span>
-    ${sub.length ? `<span class="lib-sub">${sub.join(' · ')}</span>` : ''}</li>`;
+    ${sub.length ? `<span class="lib-sub">${sub.join(' · ')}</span>` : ''}`;
+  if (tap) {
+    const go = tap === 'unmanned' ? '무인예약' : '예약';
+    return `<li><button class="lib-row tap" type="button" data-bi-row="${tap}" data-lib="${esc(r.libraryId)}" aria-label="${esc(ctx.libName(r.libraryId))} ${esc(r.label)}, ${go} 신청">${inner}<span class="tap-go">${go} ${ctx.icon('arrow')}</span></button></li>`;
+  }
+  return `<li class="lib-row ${r.state === 'notOwned' ? 'dim' : ''}">${inner}</li>`;
 }
 
 /** 소개가 없으면 서버에 한 번 묻고(하루 캐시) 다시 그린다. 실패해도 조용히 */
@@ -209,8 +224,10 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
   const minor = indexed.filter(({ x }) => x.minor);
   const anyangRows = rows.filter((r) => r.city === 'anyang');
   const uiwangRows = rows.filter((r) => r.city === 'uiwang');
+  // 앱에서, 읽을 목록 책이 아니면 대출중·무인예약 줄을 눌러 바로 신청 시트로 (찾기 결과 화면과 같은 규칙)
+  const rule = ctx.native && !reading ? loanRule({ holdings: a.holdings, reading: false, today: ctx.today(), pickupId: a.pickupId }) : null;
   const list = (title: string, rs: StatusRow[], empty: string) =>
-    `<h3 class="sheet-sub">${title}</h3><ul class="lib-list bi-libs">${rs.map((r) => rowHtml(r, a.pickupId, ctx)).join('') || `<li class="lib-row empty">${empty}</li>`}</ul>`;
+    `<h3 class="sheet-sub">${title}</h3><ul class="lib-list bi-libs">${rs.map((r) => rowHtml(r, a.pickupId, ctx, rule)).join('') || `<li class="lib-row empty">${empty}</li>`}</ul>`;
   return `${head}
     <p class="summary">${esc(summary(a, !!reading))}</p>
     ${reading ? `<p class="meta">읽을 목록 책${reading.needBy ? ` · 수업 ${md(reading.needBy)}` : ''} · ${esc(reading.via ? readingStatusLine(reading, ctx.today()) : '자동 신청은 상호대차만, 대출중이면 반납예정일 뒤에 다시 확인해요')}</p>` : ''}
@@ -248,6 +265,14 @@ function bind(d: HTMLElement, book: BookCandidate, a: Availability, ctx: BookInf
     el.onclick = () => {
       const act = actions[Number(el.dataset.biAct)];
       if (!act) return;
+      const hook = bookInfoHooks[act.kind];
+      if (hook && hook({ book, availability: a, libraryId: act.libraryId }) === true) return;
+      ctx.run(act, book, a);
+    };
+  });
+  d.querySelectorAll<HTMLElement>('[data-bi-row]').forEach((el) => {
+    el.onclick = () => {
+      const act: BookAction = { kind: el.dataset.biRow as BookActionKind, libraryId: el.dataset.lib ?? null, primary: false, note: null, minor: false };
       const hook = bookInfoHooks[act.kind];
       if (hook && hook({ book, availability: a, libraryId: act.libraryId }) === true) return;
       ctx.run(act, book, a);

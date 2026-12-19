@@ -1,0 +1,31 @@
+<!-- 2026-12-19 안양시립도서관 검색 결과 화면(공개, 로그인 없음)의 대출예약 스크립트 부분만. 개인 값 없음 -->
+<script>
+	//대출예약
+	function reservationApplyProc(bookKey,regNo){
+
+		if(confirm("대출예약을 하시겠습니까?")){
+			$.ajax({
+					type:"POST",
+					url: "/loan/reservationApplyProc.do",
+					data : {
+							"bookKey" : bookKey,
+							"regNo" : regNo
+					},
+					dataType : 'json',
+					async: false,
+					success: function(data){
+						alert(data.msg);
+						window.location.reload();
+					},
+					error : function(request, status, error) {
+					alert("에러코드 : " + request.status +"\n" + "메시지 :"+ request.responseText);
+				}
+			});
+		}
+	}
+</script>
+<table><tbody>
+<tr class="MA"><td>만안도서관</td><td>대출중 (예약가능)<br>(예약:1명)</td><td>2026.12.29</td><td>813.7-한12ㅅ</td><td><a href="javascript:;" onclick="javascript:reservationApplyProc('90000001','EM0000000001'); return false" class="btn white small">대출예약</a></td><td>만안_종합자료실</td><td>부록없음</td><td>EM0000000001</td></tr>
+<tr class="MA"><td>만안도서관</td><td>대출중 (예약가능)<br>(예약:0명)</td><td>2027.01.03</td><td>813.7-한12ㅅ=c.2</td><td><a href="javascript:;" onclick="javascript:reservationApplyProc('90000002','EM0000000002'); return false" class="btn white small">대출예약</a></td><td>만안_종합자료실</td><td>부록없음</td><td>EM0000000002</td></tr>
+<tr class="MS"><td>범계스마트도서관</td><td>대출중 (예약불가)</td><td>2026.12.30</td><td>813.7-한12ㅅ</td><td></td><td>스마트</td><td>부록없음</td><td>SM0000000003</td></tr>
+</tbody></table>
