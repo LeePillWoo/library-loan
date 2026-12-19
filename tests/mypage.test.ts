@@ -145,3 +145,28 @@ describe('가족 중복 신청 경고', () => {
     expect(titleKey('소년이 온다 : 한강 장편소설')).toBe(titleKey('소년이온다'));
   });
 });
+
+describe('홈 요약', async () => {
+  const { homeSummary, dLabel } = await import('../src/core/account.ts');
+  it('빌린 책·가까운 반납·오는 중·예약', () => {
+    const s = homeSummary({
+      fetchedAt: '',
+      suspendedUntil: null,
+      notes: [],
+      loans: [
+        { title: 'a', library: null, loanDate: null, dueDate: '2026-12-28', overdueDays: 0, status: null },
+        { title: 'b', library: null, loanDate: null, dueDate: '2026-12-22', overdueDays: 0, status: null },
+      ],
+      interloans: [
+        { title: 'c', from: null, to: null, requestedAt: '2026-12-18', status: '발송', active: true },
+        { title: 'd', from: null, to: null, requestedAt: '2026-12-15', status: '도착', active: true },
+        { title: 'e', from: null, to: null, requestedAt: '2026-12-01', status: '대출', active: false },
+      ],
+      reservations: [{ title: 'f', library: null, reservedAt: null, status: null, active: true }],
+    });
+    expect(s).toEqual({ loans: 2, nearestDue: '2026-12-22', incoming: 2, arrived: 1, earliestRequest: '2026-12-18', reservations: 1 });
+    expect(dLabel('2026-12-19', '2026-12-22')).toBe('D-3');
+    expect(dLabel('2026-12-19', '2026-12-19')).toBe('오늘');
+    expect(dLabel('2026-12-19', '2026-12-17')).toBe('연체 2일');
+  });
+});

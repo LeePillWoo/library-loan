@@ -13,5 +13,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AutoLoginPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // 폰의 글자 크기 설정을 따른다 (WebView 는 기본으로 100% 고정)
+        float scale = getResources().getConfiguration().fontScale;
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setTextZoom(Math.round(Math.min(2f, Math.max(0.85f, scale)) * 100));
+        }
     }
 }

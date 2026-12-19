@@ -111,3 +111,44 @@ export function duplicateWarnings(
   }
   return out;
 }
+
+/** 두 날짜(YYYY-MM-DD) 사이 일수 (b - a) */
+export function daysBetween(a: string, b: string): number {
+  const p = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  return Math.round((p(b) - p(a)) / 864e5);
+}
+
+/** "D-3", 오늘이면 "오늘", 지났으면 "연체 n일" */
+export function dLabel(todayIso: string, dueIso: string): string {
+  const n = daysBetween(todayIso, dueIso);
+  return n > 0 ? `D-${n}` : n === 0 ? '오늘' : `연체 ${-n}일`;
+}
+
+export interface HomeSummary {
+  loans: number;
+  /** 가장 가까운 반납예정일 */
+  nearestDue: string | null;
+  /** 오는 중(상호대차 진행) 권수와 그중 도착해 수령 대기인 권수 */
+  incoming: number;
+  arrived: number;
+  /** 도착 전인 것 중 가장 이른 신청일 (도착 예상 계산용) */
+  earliestRequest: string | null;
+  reservations: number;
+}
+
+/** 홈 요약 타일용: 내 서재에서 읽어 온 값 기준 */
+export function homeSummary(st: MyLibraryStatus): HomeSummary {
+  const dues = st.loans.map((l) => l.dueDate).filter((d): d is string => !!d).sort();
+  const active = st.interloans.filter((i) => i.active);
+  const arrived = active.filter((i) => /도착|수령\s*대기|비치/.test(i.status ?? '')).length;
+  const pending = active.filter((i) => !/도착|수령\s*대기|비치/.test(i.status ?? ''));
+  const reqs = pending.map((i) => i.requestedAt).filter((d): d is string => !!d).sort();
+  return {
+    loans: st.loans.length,
+    nearestDue: dues[0] ?? null,
+    incoming: active.length,
+    arrived,
+    earliestRequest: reqs[0] ?? null,
+    reservations: st.reservations.filter((r) => r.active).length,
+  };
+}
