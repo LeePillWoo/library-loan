@@ -277,7 +277,7 @@ API 키를 받을 수 없어 도서관 홈페이지를 기본 소스로 쓰기�
 - 요청 수: 첫날(15일 이후) 47쪽, 그 뒤 날마다 23쪽 + 3일마다 정보·다음 달 달력. 실패하면 1시간 뒤 다시. 임시 휴관 중인 안양 도서관(평촌·어린이)은 달력을 보지 않습니다.
 - `/api/libinfo` 응답은 오늘부터의 휴관일만, 빈 칸은 빼고, gzip. `/api/config` 의 도서관도 빈 칸·서버 전용 칸(siteName·aliases·libCode)을 뺐습니다.
 - 시작 시간: `npx tsx scripts/startup-time.ts`(CPU 4배, 412x915) 첫 화면 가운데값 213ms, `TAB=libraries`(도서관 목록 배지까지) 175ms. 도서관 정보는 저장된 값으로 그리고 0.6초 뒤 뒤에서 받습니다.
-- 스크린샷: `scripts/screenshots-libinfo.ts` → docs/screenshots/412x915-90~94 (MOCK, 토요일 16:20 고정).
+- 스크린샷: `scripts/screenshots-libinfo.ts` → docs/screenshots/412x915-60~64 (MOCK, 토요일 16:20 고정).
 
 ### 실기기에서 아직 확인 못 한 것
 - 길찾기 `geo:` 주소가 갤럭시에서 지도 앱 고르기(카카오맵·네이버 지도·구글 지도)로 열리는지. 안 열리면 시트의 '카카오맵 웹으로 보기'.

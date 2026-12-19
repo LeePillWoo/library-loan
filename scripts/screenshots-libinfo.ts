@@ -26,21 +26,21 @@ await page.waitForTimeout(1500); // 뒤에서 /api/libinfo 받고 다시 그림
 await page.reload();
 await page.waitForSelector('.open-chip');
 await page.waitForTimeout(400);
-await page.screenshot({ path: `${OUT}/412x915-90-libraries-status.png` });
+await page.screenshot({ path: `${OUT}/412x915-60-libraries-status.png` });
 
 await page.locator('.lib-open', { hasText: '석수도서관' }).first().click();
 await page.waitForSelector('#sheet[open]');
 await page.waitForTimeout(300);
-await page.screenshot({ path: `${OUT}/412x915-91-library-sheet.png` });
+await page.screenshot({ path: `${OUT}/412x915-61-library-sheet.png` });
 await page.locator('#sheet .sheet-body').evaluate((el) => (el.scrollTop = el.scrollHeight));
 await page.waitForTimeout(200);
-await page.screenshot({ path: `${OUT}/412x915-92-library-sheet-notices.png` });
+await page.screenshot({ path: `${OUT}/412x915-62-library-sheet-notices.png` });
 await page.keyboard.press('Escape');
 
 await page.locator('.lib-open', { hasText: '내손도서관' }).first().click();
 await page.waitForSelector('#sheet[open]');
 await page.waitForTimeout(300);
-await page.screenshot({ path: `${OUT}/412x915-93-uiwang-library-sheet.png` });
+await page.screenshot({ path: `${OUT}/412x915-63-uiwang-library-sheet.png` });
 await page.keyboard.press('Escape');
 
 // 내 도서관 휴관 알림 (내 서재 탭 알림함)
@@ -48,6 +48,6 @@ await page.goto(`${BASE}/#records`);
 await page.waitForTimeout(600);
 const n = page.locator('.notice-list').first();
 if (await n.count()) await n.scrollIntoViewIfNeeded();
-await page.screenshot({ path: `${OUT}/412x915-94-closure-notice.png` });
+await page.screenshot({ path: `${OUT}/412x915-64-closure-notice.png` });
 await browser.close();
 console.log('ok');
