@@ -16,6 +16,8 @@ export const UW_PAGES = {
   myInfo: `${UW_HOST}/jungang/menu/10129/program/30022/mypage/myInfo.do`,
   loans: `${UW_HOST}/jungang/menu/10131/program/30023/mypage/loanStatusList.do`,
   reservations: `${UW_HOST}/jungang/menu/10132/program/30024/mypage/reservationStatusList.do`,
+  /** 지난 대출 이력 (메뉴 '대출이력', 안양과 같은 솔루션) */
+  loanHistory: `${UW_HOST}/jungang/menu/10133/program/30025/mypage/loanHistoryList.do`,
   collection: `${UW_HOST}/jungang/search/include/collectionBookList.do`,
   search: `${UW_HOST}/jungang/program/searchResultList.do`,
   unmannedGuideGlobal: `${UW_HOST}/global/menu/10354/contents/40077/contents.do`,

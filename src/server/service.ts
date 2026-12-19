@@ -4,7 +4,7 @@ import { PUBLIC_LIBRARIES, isTemporarilyClosed, libraryById } from '../core/libr
 import { resolvePickup } from '../core/pickup.ts';
 import type { AvailabilityResult, BookCandidate, Library, LibraryHolding, SourceName } from '../core/types.ts';
 import { LINKS, anyangSearchUrl, toIsbn13 } from '../core/urls.ts';
-import { anyangClient, type AnyangBook } from '../sources/anyang.ts';
+import { anyangClient, anyangDetailUrl, type AnyangBook } from '../sources/anyang.ts';
 import { normTitle } from '../sources/html.ts';
 import { data4libraryHoldings, isMock, kakaoSearch, type Env, type HoldingLookup } from '../sources/index.ts';
 import { mockHoldings, mockSearch } from '../sources/mock.ts';
@@ -15,6 +15,7 @@ import { matchesBook, uiwangClient, uiwangSearchUrl } from '../sources/uiwang.ts
 const searchCache = new TtlCache<{ total: number; items: AnyangBook[] }>(60 * 60 * 1000);
 const holdingsCache = new TtlCache<{ holdings: LibraryHolding[]; title: string | null; authors: string[] }>(10 * 60 * 1000);
 const uiwangCache = new TtlCache<LibraryHolding[]>(10 * 60 * 1000);
+const introCache = new TtlCache<BookIntro>(24 * 60 * 60 * 1000);
 
 const anyang = anyangClient();
 const uiwang = uiwangClient();
@@ -33,6 +34,29 @@ export async function searchBooks(env: Env, query: string): Promise<{ source: st
     candidates.push({ title: b.title, authors: b.authors, publisher: b.publisher, isbn13: b.isbn13, isbn10: null, thumbnail: b.thumbnail, year: b.year });
   }
   return { source: 'site', candidates };
+}
+
+// ---------- 책 소개 (키 없이: 안양시립도서관 책 상세의 '책소개') ----------
+export interface BookIntro {
+  description: string | null;
+  /** 출처 이름·주소 (화면에 표시) */
+  source: string | null;
+  url: string | null;
+}
+
+/** 책 정보 팝업에서 카카오 소개가 없을 때만 부른다. 검색 결과는 소장 확인과 같은 캐시, 소개는 하루 캐시 */
+export async function bookIntro(env: Env, isbn13: string): Promise<BookIntro> {
+  if (isMock(env)) {
+    const b = (await mockSearch.search(isbn13)).find((x) => x.isbn13 === isbn13);
+    return { description: b?.description ?? '(샘플) 도서관 책 상세 화면의 책소개가 여기에 나와요.', source: '안양시립도서관 (샘플)', url: null };
+  }
+  return introCache.wrap(`i:${isbn13}`, async () => {
+    const r = await searchCache.wrap(`q:${isbn13}`, () => anyang.search(isbn13));
+    const book = r.items.find((i) => i.isbn13 === isbn13);
+    if (!book) return { description: null, source: null, url: null };
+    const description = await anyang.intro(book);
+    return { description, source: '안양시립도서관 책소개', url: anyangDetailUrl(book) };
+  });
 }
 
 // ---------- 소장·대출 상태 ----------

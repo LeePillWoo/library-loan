@@ -50,6 +50,7 @@ interface KakaoDoc {
   isbn: string; // "ISBN10 ISBN13" (둘 중 하나만 있을 수 있음)
   thumbnail: string;
   datetime: string;
+  contents?: string;
 }
 
 export function fromKakao(d: KakaoDoc): BookCandidate {
@@ -64,6 +65,7 @@ export function fromKakao(d: KakaoDoc): BookCandidate {
     isbn10,
     thumbnail: d.thumbnail || null,
     year: d.datetime ? d.datetime.slice(0, 4) : null,
+    description: d.contents?.trim() || null,
   };
 }
 

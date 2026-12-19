@@ -30,7 +30,9 @@ import {
   parseApplyResult,
   parseInterloans,
   parseLoans,
+  parseLoanHistory,
   parseMemberState,
+  type PastLoan,
   parseReservations,
   type ApplyResult,
 } from '../../src/sources/anyang-mypage.ts';
@@ -523,6 +525,30 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
   // 사이트가 세션 쿠키를 새로 줬으면 보관함도 새로
   await saveSession(account.id, await captureCookies());
   return result;
+}
+
+/**
+ * 홈페이지 '대출이력' 화면 첫 쪽 (지난 대출). 가족 대출 이력을 처음 채울 때 계정마다 한 번만 부른다.
+ * 실제 화면 구조를 아직 모름: 디버그 기록에 '목록 구조'(머리글·칸 수)만 남기고 값은 남기지 않는다. 못 읽으면 null.
+ */
+export async function readLoanHistory(account: LibraryAccount): Promise<PastLoan[] | null> {
+  const uw = siteOf(account) === 'uiwang';
+  await activate(account);
+  const url = uw ? UW_PAGES.loanHistory : ANYANG_MYPAGE.loanHistory;
+  const r = await http(url, { referer: uw ? `${UW_HOST}/jungang/index.do` : `${ANYANG_HOST}/intro/index.do`, step: `mypage:${uw ? '의왕 ' : ''}loanHistoryList.do` });
+  const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const } : loginEvidence(r.body);
+  if (ev.state === 'out') {
+    debugDecision('대출이력: 로그인이 풀려 못 읽음');
+    return null;
+  }
+  keepText(`${uw ? '의왕 ' : ''}목록 구조 loanHistoryList.do`, listStructure(r.body).join('\n'));
+  if (!listReadable(r.body)) {
+    debugDecision('대출이력: 목록을 못 읽음 (화면 구조가 다름, 디버그 기록의 목록 구조 참고)');
+    return null;
+  }
+  const list = parseLoanHistory(r.body);
+  debugDecision(`대출이력: ${list.length}권 읽음`);
+  return list;
 }
 
 export interface ApplyPlan {

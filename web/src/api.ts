@@ -35,6 +35,9 @@ export class Api {
   config() {
     return this.get<AppConfig>('/api/config');
   }
+  bookIntro(isbn: string) {
+    return this.get<{ description: string | null; source: string | null; url: string | null }>('/api/bookintro', { isbn });
+  }
   libinfo() {
     return this.get<LibInfoDoc>('/api/libinfo');
   }

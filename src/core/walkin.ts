@@ -2,8 +2,9 @@
 // 1) 안양에 대출가능한 도서관(내 도서관 순서대로) → 오늘 여는지·운영시간·청구기호
 // 2) 없으면 의왕 대출가능 도서관 (안양 회원증으로는 책이음 회원 등록·반입 필요)
 // 3) 그것도 없으면 가장 빠른 반납예정일
-import { isRegularClosedDay, isTemporarilyClosed, libraryById } from './libraries.ts';
-import type { LibraryHolding } from './types.ts';
+import { closureOn, dayLabel, hhmm, parseHours, todayStatus, type LibInfo, type LibInfoDoc, type TodayStatus } from './libinfo.ts';
+import { isRegularClosedDay, isTemporarilyClosed, libraryById, toIsoDate } from './libraries.ts';
+import type { Library, LibraryHolding } from './types.ts';
 
 export interface WalkInGuide {
   kind: 'anyang' | 'uiwang' | 'due' | 'none';
@@ -82,4 +83,77 @@ export function failReason(note: string): string {
   if (/앱에서 마무리/.test(note)) return '받을 도서관을 앱이 못 골랐어요. 앱에서 마무리해 주세요';
   if (/소장 확인 실패|fetch|network|timeout|시간/i.test(note)) return '도서관 사이트 연결이 안 됐어요';
   return note || '신청이 안 됐어요';
+}
+
+// ---------- 직접 빌리러 가기 (책 정보·찾기 결과에서) ----------
+// 대출가능한 도서관을 '지금 열린 곳 → 오늘 늦게 여는 곳 → 오늘은 닫은 곳' 순으로, 같은 순위면 내 도서관 순서(= 가까운 곳으로 고른 순서),
+// 그다음 안양 먼저(의왕은 책이음 회원이어야 함). 운영 시간·휴관은 도서관 정보 자동 갱신 값(src/core/libinfo.ts)으로 본다.
+
+export interface WalkInOption {
+  libraryId: string;
+  name: string;
+  city: 'anyang' | 'uiwang';
+  status: TodayStatus | null;
+  /** "지금 열려 있어요 · 21:00까지", "오늘 13:00에 열어요", "오늘 휴관 · 12/22(화) 09:00에 열어요" */
+  when: string;
+  /** 대출가능한 권의 청구기호 (중복 없이) */
+  callNos: string[];
+  availableCopies: number | null;
+  /** 의왕: 책이음 안내 */
+  note: string | null;
+}
+
+/** 지금 열림(곧 닫음 포함) → 오늘 늦게 엶 → 오늘은 닫음 */
+const OPEN_RANK: Record<string, number> = { open: 0, closing: 0, before: 1, after: 2, closed: 2 };
+
+/** 오늘이 아니면 다음에 여는 날 (2주 안) */
+export function nextOpenDay(lib: Library, info: LibInfo | undefined, now: Date): { date: string; at: string | null } | null {
+  const hours = parseHours(lib.hours);
+  for (let i = 1; i <= 14; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 12);
+    const iso = toIsoDate(d);
+    if (closureOn(lib, info, iso)) continue;
+    const span = hours ? (d.getDay() === 0 || d.getDay() === 6 ? hours.we : hours.wd) : null;
+    return { date: iso, at: span ? hhmm(span[0]) : null };
+  }
+  return null;
+}
+
+export function walkInOptions(holdings: LibraryHolding[], libs: Library[], doc: LibInfoDoc | null | undefined, myLibraryIds: string[], now: Date = new Date()): WalkInOption[] {
+  const rank = (id: string) => {
+    const i = myLibraryIds.indexOf(id);
+    return i < 0 ? 999 : i;
+  };
+  const out: Array<WalkInOption & { r: number[] }> = [];
+  for (const h of holdings) {
+    if (h.state !== 'available') continue;
+    const lib = libs.find((l) => l.id === h.libraryId);
+    if (!lib || lib.kind === 'smart') continue;
+    const info = doc?.libs[lib.id];
+    if (isTemporarilyClosed(lib, now)) continue;
+    const st = todayStatus(lib, info, now);
+    let when: string;
+    if (!st) when = '운영 시간은 도서관 정보에서 확인해 주세요';
+    else if (st.state === 'open' || st.state === 'closing') when = `지금 열려 있어요 · ${st.detail}`;
+    else if (st.state === 'before') when = `오늘 ${st.label}`;
+    else {
+      const next = nextOpenDay(lib, info, now);
+      const head = st.state === 'closed' ? `오늘 ${st.label}` : '오늘은 문 닫았어요';
+      when = next ? `${head} · ${dayLabel(next.date)}${next.at ? ` ${next.at}에` : ''} 열어요` : head;
+    }
+    const callNos = [...new Set((h.items ?? []).filter((c) => c.state === 'available' && c.callNo).map((c) => c.callNo!))];
+    out.push({
+      libraryId: lib.id,
+      name: lib.name,
+      city: lib.city,
+      status: st,
+      when,
+      callNos,
+      availableCopies: h.availableCopies ?? null,
+      note: lib.city === 'uiwang' ? '책이음 회원증 필요' : null,
+      r: [st ? OPEN_RANK[st.state]! : 1, rank(lib.id), lib.city === 'anyang' ? 0 : 1],
+    });
+  }
+  out.sort((a, b) => a.r[0]! - b.r[0]! || a.r[1]! - b.r[1]! || a.r[2]! - b.r[2]! || a.name.localeCompare(b.name, 'ko'));
+  return out.map(({ r: _r, ...o }) => o);
 }

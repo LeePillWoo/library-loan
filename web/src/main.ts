@@ -19,7 +19,7 @@ import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/a
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { siteOf, prepareUnmanned, prepareUwReserve, submitUw, findUwRef, type UwPlan } from './library.ts';
-import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
@@ -38,6 +38,13 @@ import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVe
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 import { applyInfoAll, closureNotices, todayStatus, type LibInfoDoc } from '../../src/core/libinfo.ts';
 import { libInfoSheetHtml, statusChip, statusLine } from './libinfo-ui.ts';
+import { walkInOptions } from '../../src/core/walkin.ts';
+import { walkInSheetHtml } from './walkin-ui.ts';
+import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
+import type { BookAction } from '../../src/core/bookinfo.ts';
+import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
+import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
+import { seedLoanHistory } from '../../src/core/history.ts';
 
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
@@ -339,7 +346,7 @@ function renderSearch(view: HTMLElement) {
   };
   view.querySelector<HTMLElement>('[data-act="scan"]')?.addEventListener('click', () => void scanAndOpen());
   view.querySelectorAll<HTMLElement>('[data-pick]').forEach((el) => {
-    el.onclick = () => void choose(s.candidates![Number(el.dataset.pick)]!);
+    el.onclick = () => void openBookInfo(s.candidates![Number(el.dataset.pick)]!, bookInfoCtx(true));
   });
   const rc = view.querySelector<HTMLElement>('[data-act="routine-check"]');
   if (rc) rc.onclick = () => void checkRoutine();
@@ -622,7 +629,8 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
       <div class="grow"><h2>${esc(book.title)}</h2>
         <p>${esc(book.authors.join(', '))}</p>
         ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
-        <p class="meta num">ISBN ${esc(a.isbn13)}</p></div>
+        <p class="meta num">ISBN ${esc(a.isbn13)}</p>
+        <button class="link inline" data-act="book-info">책 소개 보기</button></div>
     </section>
     <p class="summary">${esc(summaryLine(a))}</p>
     ${reading && (rule.deadline === 'tight' || rule.deadline === 'late') ? `<p class="warn-line">수업 ${md(reading.needBy!)}까지 늦어질 수 있어요${rule.alternatives.length ? ` · ${esc(rule.alternatives.join(' / '))}` : ''}</p>` : ''}
@@ -650,6 +658,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
       <label class="field inline"><span>받는 곳</span>${pickupSelect('pickup', pickupId)}</label>
       ${a.pickupDecision.warnings.map((w) => `<p class="meta">${esc(w)}</p>`).join('')}
       <div class="row wrap">
+        ${a.holdings.some((h) => h.state === 'available') ? `<button class="link" data-act="walk-in">${icon('pin')} 직접 빌리러 가기</button>` : ''}
         <button class="link" data-act="add-reading">${icon('plus')} 읽을 목록에 넣기</button>
         ${book.isbn13 && !anyangAvailable(a) ? (reading ? '<span class="meta">읽을 목록 책이라 반납되면 자동으로 다시 확인해요</span>' : `<button class="link" data-act="watch">${repo.watch().some((w) => w.isbn13 === book.isbn13 && !w.notifiedAt) ? '반납되면 알려 드려요' : '반납되면 알려줘'}</button>`) : ''}
         <button class="link" data-act="share-book">가족에게 보내기</button>
@@ -701,7 +710,7 @@ function renderActionBar() {
     main = `<button class="btn primary wide" data-act="apply" data-kind="reservation">${esc(libName(selected))}에 예약</button>`;
     sub = `대출중이라 예약해요 · ${sub}`;
   } else if (mode === 'walkIn') {
-    main = `<a class="btn primary wide" href="#libraries">${esc(shortName(pickup))}에 있어요, 가서 빌리기</a>`;
+    main = `<button class="btn primary wide" data-act="walk-in-bar">${esc(shortName(pickup))}에 있어요, 가서 빌리기</button>`;
     sub = '받는 곳에 대출가능한 책이 있어 상호대차가 필요 없어요';
   } else if (mode === 'uiwang' && nativeUi() && unmannedFor(a)) {
     // 대출 규칙 A: 의왕 내손·글로벌에 비치중이면 무인예약대출이 먼저
@@ -732,6 +741,7 @@ function renderActionBar() {
     sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     sel?.focus();
   });
+  bar.querySelector<HTMLElement>('[data-act="walk-in-bar"]')?.addEventListener('click', () => openWalkIn(search.chosen?.title ?? '', a.holdings, pickup));
   bar.querySelector<HTMLElement>('[data-act="uw-bar"]')?.addEventListener('click', (e) => uwSheet('unmanned', (e.currentTarget as HTMLElement).dataset.lib!));
   bar.querySelector<HTMLElement>('[data-act="apply"]')?.addEventListener('click', (e) => {
     const kind = (e.currentTarget as HTMLElement).dataset.kind as 'interloan' | 'reservation';
@@ -757,12 +767,15 @@ function openOnSite(kind: 'interloan' | 'reservation') {
 function bindAvailability(view: HTMLElement) {
   const a = search.availability;
   if (!a) return;
+  view.querySelector<HTMLElement>('[data-act="book-info"]')?.addEventListener('click', () => void openBookInfo(search.chosen!, bookInfoCtx(false), a));
   const t = view.querySelector<HTMLElement>('[data-act="toggle-all"]');
   if (t)
     t.onclick = () => {
       search.showAll = !search.showAll;
       render();
     };
+  const walk = view.querySelector<HTMLElement>('[data-act="walk-in"]');
+  if (walk) walk.onclick = () => openWalkIn(search.chosen?.title ?? '', a.holdings);
   view.querySelectorAll<HTMLElement>('[data-uw]').forEach((el) => {
     el.onclick = () => uwSheet(el.dataset.uw as 'unmanned' | 'reserve', el.dataset.lib!);
   });
@@ -803,16 +816,87 @@ function bindAvailability(view: HTMLElement) {
       void shareText(`${b.title}\n${url}`, '책 보내기');
     };
   const add = view.querySelector<HTMLElement>('[data-act="add-reading"]');
-  if (add)
-    add.onclick = () => {
-      const b = search.chosen!;
-      const items = repo.readingList();
-      if (items.some((i) => i.isbn13 && i.isbn13 === b.isbn13)) return toast('이미 읽을 목록에 있어요');
-      if (!b.title.trim()) return toast('제목이 없는 책은 넣을 수 없어요');
-      items.push({ id: newId(), title: b.title.trim(), authors: b.authors, isbn13: b.isbn13, week: null, order: nextOrder(items) });
-      repo.saveReadingList(items);
-      toast('읽을 목록에 넣었어요');
-    };
+  if (add) add.onclick = () => addToReading(search.chosen!);
+}
+
+function addToReading(b: BookCandidate): boolean {
+  const items = repo.readingList();
+  if (items.some((i) => i.isbn13 && i.isbn13 === b.isbn13)) return (toast('이미 읽을 목록에 있어요'), false);
+  if (!b.title.trim()) return (toast('제목이 없는 책은 넣을 수 없어요'), false);
+  items.push({ id: newId(), title: b.title.trim(), authors: b.authors, isbn13: b.isbn13, publisher: b.publisher, cover: b.thumbnail, week: null, order: nextOrder(items) });
+  repo.saveReadingList(items);
+  toast('읽을 목록에 넣었어요');
+  return true;
+}
+
+// ---------- 책 정보 팝업 (web/src/bookinfo.ts) ----------
+/** 내 서재 등 제목만 아는 줄: 누르면 책 정보 */
+function bookTitleBtn(title: string): string {
+  return `<button class="lib-name bi-title" data-bi-title="${esc(title)}">${esc(title)}</button>`;
+}
+
+function bookInfoCtx(withFull: boolean): BookInfoCtx {
+  return {
+    esc,
+    icon,
+    libName,
+    native: nativeUi(),
+    today,
+    myLibraryIds: () => repo.settings().myLibraryIds,
+    openSheet,
+    toast,
+    search: async (q) => (await api.search(q)).candidates,
+    availability: (b) =>
+      api.availability({ isbn: b.isbn13!, title: b.title, authors: b.authors, savedPickup: repo.settings().defaultPickupId, uiwang: hasUiwang() }),
+    readingItemFor,
+    closedTag: (id) => {
+      const l = lib(id);
+      const st = l ? todayStatus(l, libInfo?.libs[l.id]) : null;
+      return st?.state === 'closed' ? `<span class="tag">${st.label === '임시 휴관' ? '휴관' : '오늘 휴관'}</span>` : '';
+    },
+    run: runBookAction,
+    bookIntro: (isbn) => api.bookIntro(isbn),
+    openSearch: (title) => {
+      location.hash = '#search';
+      void doSearch(title);
+    },
+    openFull: withFull
+      ? (book, a) => {
+          closeSheet();
+          adoptBook(book, a, null);
+          if (location.hash !== '#search') location.hash = '#search';
+          render();
+          window.scrollTo(0, 0);
+        }
+      : null,
+  };
+}
+
+/** 신청 확인 화면들은 찾기 화면의 책 상태(search)를 읽는다 → 팝업에서 고른 책으로 맞춘다 */
+function adoptBook(book: BookCandidate, a: Availability, libraryId: string | null) {
+  Object.assign(search, { query: search.query || book.title, chosen: book, availability: a, selectedLib: libraryId, pickupOverride: null, showAll: false, loading: false, error: null });
+}
+
+/** 책 정보 버튼의 기본 동작. 신청은 늘 기존 확인 화면을 거친다 ('신청'을 눌러야 보냄) */
+function runBookAction(act: BookAction, book: BookCandidate, a: Availability) {
+  if (act.kind === 'addReading') {
+    if (addToReading(book)) closeSheet();
+    return;
+  }
+  // 직접 빌리러 가기: 대출가능한 도서관을 지금 열린 곳부터 (고른 도서관이 있으면 맨 위)
+  if (act.kind === 'walkIn') return openWalkIn(book.title, a.holdings, act.libraryId ?? undefined);
+  adoptBook(book, a, act.libraryId);
+  if (currentTab() === 'search') render();
+  if (act.kind === 'interloan' || act.kind === 'reservation') {
+    if (nativeUi()) openConfirm(act.kind, act.libraryId!);
+    else openOnSite(act.kind);
+  } else uwSheet(act.kind === 'unmanned' ? 'unmanned' : 'reserve', act.libraryId!);
+}
+
+function bindBookTitles(view: HTMLElement) {
+  view.querySelectorAll<HTMLElement>('[data-bi-title]').forEach((el) => {
+    el.onclick = () => void openBookInfo({ title: el.dataset.biTitle! } satisfies BookRef, bookInfoCtx(true));
+  });
 }
 
 function recordFromAvailability(kind: RecordKind) {
@@ -1367,6 +1451,7 @@ async function choose(b: BookCandidate) {
     });
     // 검색 결과에 없던 표지·출판사는 그대로 두고, 서버가 알려 준 제목으로 보강
     if (!b.title && search.availability.title) b.title = search.availability.title;
+    rememberAvailability(search.availability);
   } catch (e) {
     search.error = (e as Error).message;
   }
@@ -1405,6 +1490,12 @@ function searchFor(item: { title: string; isbn13?: string | null; authors?: stri
 let editingId: string | null = null;
 
 const batchCtx = (): BatchCtx => ({ repo, api, esc, icon, openSheet, closeSheet, toast, render, today, routineWeekday, pickupId: currentPickupId });
+const scheduleCtx = (): ScheduleCtx => ({ repo, esc, icon, today, routineWeekday, openBook: (i) => timelineSheet(i), findBook: (i) => searchFor(i) });
+const historyCtx = (): HistoryCtx => ({ repo, esc, today, openSheet });
+/** 읽을 목록 탭: 목록 / 스케줄 (#reading?view=schedule) */
+const readingView = () => (location.hash.includes('view=schedule') ? 'schedule' : 'list');
+const readingSwitch = (on: 'list' | 'schedule') =>
+  `<div class="seg" role="tablist" aria-label="보기"><a role="tab" href="#reading" class="${on === 'list' ? 'on' : ''}" aria-selected="${on === 'list'}">목록</a><a role="tab" href="#reading?view=schedule" class="${on === 'schedule' ? 'on' : ''}" aria-selected="${on === 'schedule'}">스케줄</a></div>`;
 
 function renderReading(view: HTMLElement) {
   document.body.classList.remove('has-action');
@@ -1412,10 +1503,15 @@ function renderReading(view: HTMLElement) {
   document.body.classList.remove('has-batch');
   academyCtxReady(batchCtx());
   const items = repo.readingList();
+  if (readingView() === 'schedule') {
+    view.innerHTML = `<header class="page-head"><h1>읽을 목록</h1><span class="meta num">${items.filter((i) => !i.done).length}권</span></header>${readingSwitch('schedule')}${scheduleHtml(scheduleCtx())}`;
+    return bindSchedule(view, scheduleCtx(), render);
+  }
   const groups = groupByWeek(items);
   const thisWeek = weekStart(today());
   view.innerHTML = `
     <header class="page-head"><h1>읽을 목록</h1><span class="meta num">${items.filter((i) => !i.done).length}권</span></header>
+    ${readingSwitch('list')}
     <div class="row wrap batch-entry">
       <button class="btn small" data-act="batch-paste">${icon('plus')} 여러 권 붙여넣기</button>
       ${nativeUi() ? `<label class="btn small ghost">커리큘럼 사진<input type="file" accept="image/*" hidden id="batch-photo" /></label>` : ''}
@@ -1452,6 +1548,14 @@ function renderReading(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-ri]').forEach((el) => {
     el.onclick = () => readingAction(el.dataset.ri!, el.dataset.id!, el);
   });
+  view.querySelectorAll<HTMLElement>('span[data-ri][role="button"]').forEach((el) => {
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        el.click();
+      }
+    };
+  });
   view.querySelector<HTMLElement>('[data-act="batch-paste"]')?.addEventListener('click', () => batchInputSheet(''));
   view.querySelector<HTMLInputElement>('#batch-photo')?.addEventListener('change', (e) => void batchFromPhoto(e.target as HTMLInputElement));
   bindAcademy(view);
@@ -1477,13 +1581,13 @@ function readingItemHtml(i: ReadingItem) {
       <button class="link inline" data-ri="history" data-id="${i.id}">이 책 이력 보기</button>${i.flag ? ` <button class="link inline" data-ri="unflag" data-id="${i.id}">표시 지우기</button>` : ''}</li>`;
   return `<li class="item ${i.done ? 'done' : ''}">
     <button class="check" data-ri="done" data-id="${i.id}" aria-label="${i.done ? '다 읽음 취소' : '다 읽음'}" aria-pressed="${!!i.done}">${i.done ? icon('check') : ''}</button>
-    <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'edit'}" data-id="${i.id}"><b>${esc(i.title.trim() || '(제목 없음)')}</b>${
+    <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'info'}" data-id="${i.id}" role="button" tabindex="0"><b>${esc(i.title.trim() || '(제목 없음)')}</b>${
       i.needsChoice && !i.done ? `<small class="warn-line">확인 필요 · ${esc(i.needsChoice)}</small>` : ''
     }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${!i.done && recheckLine(i.recheck, today()) ? `<small class="${i.recheck?.state === 'available' ? 'ok-line' : ''}">${esc(recheckLine(i.recheck, today())!)}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
     <span class="item-tools">
       <button class="icon-btn" data-ri="up" data-id="${i.id}" aria-label="위로">${icon('up')}</button>
       <button class="icon-btn" data-ri="down" data-id="${i.id}" aria-label="아래로">${icon('down')}</button>
-      <button class="btn small" data-ri="find" data-id="${i.id}">찾기</button>
+      <button class="btn small" data-ri="edit" data-id="${i.id}">고치기</button>
     </span></li>`;
 }
 
@@ -1514,6 +1618,7 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
   if (act === 'history') return timelineSheet(item);
   if (act === 'unflag') item.flag = null;
   if (act === 'find') return searchFor(item);
+  if (act === 'info') return void openBookInfo({ title: item.title, authors: item.authors, isbn13: item.isbn13, publisher: item.publisher, thumbnail: item.cover }, bookInfoCtx(true));
   repo.saveReadingList(items);
   render();
 }
@@ -1791,6 +1896,7 @@ async function refreshAccount(id: string, quiet = false) {
     const r = await withSession(acc, () => readMyLibrary(acc, today()));
     repo.updateAccount(id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
     if (!quiet) toast(`${acc.nickname} 내 서재를 읽었어요`);
+    void seedHistoryOnce(acc);
   } catch (e) {
     if (e instanceof SessionExpired) {
       repo.updateAccount(id, { sessionState: 'expired' });
@@ -1803,6 +1909,21 @@ async function refreshAccount(id: string, quiet = false) {
   }
   refreshing.delete(id);
   render();
+}
+
+/** 가족 대출 이력을 홈페이지 '대출이력' 첫 쪽으로 처음 한 번 채운다 (계정마다, 실패해도 다시 묻지 않음 → 요청 최소) */
+async function seedHistoryOnce(acc: LibraryAccount) {
+  if (!isNative() || repo.historySeeded().includes(acc.id)) return;
+  repo.markHistorySeeded(acc.id);
+  try {
+    const past = await withSession(acc, () => readLoanHistory(acc));
+    if (past?.length) {
+      repo.saveLoanHistory(seedLoanHistory(repo.loanHistory(), acc, past, today()));
+      render();
+    }
+  } catch {
+    /* 이력은 앞으로 내 서재를 읽을 때마다 쌓인다 */
+  }
 }
 
 /** "오늘 07:10 갱신" (백그라운드 하루 한 번 + 앱에서 읽은 것 중 가장 최근) */
@@ -1858,11 +1979,13 @@ function renderRecords(view: HTMLElement) {
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
     ${waitingHtml()}
+    ${nativeUi() || repo.loanHistory().length ? historyEntryHtml(historyCtx()) : ''}
     ${applyLogHtml()}
     ${manualRecordsHtml()}`;
   bindAccounts(view);
   bindManualRecords(view);
   bindNotices(view);
+  view.querySelector<HTMLElement>('[data-act="loan-history"]')?.addEventListener('click', () => openHistory(historyCtx()));
   view.querySelectorAll<HTMLElement>('[data-unwatch]').forEach((b) => {
     b.onclick = () => {
       repo.saveWatch(repo.watch().filter((w) => w.isbn13 !== b.dataset.unwatch));
@@ -2195,20 +2318,20 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
+        return `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
       }),
       '빌린 책이 없어요',
     ),
     sec(
       'interloans',
       '상호대차',
-      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
+      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row">${bookTitleBtn(i.title)}<span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
       '진행 중인 상호대차가 없어요',
     ),
     sec(
       'reservations',
       '예약',
-      [...pendingRow('reservation'), ...st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`)],
+      [...pendingRow('reservation'), ...st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`)],
       '예약한 책이 없어요',
     ),
   ].join('');
@@ -2226,17 +2349,18 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
   const unRow = (r: (typeof un)[number]) => {
     const state = unmannedState(r.status);
     const until = r.pickupBy ?? (state === 'loaded' ? unmannedPickupUntil(r.reservedAt && r.reservedAt > t ? r.reservedAt : t) : null);
-    return `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state ${state === 'loaded' ? 'ok' : 'busy'}">${state === 'loaded' ? '기기에 있어요' : esc(r.status ?? '신청함')}</span>
+    return `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state ${state === 'loaded' ? 'ok' : 'busy'}">${state === 'loaded' ? '기기에 있어요' : esc(r.status ?? '신청함')}</span>
       <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? site('site-reservations', '취소') : ''}</li>`;
   };
   return [
-    sec('대출 중', st.loans.map((l) => `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
+    sec('대출 중', st.loans.map((l) => `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
     sec('무인예약', un.map(unRow), '무인예약한 책이 없어요'),
-    sec('예약', rv.map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
+    sec('예약', rv.map((r) => `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
   ].join('');
 }
 
 function bindAccounts(view: HTMLElement) {
+  bindBookTitles(view);
   view.querySelectorAll<HTMLElement>('[data-my]').forEach((b) => {
     b.onclick = () => void myAction(b.dataset.id!, b.dataset.my as ActionKind, b.dataset.title ?? '', b as HTMLButtonElement);
   });
@@ -2321,6 +2445,7 @@ async function accountAction(act: string, id: string): Promise<void> {
     const a = accounts().find((x) => x.id === id);
     if (!a || !(await ask({ title: `${a.nickname} 계정을 이 폰에서 지울까요?`, body: '도서관 회원 탈퇴가 아니에요. 저장된 로그인 정보도 지워요', ok: '지우기', danger: true }))) return;
     repo.saveAccounts(accounts().filter((x) => x.id !== id));
+    repo.forgetLoanHistory(id);
     if (isNative()) {
       void forgetSession(id);
       void removeAutoLogin(id);
@@ -2370,7 +2495,7 @@ function waitingHtml(): string {
   const manual = repo.watch().filter((w) => !w.notifiedAt && !auto.some((i) => i.isbn13 === w.isbn13));
   if (!auto.length && !manual.length) return '';
   const rows = [
-    ...auto.map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state ok">자동</span><span class="lib-sub">${esc(recheckLine(i.recheck, t) ?? '')}${i.needBy ? ` · 수업 ${md(i.needBy)}` : ''}</span></li>`),
+    ...auto.map((i) => `<li class="lib-row">${bookTitleBtn(i.title)}<span class="lib-state ok">자동</span><span class="lib-sub">${esc(recheckLine(i.recheck, t) ?? '')}${i.needBy ? ` · 수업 ${md(i.needBy)}` : ''}</span></li>`),
     ...manual.map((w) => `<li class="lib-row"><span class="lib-name">${esc(w.title)}</span><span class="lib-state none">알림만</span><span class="lib-sub">대출가능해지면 알려 드려요 · ${md(w.addedAt.slice(0, 10))} 넣음</span>
       <span class="row"><button class="link inline lib-act" data-wfind="${esc(w.isbn13)}" data-title="${esc(w.title)}">지금 보기</button><button class="link inline lib-act" data-unwatch="${esc(w.isbn13)}">그만 기다리기</button></span></li>`),
   ];
@@ -2633,6 +2758,17 @@ function libInfoSheet(id: string) {
       render();
     };
   });
+}
+
+/**
+ * 직접 빌리러 가기: 대출가능한 도서관을 지금 열린 곳부터 (운영 시간·청구기호·길찾기·전화·도서관 정보).
+ * first 를 주면 그 도서관(받는 곳 등)을 맨 위로. 책 정보 팝업도 이 함수를 부른다.
+ */
+function openWalkIn(title: string, holdings: LibraryHolding[], first?: string) {
+  const opts = walkInOptions(holdings, libs(), libInfo, repo.settings().myLibraryIds);
+  if (first) opts.sort((x, y) => (x.libraryId === first ? -1 : y.libraryId === first ? 1 : 0));
+  openSheet(walkInSheetHtml(title, opts, { esc, icon, native: isNative(), lib, doc: libInfo }));
+  $('#sheet').querySelectorAll<HTMLElement>('[data-walk-info]').forEach((b) => (b.onclick = () => libInfoSheet(b.dataset.walkInfo!)));
 }
 
 /** 도서관 정보 자동 갱신 받기: 3시간에 한 번만 (서버도 하루 한 번 홈페이지를 본다). 실패하면 저장된 값 그대로 */

@@ -765,3 +765,83 @@ input, select, textarea { max-width: 100%; }
 .lib-notices li { display: grid; gap: 0; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 0.875rem; }
 .lib-notices li a { display: inline-flex; align-items: center; min-height: 44px; }
 .sheet-actions.one { grid-template-columns: 1fr; }
+
+/* 직접 빌리러 가기 시트 (web/src/walkin-ui.ts) */
+.walk-book { margin: -4px 0 12px; }
+.walk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.walk-card { border: 1px solid var(--line); border-radius: 20px; padding: 12px 14px; background: var(--surface); }
+.walk-card.first { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.walk-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
+.walk-head b { font-weight: 700; }
+.walk-head .meta { margin-left: 8px; }
+.walk-when { margin: 4px 0 0; font-size: 0.875rem; color: var(--text-2); }
+.walk-call { margin: 6px 0 0; font-size: 0.875rem; }
+.walk-call span { color: var(--muted); }
+.walk-call b { color: var(--mint); letter-spacing: 0.01em; }
+.walk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.walk-actions .btn { text-decoration: none; }
+/* 책 정보 팝업 (web/src/bookinfo.ts) */
+.bi-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 4px; }
+.bi-head h2 { margin-bottom: 4px; font-size: 1.1875rem; line-height: 1.3; }
+.bi-head p { font-size: 0.875rem; color: var(--text-2); }
+.bi-head .meta { font-size: 0.8125rem; }
+.sheet .summary { margin: 10px 0 0; }
+.bi-actions { display: grid; gap: 8px; margin: 14px 0 4px; }
+.bi-act { display: grid; gap: 2px; }
+.bi-act .btn { width: 100%; min-height: 48px; justify-content: center; }
+.bi-act .btn.wide { min-height: 52px; }
+.bi-act .btn:not(.primary) { color: var(--mint); background: var(--mint-weak); border-color: transparent; }
+.bi-act small { padding: 0 4px; font-size: 0.75rem; }
+.bi-libs { box-shadow: none; border: 1px solid var(--line); }
+.bi-libs .lib-row { min-height: 48px; padding: 10px 14px; }
+.lib-row.dim .lib-name { color: var(--muted); }
+.lib-row .spine { margin-top: 2px; }
+.bi-desc { font-size: 0.875rem; color: var(--text-2); line-height: 1.6; white-space: pre-line; }
+.bi-loading { padding: 20px 0; }
+/* 내 서재 책 제목: 누르면 책 정보 */
+.bi-title { background: none; border: 0; padding: 0; min-height: 44px; text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; align-items: center; text-decoration: underline dotted var(--line-strong); text-underline-offset: 4px; }
+/* 읽을 목록: 목록/스케줄 전환 */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 12px 0; background: var(--mint-weak); border-radius: 24px; }
+.seg a { min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 20px; color: var(--mint); font-weight: 600; text-decoration: none; }
+.seg a.on { background: var(--accent); color: #fff; }
+
+/* 스케줄: 수업 주 띠 + 주 리스트 */
+.wk-strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.wk-chip { flex: none; min-width: 64px; min-height: 52px; display: grid; justify-items: center; align-content: center; padding: 6px 10px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); color: var(--text); text-decoration: none; scroll-snap-align: start; }
+.wk-chip b { font-size: 1rem; }
+.wk-chip small { font-size: 0.75rem; color: var(--muted); }
+.wk-chip.on { background: var(--accent); color: #fff; }
+.wk-chip.on small { color: #e2f7ef; }
+.sched-past { margin: 4px 0; }
+.sched-legend { margin: 4px 0 8px; }
+.sched-week { scroll-margin-top: 16px; }
+.sched-week.past { opacity: 0.75; }
+.sched-sum { margin: -2px 0 8px; }
+.sched-item { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 6px 8px 6px 14px; min-height: 60px; }
+.sched-item.done .sched-main b { color: var(--muted); }
+.sched-main { flex: 1; min-width: 0; display: grid; text-align: left; background: none; border: 0; padding: 6px 0; min-height: 44px; cursor: pointer; }
+.sched-main b { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sched-main small { color: var(--muted); font-size: 0.8125rem; }
+.sched-item .btn.small { flex: none; color: var(--mint); background: var(--mint-weak); border-color: transparent; }
+.stage { flex: none; font-size: 0.75rem; font-weight: 600; padding: 4px 9px; border-radius: 12px; white-space: nowrap; background: #eef0ef; color: var(--text-2); }
+.stage.applied { background: var(--lemon-weak); color: var(--lemon); }
+.stage.arrived { background: var(--accent); color: #fff; }
+.stage.loan { background: var(--mint-weak); color: var(--mint); }
+.stage.returned { background: #f0f3f2; color: var(--muted); }
+.stage.late { background: var(--coral-weak); color: var(--coral); }
+
+/* 가족 대출 이력 */
+.late-text { color: var(--late); }
+.hist-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.hist-filters .field { margin: 8px 0 4px; }
+#hist-q { width: 100%; margin: 4px 0 8px; }
+.hist-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.hist-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); }
+.hist-row .grow { display: grid; }
+.hist-row b { font-weight: 600; }
+.hist-row small { font-size: 0.8125rem; color: var(--muted); }
+.hist-row.overdue { border-color: var(--late); background: var(--late-weak); }
+.hist-row.returned b { color: var(--text-2); font-weight: 500; }
+.due-chip { flex: none; font-size: 0.75rem; font-weight: 600; padding: 4px 9px; border-radius: 12px; white-space: nowrap; background: var(--mint-weak); color: var(--mint); }
+.due-chip.overdue { background: var(--late); color: #fff; }
+.due-chip.returned { background: #f0f3f2; color: var(--muted); }

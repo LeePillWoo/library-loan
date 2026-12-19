@@ -35,6 +35,11 @@ describe('소스 변환', () => {
     expect(fromKakao({ ...base, isbn: '8936434128 9788936434120' })).toMatchObject({ isbn13: '9788936434120', isbn10: '8936434128', year: '2014' });
     expect(fromKakao({ ...base, isbn: '8936434128' }).isbn13).toBe('9788936434120');
   });
+  it('카카오 contents → 책 소개 (없으면 null)', () => {
+    const base = { title: 't', authors: ['a'], publisher: 'p', thumbnail: '', datetime: '', isbn: '9788936434120' };
+    expect(fromKakao({ ...base, contents: ' 1980년 5월 광주 ' }).description).toBe('1980년 5월 광주');
+    expect(fromKakao(base).description).toBeNull();
+  });
 });
 
 describe('바코드 → ISBN', async () => {

@@ -9,7 +9,8 @@ import type { Library } from '../core/types.ts';
 import { isMock, type Env } from '../sources/index.ts';
 import { LIBINFO_KEY, serveDoc, type LibInfoState } from '../sources/libinfo-refresh.ts';
 import { mockLibInfo } from '../sources/mock.ts';
-import { BadRequest, checkAvailability, searchBooks } from './service.ts';
+import { BadRequest, bookIntro, checkAvailability, searchBooks } from './service.ts';
+import { toIsbn13 } from '../core/urls.ts';
 
 /**
  * API 라우트. Workers(src/server/worker.ts)와 Node(src/server/node.ts)가 같은 앱을 쓴다.
@@ -81,6 +82,14 @@ export function createApp(opts: { gzip?: boolean } = {}) {
       source: isMock(c.env) ? 'mock' : c.env.HOLDINGS_SOURCE === 'data4library' && c.env.DATA4LIBRARY_AUTH_KEY ? 'data4library' : 'site',
     }),
   );
+
+  /** 책 소개 (카카오 키 없이도): 안양시립도서관 책 상세의 '책소개'. 책 정보 팝업에서 소개가 없을 때만 */
+  app.get('/api/bookintro', async (c) => {
+    const isbn = toIsbn13(clip(c.req.query('isbn'), 20).replace(/-/g, ''));
+    if (!isbn) return c.json({ error: 'ISBN 을 넣어 주세요' }, 400);
+    c.header('Cache-Control', 'public, max-age=86400');
+    return c.json(await bookIntro(c.env, isbn));
+  });
 
   /** 도서관 정보 자동 갱신 결과 (운영 시간·휴관 달력·임시 휴관·공지). cron 이 KV 에 넣어 둔 것을 줄여서 */
   app.get('/api/libinfo', async (c) => {

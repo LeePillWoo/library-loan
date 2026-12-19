@@ -41,6 +41,8 @@ export interface BookCandidate {
   isbn10: string | null;
   thumbnail: string | null;
   year: string | null;
+  /** 책 소개 (카카오 검색일 때만, 앞부분만 옴) */
+  description?: string | null;
 }
 
 /** 안양 도서관의 한 권 (앱 안 상호대차·예약 신청에 쓰는 식별자) */
