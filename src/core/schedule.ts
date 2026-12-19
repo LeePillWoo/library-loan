@@ -12,6 +12,12 @@ export interface ReadingItem {
   order: number;
   done?: boolean;
   memo?: string | null;
+  /** 판(개정판)·권차를 사람이 골라야 함. 이유 한 줄. 자동 신청은 건너뛰고 알림만 */
+  needsChoice?: string | null;
+  /** 판 상관없음: 대출 가능한 판 아무거나 (최신판 먼저) */
+  anyEdition?: boolean;
+  /** 같은 책의 다른 판 ISBN (최신 → 옛 순) */
+  alternates?: string[];
 }
 
 /** 날짜가 속한 주의 월요일 */

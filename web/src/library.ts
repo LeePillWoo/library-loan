@@ -33,6 +33,20 @@ import {
 
 export const isNative = () => Capacitor.isNativePlatform();
 
+/** 네이티브 HTTP 한 번 (앱: CapacitorHttp, 백그라운드 자동 신청: 자바 쪽 AutoHost) */
+type NativeRequest = (o: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; data?: Record<string, string> }) => Promise<{ status: number; url: string; body: string }>;
+let nativeRequest: NativeRequest = async (o) => {
+  const r = await CapacitorHttp.request({ ...o, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  return { status: r.status, url: r.url ?? o.url, body: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '') };
+};
+
+/** 백그라운드 자동 신청(화면 없는 WebView)에서 플러그인 대신 쓸 것을 끼운다 */
+export function useHost(h: { request: NativeRequest; cookies: SessionCookiesPlugin; login: AutoLoginPlugin['login'] }) {
+  nativeRequest = h.request;
+  SessionCookies = h.cookies;
+  AutoLogin = { login: h.login };
+}
+
 interface SessionCookiesPlugin {
   get(o: { url: string }): Promise<{ cookie: string }>;
   set(o: { url: string; cookies: string[] }): Promise<void>;
@@ -41,7 +55,7 @@ interface SessionCookiesPlugin {
   vaultGet(o: { key: string }): Promise<{ value: string | null }>;
   vaultRemove(o: { key: string }): Promise<void>;
 }
-const SessionCookies = registerPlugin<SessionCookiesPlugin>('SessionCookies');
+let SessionCookies: SessionCookiesPlugin = registerPlugin<SessionCookiesPlugin>('SessionCookies');
 
 /** 세션 쿠키를 보관할 도메인: 도서관 + 안양시 통합로그인(SSO) */
 // newsso: 안양시 통합로그인 세션. 이게 살아 있으면 도서관 세션이 끊겨도 비밀번호 없이 다시 들어간다
@@ -161,12 +175,12 @@ async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<
   const step = opts.step ?? 'page';
   let r;
   try {
-    r = await CapacitorHttp.request({ url, method: opts.method ?? 'GET', headers, data: opts.data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+    r = await nativeRequest({ url, method: opts.method ?? 'GET', headers, data: opts.data });
   } catch (e) {
     debugNote({ step: stepName(step), path: safePath(url), status: null, kind: 'error', length: 0, messages: [(e as Error).message] });
     throw e;
   }
-  const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '');
+  const body = r.body;
   const shape = describePage(step, r.url ?? url, r.status, body);
   recentPages.push(shape);
   if (recentPages.length > 12) recentPages.shift();
@@ -270,11 +284,12 @@ interface AutoLoginPlugin {
   removeCredentials(o: { accountId: string }): Promise<void>;
   login(o: { accountId: string; startUrl: string }): Promise<{ ok: boolean; reason: string; message?: string }>;
 }
-const AutoLogin = registerPlugin<AutoLoginPlugin>('AutoLogin');
+let AutoLogin: Pick<AutoLoginPlugin, 'login'> & Partial<AutoLoginPlugin> = registerPlugin<AutoLoginPlugin>('AutoLogin');
 
-export const saveAutoLogin = (accountId: string, loginId: string, password: string) => AutoLogin.saveCredentials({ accountId, loginId, password });
-export const removeAutoLogin = (accountId: string) => AutoLogin.removeCredentials({ accountId });
-export const hasAutoLogin = async (accountId: string) => (await AutoLogin.hasCredentials({ accountId })).saved;
+const AutoLoginFull = registerPlugin<AutoLoginPlugin>('AutoLogin');
+export const saveAutoLogin = (accountId: string, loginId: string, password: string) => AutoLoginFull.saveCredentials({ accountId, loginId, password });
+export const removeAutoLogin = (accountId: string) => AutoLoginFull.removeCredentials({ accountId });
+export const hasAutoLogin = async (accountId: string) => (await AutoLoginFull.hasCredentials({ accountId })).saved;
 
 export const AUTO_LOGIN_REASON: Record<string, string> = {
   no_credentials: '저장된 로그인 정보가 없어요',
