@@ -1,0 +1,44 @@
+<!-- 가짜 신청 팝업 (2026-12 실기기 진단의 칸 이름·머리글만 따름. 코드값·사람 이름·번호는 지어낸 것) -->
+<html><head><title>상호대차 신청</title></head><body>
+<form name="frm" id="frm" method="post">
+  <input type="hidden" name="regNo" id="regNo" value="EM0000156205" />
+  <input type="hidden" name="bookKey" id="bookKey" value="85012187" />
+  <input type="hidden" name="aplLibCode" id="aplLibCode" value="" />
+  <input type="hidden" name="giveLibCode" id="giveLibCode" value="MA" />
+  <table>
+    <tr><th>신청도서</th><td>소년이 온다</td></tr>
+    <tr><th>보내는도서관</th><td>석수도서관</td></tr>
+    <tr><th>받을 도서관</th><td>
+      <select name="takeLibrary" id="takeLibrary">
+        <option value="">전체</option>
+        <option value="MA">석수도서관</option>
+        <option value="MB">만안도서관</option>
+        <option value="MK">벌말도서관</option>
+        <option value="MS">큰샘어린이도서관</option>
+        <option value="SA01">갈산 작은도서관</option>
+        <option value="SA56">귀인동(꿈드림) 작은도서관</option>
+        <option value="SA60">꿈tree작은도서관</option>
+      </select>
+    </td></tr>
+    <tr><th>부록신청</th><td><input type="hidden" name="appendixYn" id="appendixYn" value="N" />없음</td></tr>
+    <tr><th>가족회원 신청</th><td>
+      <select name="searchUserNo" id="searchUserNo">
+        <option value="900001" selected>홍길동</option>
+        <option value="900002">홍길순</option>
+        <option value="900003">홍동이</option>
+      </select>
+    </td></tr>
+  </table>
+  <a href="#" onclick="fnApplyProc(); return false;">신청</a>
+</form>
+<script>
+function fnApplyProc() {
+  if ($("#takeLibrary").val() == "") { alert("받을 도서관을 선택해 주세요."); return; }
+  $("#aplLibCode").val($("#takeLibrary").val());
+  if (!confirm("홍길동님 상호대차 신청하시겠습니까?")) return;
+  $.ajax({ type: "post", url: "/mutual/mutualLoanApplyPopProc.do", data: $("#frm").serialize(), dataType: "html",
+    success: function (data) { $("#result").html(data); } });
+}
+var userNo = "900001";
+</script>
+</body></html>

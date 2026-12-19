@@ -197,69 +197,305 @@ export interface ApplyForm {
   method: 'POST' | 'GET';
   /** hidden·text 입력값 */
   fields: Record<string, string>;
-  /** 수령 도서관 선택 칸 이름과 보기 */
+  /** 수령 도서관 선택 칸 이름과 보기 (select 또는 radio) */
   pickupField: string | null;
   pickupOptions: Array<{ value: string; label: string }>;
+  /** 수령처 칸 종류. 'select' 인데 보기가 없으면 스크립트(AJAX)가 목록을 채우는 구조 */
+  pickupKind: 'select' | 'radio' | null;
+  /** 공공도서관/작은도서관 같은 구분 칸 (먼저 골라야 수령처 목록이 바뀌는 구조) */
+  groupField: string | null;
+  groupOptions: Array<{ value: string; label: string }>;
+  /** 가족회원 신청: 누구 이름으로 신청할지 고르는 칸 (보기 글자는 사람 이름 → 화면에만, 기록·복사엔 가림) */
+  memberField: string | null;
+  memberOptions: Array<{ value: string; label: string; selected: boolean }>;
+  /** 스크립트가 보내기 전에 다른 칸 값을 옮겨 담는 짝 (받는 칸 → 읽는 칸) */
+  copies: Record<string, string>;
   /** 팝업에 보인 안내·경고 (한도 초과 등) */
   messages: string[];
 }
 
 const absolute = (u: string) => (u.startsWith('http') ? u : `${ANYANG_HOST}${u.startsWith('/') ? '' : '/'}${u}`);
+const attr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1] ?? null;
+
+/** 칸 이름·id 가 수령처를 뜻하는지 */
+const PICKUP_NAME = /recei|recv|rcv|pickup|pick_up|take|hope|getlib|arrival|dest|수령/i;
+/** 보기 글자가 도서관 이름인지 */
+const LIB_LABEL = /도서관|작은|문고|꿈드림|센터/;
+
+/** <label for="id">글</label> 과, 같은 표 줄의 <th>글</th> → 칸 설명 */
+function labelsOf(html: string): { byId: Map<string, string>; rowOf: (pos: number) => string } {
+  const byId = new Map<string, string>();
+  for (const m of html.matchAll(/<label[^>]*\bfor\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/label>/gi)) byId.set(m[1]!, text(m[2]!));
+  const rows = [...html.matchAll(/<tr[^>]*>[\s\S]*?<\/tr>/gi)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, th: text(m[0].match(/<th[^>]*>([\s\S]*?)<\/th>/i)?.[1] ?? '') }));
+  return { byId, rowOf: (pos) => rows.find((r) => pos >= r.start && pos < r.end)?.th ?? '' };
+}
+
+interface RawChoice {
+  kind: 'select' | 'radio';
+  name: string;
+  id: string | null;
+  /** 칸 설명 (label·th) */
+  label: string;
+  options: Array<{ value: string; label: string; selected: boolean }>;
+}
+
+/** 폼 안의 select 와 radio 묶음 */
+function choicesOf(form: string): RawChoice[] {
+  const { byId, rowOf } = labelsOf(form);
+  const out: RawChoice[] = [];
+  for (const s of form.matchAll(/<select([^>]*)>([\s\S]*?)<\/select>/gi)) {
+    const name = attr(s[1]!, 'name') ?? attr(s[1]!, 'id');
+    if (!name) continue;
+    const id = attr(s[1]!, 'id');
+    const options = [...s[2]!.matchAll(/<option([^>]*)>([\s\S]*?)<\/option>/gi)].map((o) => ({ value: attr(o[1]!, 'value') ?? text(o[2]!), label: text(o[2]!), selected: /\bselected\b/i.test(o[1]!) }));
+    out.push({ kind: 'select', name, id, label: (id && byId.get(id)) || rowOf(s.index!) || attr(s[1]!, 'title') || '', options });
+  }
+  const radios = new Map<string, RawChoice>();
+  for (const m of form.matchAll(/<input([^>]*)>/gi)) {
+    const tag = m[1]!;
+    if ((attr(tag, 'type') ?? '').toLowerCase() !== 'radio') continue;
+    const name = attr(tag, 'name');
+    if (!name) continue;
+    const id = attr(tag, 'id');
+    // 보기 글: <label for=id>, 아니면 바로 뒤 글자
+    const after = text(form.slice(m.index! + m[0].length).split(/<input|<\/td>|<br|<\/li>|<\/label>/i)[0] ?? '');
+    const label = (id && byId.get(id)) || after;
+    const g = radios.get(name) ?? { kind: 'radio' as const, name, id: null, label: rowOf(m.index!), options: [] };
+    g.options.push({ value: attr(tag, 'value') ?? '', label, selected: /\bchecked\b/i.test(tag) });
+    radios.set(name, g);
+  }
+  return [...out, ...radios.values()];
+}
 
 /**
  * 상호대차 신청 팝업 HTML → 보낼 폼.
  * 홈페이지는 팝업 안 "신청" 버튼의 스크립트가 폼을 보내거나($.ajax) form.submit 한다. 어느 쪽이든
  * ① 스크립트 속 *Proc.do / *Apply*.do 주소 ② form action 순으로 찾는다.
+ * 수령처 칸: 이름·id·설명(label/th)이 수령처를 뜻하거나, 보기가 도서관 이름인 select/radio.
+ * 보기가 비어 있으면(스크립트가 채움) 보기 없이 돌려주고, 신청은 홈페이지 화면으로 넘긴다.
  */
 export function parseApplyForm(html: string): ApplyForm {
-  const form = html.match(/<form[^>]*>[\s\S]*?<\/form>/)?.[0] ?? html;
-  const formTag = form.match(/<form[^>]*>/)?.[0] ?? '';
-  const attr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i'))?.[1] ?? null;
+  const form = html.match(/<form[^>]*>[\s\S]*?<\/form>/i)?.[0] ?? html;
+  const formTag = form.match(/<form[^>]*>/i)?.[0] ?? '';
   const fields: Record<string, string> = {};
-  for (const m of form.matchAll(/<input[^>]*>/g)) {
+  for (const m of form.matchAll(/<input[^>]*>/gi)) {
     const tag = m[0];
     const type = (attr(tag, 'type') ?? 'text').toLowerCase();
     const name = attr(tag, 'name');
     if (!name || ['button', 'submit', 'image', 'file', 'password'].includes(type)) continue;
-    if ((type === 'checkbox' || type === 'radio') && !/\bchecked\b/.test(tag)) continue;
+    if ((type === 'checkbox' || type === 'radio') && !/\bchecked\b/i.test(tag)) continue;
     fields[name] = attr(tag, 'value') ?? '';
   }
-  let pickupField: string | null = null;
-  let pickupOptions: ApplyForm['pickupOptions'] = [];
-  for (const s of form.matchAll(/<select([^>]*)>([\s\S]*?)<\/select>/g)) {
-    const name = attr(s[1]!, 'name') ?? attr(s[1]!, 'id');
-    if (!name) continue;
-    const opts = [...s[2]!.matchAll(/<option([^>]*)>([\s\S]*?)<\/option>/g)].map((o) => ({ value: attr(o[1]!, 'value') ?? text(o[2]!), label: text(o[2]!), selected: /\bselected\b/.test(o[1]!) }));
-    const real = opts.filter((o) => o.value);
-    // 도서관 이름이 보기에 있는 select 가 수령처 칸
-    if (!pickupField && real.some((o) => /도서관|작은|문고|꿈드림/.test(o.label))) {
-      pickupField = name;
-      pickupOptions = real.map(({ value, label }) => ({ value, label }));
-    } else {
-      const sel = opts.find((o) => o.selected) ?? real[0];
-      if (sel) fields[name] = sel.value;
-    }
+  const choices = choicesOf(form);
+  const isPickup = (c: RawChoice) => PICKUP_NAME.test(c.name) || PICKUP_NAME.test(c.id ?? '') || /수령|받으실|받을|희망\s*도서관/.test(c.label);
+  const libLike = (c: RawChoice) => c.options.filter((o) => o.value && LIB_LABEL.test(o.label)).length >= 2;
+  // 공공/작은도서관 구분: 보기에 '작은' 과 '공공'(또는 '시립') 이 같이 있고 보기 수가 적다
+  const isGroup = (c: RawChoice) => c.options.length <= 4 && c.options.some((o) => /작은/.test(o.label)) && c.options.some((o) => /공공|시립|일반/.test(o.label));
+  const group = choices.find(isGroup) ?? null;
+  const pickup = choices.find((c) => c !== group && libLike(c)) ?? choices.find((c) => c !== group && isPickup(c)) ?? null;
+  const member = choices.find((c) => c !== group && c !== pickup && isMemberChoice(c)) ?? null;
+  for (const c of choices) {
+    if (c === pickup || c === group) continue;
+    if (c.kind === 'radio') continue; // 체크된 radio 는 위에서 이미 넣음
+    const sel = c.options.find((o) => o.selected) ?? c.options.find((o) => o.value);
+    if (sel) fields[c.name] = sel.value;
   }
-  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
+  if (pickup) delete fields[pickup.name];
+  if (group) delete fields[group.name];
+  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join('\n');
   const ajax = script.match(/url\s*:\s*["']([^"']*(?:Proc|Apply|apply|Insert|insert|Save|save)[^"']*\.do[^"']*)["']/)?.[1];
   const assigned = script.match(/\.action\s*=\s*["']([^"']+\.do[^"']*)["']/)?.[1];
   const action = attr(formTag, 'action');
   const submit = ajax ?? assigned ?? (action && action !== '#' ? action : null);
+  const opts = (c: RawChoice | null) => (c ? c.options.filter((o) => o.value).map(({ value, label }) => ({ value, label })) : []);
+  // id → name (스크립트는 보통 $("#id") 로 칸을 부른다)
+  const idToName = new Map<string, string>();
+  for (const m of form.matchAll(/<(?:input|select|textarea)([^>]*)>/gi)) {
+    const id = attr(m[1]!, 'id');
+    const name = attr(m[1]!, 'name');
+    if (id && name) idToName.set(id, name);
+  }
+  const copies: Record<string, string> = {};
+  for (const [to, from] of Object.entries(scriptCopies(script))) copies[idToName.get(to) ?? to] = idToName.get(from) ?? from;
   return {
     submitUrl: submit ? absolute(submit) : null,
     method: (attr(formTag, 'method') ?? 'post').toUpperCase() === 'GET' && !ajax ? 'GET' : 'POST',
     fields,
-    pickupField,
-    pickupOptions,
+    pickupField: pickup?.name ?? null,
+    pickupOptions: opts(pickup),
+    pickupKind: pickup?.kind ?? null,
+    groupField: group?.name ?? null,
+    groupOptions: opts(group),
+    memberField: member?.name ?? null,
+    memberOptions: member ? member.options.filter((o) => o.value) : [],
+    copies,
     messages: alerts(html),
   };
 }
 
+/** 가족회원 칸: 이름이 user/member/family 쪽이거나 설명이 '가족', 보기가 사람 이름처럼 보임 */
+function isMemberChoice(c: RawChoice): boolean {
+  if (/user|member|family|mem_?no/i.test(c.name) || /가족|회원/.test(c.label)) return true;
+  const real = c.options.filter((o) => o.value);
+  return real.length > 0 && real.every((o) => looksLikePerson(o.label));
+}
+
+/** 사람 이름처럼 보이는 글자 (한글 2~4자, 도서관·기관 말이 없음) */
+export const looksLikePerson = (s: string) => /^[가-힣]{2,4}(\s*\(.{0,12}\))?$/.test(s.trim()) && !LIB_LABEL.test(s) && !/전체|선택|본인|없음|신청|부록/.test(s);
+
+/**
+ * 스크립트가 보내기 전에 칸 값을 옮기는 곳 → { 받는 칸: 읽는 칸 }.
+ * $("#a").val($("#b").val()) · $("[name=a]").val(...) · document.getElementById("a").value = …("b").value · f.a.value = f.b.value
+ * · $.ajax data: { a: $("#b").val() }
+ */
+export function scriptCopies(script: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const sel = String.raw`\$\(\s*["'](?:#([\w-]+)|(?:input|select)?\[name\s*=\s*['"]?([\w-]+)['"]?\])(?:\s+option:selected)?["']\s*\)`;
+  const getEl = String.raw`document\.getElementById\(\s*["']([\w-]+)["']\s*\)`;
+  const re1 = new RegExp(`${sel}\\.val\\(\\s*${sel}\\.val\\(\\s*\\)\\s*\\)`, 'g');
+  for (const m of script.matchAll(re1)) out[m[1] ?? m[2]!] = m[3] ?? m[4]!;
+  const re2 = new RegExp(`${getEl}\\.value\\s*=\\s*${getEl}\\.value`, 'g');
+  for (const m of script.matchAll(re2)) out[m[1]!] = m[2]!;
+  for (const m of script.matchAll(/\b\w+\.([\w-]+)\.value\s*=\s*\w+\.([\w-]+)\.value/g)) out[m[1]!] = m[2]!;
+  const data = script.match(/data\s*:\s*\{([\s\S]*?)\}/)?.[1];
+  if (data) {
+    const re3 = new RegExp(`["']?([\\w-]+)["']?\\s*:\\s*${sel}\\.val\\(\\s*\\)`, 'g');
+    for (const m of data.matchAll(re3)) {
+      const from = m[2] ?? m[3]!;
+      if (from !== m[1]) out[m[1]!] = from;
+    }
+  }
+  return out;
+}
+
 /** 수령처 이름 → 팝업 보기 값. "귀인동(꿈드림)작은도서관" ↔ "귀인동꿈드림작은도서관" 같이 괄호·공백을 무시하고 비교 */
 export function matchPickupOption(options: ApplyForm['pickupOptions'], name: string): { value: string; label: string } | null {
-  const norm = (s: string) => s.replace(/[\s()（）·.\-]/g, '').replace(/도서관$/, '');
+  const norm = (s: string) => s.replace(/[\s()（）·.\-[\]]/g, '').replace(/도서관$/, '');
   const n = norm(name);
-  return options.find((o) => norm(o.label) === n) ?? options.find((o) => norm(o.label).includes(n) || n.includes(norm(o.label))) ?? null;
+  const exact = options.filter((o) => norm(o.label) === n);
+  if (exact.length === 1) return exact[0]!;
+  const near = options.filter((o) => norm(o.label) && (norm(o.label).includes(n) || n.includes(norm(o.label))));
+  // 두 곳 이상 걸리면 애매하다 → 맞추지 않음
+  return near.length === 1 ? near[0]! : null;
+}
+
+/** 수령처를 앱이 확실히 채울 수 있나. 아니면 이유 (→ 홈페이지 신청 화면을 앱 안에서 연다) */
+export function pickupPlan(form: ApplyForm, pickupName: string): { fields: Record<string, string>; label: string } | { reason: string } {
+  if (!form.pickupField) return { reason: '신청 화면에서 수령처 칸을 찾지 못했어요' };
+  if (!form.pickupOptions.length) return { reason: '수령처 목록을 홈페이지가 나중에 불러오는 구조예요' };
+  const opt = matchPickupOption(form.pickupOptions, pickupName);
+  if (!opt) return { reason: `수령처 목록에서 '${pickupName}'을(를) 하나로 찾지 못했어요` };
+  const fields: Record<string, string> = { [form.pickupField]: opt.value };
+  // 스크립트가 수령처 값을 옮겨 담는 칸 (예: takeLibrary → aplLibCode)
+  for (const [to, from] of Object.entries(form.copies)) if (from === form.pickupField) fields[to] = opt.value;
+  // 스크립트를 못 읽었을 때: 비어 있는 숨은 칸 중 이름이 '받는/신청 도서관 코드' 쪽이면 같이 채운다 (보내는 도서관 칸은 건드리지 않음)
+  for (const [k, v] of Object.entries(form.fields)) if (!v && /apl|take|recv|recei|pickup|arriv/i.test(k) && !/give|send|own|hold/i.test(k)) fields[k] = opt.value;
+  if (form.groupField) {
+    const small = /작은|문고|꿈드림/.test(pickupName);
+    const g = form.groupOptions.find((o) => (small ? /작은/.test(o.label) : /공공|시립|일반/.test(o.label)));
+    if (!g) return { reason: '공공·작은도서관 구분 칸을 고르지 못했어요' };
+    fields[form.groupField] = g.value;
+  }
+  return { fields, label: opt.label };
+}
+
+// ---------- 폼 구조 보기 (디버그·문제 내용 복사) ----------
+
+/** 값을 가리는 칸: 회원 정보 (이름·번호·연락처·생년월일·주소·비밀번호) */
+const PERSONAL = /user|member|mem_?no|name|_nm$|^nm|tel|phone|hp|mobile|email|mail|birth|addr|card|pass|pwd|jumin|ssn|cust/i;
+export const maskValue = (name: string, value: string) => (PERSONAL.test(name) && value ? `(가림 ${value.length}자)` : value);
+
+/** 글 속 사람 이름·긴 번호 가리기: "홍길동님" → "(이름)님", 5자리 넘는 숫자 → (번호) */
+export const maskNames = (s: string) => s.replace(/[가-힣]{2,4}(?=\s*(?:님|씨))/g, '(이름)').replace(/\d{5,}/g, '(번호)');
+
+/** 스크립트 문자열 속 개인 값 가리기: 따옴표 안 사람 이름·긴 숫자·전화·메일 */
+export function maskScript(s: string): string {
+  return s
+    .replace(/(["'])([^"'\n]{0,80})\1/g, (all, q: string, v: string) => {
+      if (/\.do\b|^[#.\[]|^\w+$/.test(v) && !/^\d{5,}$/.test(v)) return all; // 주소·선택자·칸 이름
+      if (looksLikePerson(v) || /\d{5,}|\d{2,4}-\d{3,4}-\d{4}|@/.test(v)) return `${q}(가림)${q}`;
+      return all;
+    })
+    .replace(/\b\d{6,}\b/g, '(번호)')
+    .replace(/[가-힣]{2,4}(?=\s*(?:님|씨))/g, '(이름)');
+}
+
+/** 사람 이름이 보기로 들어간 칸(가족회원 등)은 '가족회원 1~n' 으로, 값(회원번호)도 가린다 */
+export function maskChoice<T extends { name: string; label: string; options: Array<{ value: string; label: string; selected: boolean }> }>(c: T): T {
+  const personal = /user|member|family|mem_?no/i.test(c.name) || /가족|회원/.test(c.label) || c.options.some((o) => o.value && looksLikePerson(o.label));
+  if (!personal) return c;
+  let n = 0;
+  return { ...c, options: c.options.map((o) => (o.value ? { value: `(가림 ${o.value.length}자)`, label: `가족회원 ${++n}`, selected: o.selected } : o)) };
+}
+
+export interface FormStructure {
+  forms: Array<{ name: string | null; id: string | null; action: string | null; method: string | null }>;
+  inputs: Array<{ name: string; type: string; value: string }>;
+  choices: Array<{ kind: 'select' | 'radio'; name: string; id: string | null; label: string; options: Array<{ value: string; label: string; selected: boolean }> }>;
+  /** 스크립트 속 함수 이름 */
+  functions: string[];
+  /** 스크립트·폼 속 .do 주소 */
+  urls: string[];
+  alerts: string[];
+  /** 보내기·확인과 관련된 스크립트 함수 본문 (개인 값 가림) */
+  sendScripts: string[];
+  /** 표 머리글·목록 모양 요약 (내 서재 화면 확인용) */
+  tables: string[];
+}
+
+/** function 이름(...) { ... } 본문 (중괄호 짝 맞추기) */
+function functionBodies(script: string): Array<{ name: string; body: string }> {
+  const out: Array<{ name: string; body: string }> = [];
+  for (const m of script.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/g)) {
+    let depth = 0;
+    let i = m.index! + m[0].length - 1;
+    for (; i < script.length; i++) {
+      if (script[i] === '{') depth++;
+      else if (script[i] === '}' && --depth === 0) break;
+    }
+    out.push({ name: m[1]!, body: script.slice(m.index!, i + 1) });
+  }
+  return out;
+}
+
+/** 화면의 폼 구조 (회원 정보 값은 가림, 도서관 이름·코드·책 정보는 그대로) */
+export function describeForm(html: string): FormStructure {
+  const forms = [...html.matchAll(/<form([^>]*)>/gi)].map((m) => ({ name: attr(m[1]!, 'name'), id: attr(m[1]!, 'id'), action: attr(m[1]!, 'action'), method: attr(m[1]!, 'method') }));
+  const inputs = [...html.matchAll(/<input([^>]*)>/gi)]
+    .map((m) => ({ name: attr(m[1]!, 'name') ?? attr(m[1]!, 'id') ?? '', type: (attr(m[1]!, 'type') ?? 'text').toLowerCase(), value: attr(m[1]!, 'value') ?? '' }))
+    .filter((i) => i.name && i.type !== 'radio')
+    .map((i) => ({ ...i, value: i.type === 'password' ? '' : maskValue(i.name, i.value) }));
+  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).join('\n');
+  const functions = [...new Set([...script.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]!))];
+  const urls = [...new Set([...html.matchAll(/["'(]((?:https?:\/\/[^"'\s)]+)?\/[\w\-./]+\.do)(?:\?[^"'\s)]*)?/g)].map((m) => m[1]!))];
+  const sendScripts = functionBodies(script)
+    .filter((f) => /\.do|ajax|submit|\.val\(|\.value/.test(f.body))
+    .map((f) => maskScript(f.body).slice(0, 2500))
+    .slice(0, 6);
+  const tables = [...html.matchAll(/<table[\s\S]*?<\/table>/gi)].map((t, i) => {
+    const heads = [...t[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((m) => text(m[1]!)).filter(Boolean);
+    const rows = (t[0].match(/<tr[\s>]/gi) ?? []).length;
+    return `표${i + 1}: 머리글 [${heads.join(' | ') || '없음'}] 줄 ${rows}`;
+  });
+  const listClasses = [...new Set([...html.matchAll(/<(?:li|div|dl)[^>]*class="([^"]*(?:book|list|item|loan|info)[^"]*)"/gi)].map((m) => m[1]!))].slice(0, 12);
+  if (listClasses.length) tables.push(`목록 class: ${listClasses.join(', ')}`);
+  return { forms, inputs, choices: choicesOf(html).map(maskChoice), functions, urls, alerts: alerts(html).map(maskNames), sendScripts, tables };
+}
+
+export function formStructureText(step: string, s: FormStructure): string {
+  const lines = [`[폼 구조: ${step}]`];
+  for (const f of s.forms) lines.push(`form name=${f.name ?? '-'} id=${f.id ?? '-'} action=${f.action ?? '-'} method=${f.method ?? '-'}`);
+  for (const i of s.inputs) lines.push(`input ${i.type} ${i.name}=${i.value}`);
+  for (const c of s.choices) {
+    lines.push(`${c.kind} ${c.name}${c.id ? `#${c.id}` : ''}${c.label ? ` (${c.label})` : ''}: ${c.options.length ? '' : '보기 없음'}`);
+    for (const o of c.options.slice(0, 60)) lines.push(`  ${o.selected ? '*' : '-'} ${o.value} = ${o.label}`);
+  }
+  if (s.functions.length) lines.push(`함수: ${s.functions.join(', ')}`);
+  if (s.urls.length) lines.push(`주소: ${s.urls.join(', ')}`);
+  if (s.alerts.length) lines.push(`알림창: ${s.alerts.join(' / ')}`);
+  for (const t of s.tables) lines.push(t);
+  for (const f of s.sendScripts) lines.push(`스크립트:\n${f}`);
+  return lines.join('\n');
 }
 
 export interface ApplyResult {

@@ -73,6 +73,10 @@ export interface Settings {
   activeAccountId: string | null;
   /** 시험 모드: 신청 직전까지만 하고 보낼 내용을 보여준다. 처음엔 켜져 있음 */
   testMode: boolean;
+  /** 디버그 모드: 도서관 요청 기록(최근 50건)·폼 구조를 이 폰에 남긴다. 끄면 기록을 지운다 */
+  debug: boolean;
+  /** 시험 모드 기본값을 '꺼짐'으로 바꾼 뒤 한 번 정리했는지 (0.3.2x) */
+  testModeReset?: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -85,7 +89,9 @@ const DEFAULT_SETTINGS: Settings = {
   homeMemo: '',
   routineWeekday: null,
   activeAccountId: null,
-  testMode: true,
+  testMode: false,
+  debug: false,
+  testModeReset: true,
 };
 
 /** 신청 기록 한 건 (앱 안에서 신청했을 때의 결과, 시험 모드 포함) */
@@ -107,7 +113,14 @@ export class Repo {
   }
 
   settings(): Settings {
-    return { ...DEFAULT_SETTINGS, ...(this.store.get<Partial<Settings>>('settings') ?? {}) };
+    const saved = this.store.get<Partial<Settings>>('settings');
+    // 시험 모드는 이제 기본 꺼짐: 예전 판에서 켜진 채 저장된 값은 업데이트 뒤 한 번 끈다 (그 뒤 사용자가 켜면 그대로)
+    if (saved && !saved.testModeReset) {
+      saved.testMode = false;
+      saved.testModeReset = true;
+      this.store.set('settings', saved);
+    }
+    return { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
   }
   saveSettings(patch: Partial<Settings>): Settings {
     const next = { ...this.settings(), ...patch };

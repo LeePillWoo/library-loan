@@ -1,6 +1,7 @@
 // 첫 실사용 대비 진단: 로그인 후 화면(신청 팝업·내 서재·신청 결과)의 "구조"만 뽑는다.
 // 값(이름·회원번호·책 제목·날짜 등)은 넣지 않는다. 폼 칸 이름, 보기 이름, 표 머리글, 응답 종류·길이만.
 // 사용자가 "문제 내용 복사"로 채팅에 붙여 주면 파서를 실제 구조에 맞게 고친다.
+import { looksLikePerson, maskNames } from './anyang-mypage.ts';
 import { text } from './html.ts';
 
 export interface PageShape {
@@ -97,9 +98,14 @@ export function describePage(step: string, url: string, status: number, body: st
     });
   }
   for (const s of body.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)) {
+    const name = s[1]!.match(/\bname=["']?([^"'\s>]+)/i)?.[1] ?? '(이름 없음)';
+    const opts = [...s[2]!.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map((o) => ({ value: o[1]!.match(/\bvalue=["']([^"']*)["']/i)?.[1] ?? '', label: label(o[2]!) }));
+    // 가족회원처럼 사람 이름이 보기인 칸은 '가족회원 n' 으로 (도서관 이름은 그대로)
+    const personal = /user|member|family|mem_?no/i.test(name) || opts.some((o) => o.value && looksLikePerson(o.label));
+    let n = 0;
     shape.selects.push({
-      name: s[1]!.match(/\bname=["']?([^"'\s>]+)/i)?.[1] ?? '(이름 없음)',
-      options: [...s[2]!.matchAll(/<option\b[^>]*>([\s\S]*?)<\/option>/gi)].map((o) => label(o[1]!)).slice(0, 40),
+      name,
+      options: opts.map((o) => (personal && o.value ? `가족회원 ${++n}` : `${o.value ? `${mask(o.value)}=` : ''}${o.label}`)).slice(0, 60),
     });
   }
   for (const t of body.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
@@ -113,7 +119,7 @@ export function describePage(step: string, url: string, status: number, body: st
   }
   const scripts = [...body.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]!).join('\n');
   shape.scriptUrls = [...new Set([...scripts.matchAll(/["']([^"'\s]*\.do)\b/g)].map((m) => pathOnly(m[1]!)))].slice(0, 20);
-  shape.messages = [...body.matchAll(/alert\(\s*["']([^"']{1,120})["']\s*\)/g)].map((m) => mask(m[1]!)).slice(0, 10);
+  shape.messages = [...body.matchAll(/alert\(\s*["']([^"']{1,120})["']\s*\)/g)].map((m) => mask(maskNames(m[1]!))).slice(0, 10);
   return shape;
 }
 

@@ -5,6 +5,10 @@ import {
   alerts,
   isLoginRequired,
   matchPickupOption,
+  describeForm,
+  formStructureText,
+  pickupPlan,
+  scriptCopies,
   parseApplyForm,
   parseApplyResult,
   parseInterloans,
@@ -168,5 +172,53 @@ describe('홈 요약', async () => {
     expect(dLabel('2026-12-19', '2026-12-22')).toBe('D-3');
     expect(dLabel('2026-12-19', '2026-12-19')).toBe('오늘');
     expect(dLabel('2026-12-19', '2026-12-17')).toBe('연체 2일');
+  });
+});
+
+describe('신청 팝업 (실기기 구조: takeLibrary + aplLibCode + 가족회원)', () => {
+  const html = fx('apply-popup-anyang.html');
+  const form = parseApplyForm(html);
+  it('받을 도서관 칸과 스크립트가 옮겨 담는 숨은 칸을 찾는다', () => {
+    expect(form.submitUrl).toBe('https://lib.anyang.go.kr/mutual/mutualLoanApplyPopProc.do');
+    expect(form.pickupField).toBe('takeLibrary');
+    expect(form.copies).toEqual({ aplLibCode: 'takeLibrary' });
+    expect(form.fields).toMatchObject({ regNo: 'EM0000156205', bookKey: '85012187', giveLibCode: 'MA', appendixYn: 'N' });
+    expect(form.fields).not.toHaveProperty('takeLibrary');
+  });
+  it('수령처: 괄호 뒤 공백도 무시하고 맞추고, aplLibCode 도 같이 채운다 (보내는 도서관은 그대로)', () => {
+    const p = pickupPlan(form, '귀인동(꿈드림)작은도서관');
+    expect(p).toEqual({ fields: { takeLibrary: 'SA56', aplLibCode: 'SA56' }, label: '귀인동(꿈드림) 작은도서관' });
+  });
+  it('스크립트를 못 읽어도 빈 aplLibCode 는 채운다', () => {
+    const noScript = parseApplyForm(html.replace(/<script>[\s\S]*<\/script>/, ''));
+    expect(noScript.copies).toEqual({});
+    expect(pickupPlan(noScript, '귀인동(꿈드림)작은도서관')).toMatchObject({ fields: { takeLibrary: 'SA56', aplLibCode: 'SA56' } });
+  });
+  it('가족회원: 누구 이름으로 (기본 = 선택된 사람)', () => {
+    expect(form.memberField).toBe('searchUserNo');
+    expect(form.memberOptions.map((o) => o.selected)).toEqual([true, false, false]);
+    expect(form.fields.searchUserNo).toBe('900001');
+  });
+  it('수령처 목록이 비었거나(스크립트가 채움) 애매하면 앱이 채우지 않는다', () => {
+    const empty = parseApplyForm(html.replace(/<option value="[^"]+">[^<]+<\/option>/g, ''));
+    expect(pickupPlan(empty, '귀인동(꿈드림)작은도서관')).toEqual({ reason: '수령처 목록을 홈페이지가 나중에 불러오는 구조예요' });
+    expect('reason' in pickupPlan(form, '작은도서관')).toBe(true);
+    expect('reason' in pickupPlan(form, '평촌도서관')).toBe(true);
+  });
+  it('폼 구조 복사: 도서관 이름·코드는 그대로, 가족 이름·회원번호는 가림', () => {
+    const t = formStructureText('apply-popup', describeForm(html));
+    expect(t).toContain('SA56 = 귀인동(꿈드림) 작은도서관');
+    expect(t).toContain('select searchUserNo#searchUserNo (가족회원 신청)');
+    expect(t).toContain('가족회원 1');
+    expect(t).not.toMatch(/홍길동|홍길순|홍동이|900001|900002/);
+    expect(t).toContain('mutualLoanApplyPopProc.do');
+    expect(t).toContain('$("#aplLibCode").val($("#takeLibrary").val());');
+    expect(t).toMatch(/표1: 머리글 \[신청도서 \| 보내는도서관 \| 받을 도서관 \| 부록신청 \| 가족회원 신청\]/);
+  });
+  it('scriptCopies: 여러 꼴', () => {
+    expect(scriptCopies(`document.getElementById("a").value = document.getElementById("b").value;`)).toEqual({ a: 'b' });
+    expect(scriptCopies(`frm.a.value = frm.b.value;`)).toEqual({ a: 'b' });
+    expect(scriptCopies(`$("input[name=a]").val($("#b option:selected").val())`)).toEqual({ a: 'b' });
+    expect(scriptCopies(`$.ajax({url:"/x.do", data: { aplLibCode: $("#takeLibrary").val(), regNo: $("#regNo").val() }})`)).toEqual({ aplLibCode: 'takeLibrary' });
   });
 });
