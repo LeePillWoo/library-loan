@@ -3,12 +3,13 @@
 // 그리고 할 수 있는 일(상호대차·무인예약대출·대출예약·의왕 예약·읽을 목록 담기·직접 빌리러 가기).
 // 값 고르기는 src/core/bookinfo.ts(순수 함수), 실제 신청은 main.ts 의 기존 확인 화면(사용자가 '신청'을 눌러야 보냄).
 // 다른 기능이 버튼 동작을 바꾸려면 bookInfoHooks 에 함수를 넣는다 (없으면 main.ts 가 준 기본 동작).
-import { actionLabel, bookActions, pubLine, statusRows, type BookAction, type BookActionKind, type StatusRow } from '../../src/core/bookinfo.ts';
+import { actionLabel, bookActions, minorLabel, pubLine, statusRows, type BookAction, type BookActionKind, type StatusRow } from '../../src/core/bookinfo.ts';
 import { titleKey } from '../../src/core/account.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Availability } from './api.ts';
 import { mascot } from './mascot.ts';
+import { readingStatusLine } from '../../src/core/loanrule.ts';
 
 /** 누른 곳에서 아는 만큼 (내 서재는 제목뿐) */
 export interface BookRef {
@@ -200,14 +201,19 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
   const { rows, hiddenNotOwned } = statusRows(a.holdings, ctx.myLibraryIds(), ctx.today());
   const btn = (x: BookAction, i: number) =>
     `<div class="bi-act"><button class="btn ${x.primary ? 'primary wide' : ''}" data-bi-act="${i}">${x.kind === 'addReading' ? icon('plus') : ''}${esc(actionLabel(x, ctx.libName))}${x.kind === 'walkIn' ? ` ${icon('pin')}` : ''}</button>${x.note && !x.primary ? `<small class="meta">${esc(x.note)}</small>` : ''}</div>`;
+  // 읽을 목록 책: 큰 버튼(상호대차) 아래 '다른 방법' 한 줄(작은 링크, 좁으면 줄바꿈). 없으면 줄 자체를 안 그림
+  const indexed = actions.map((x, i) => ({ x, i }));
+  const big = indexed.filter(({ x }) => !x.minor);
+  const minor = indexed.filter(({ x }) => x.minor);
   const anyangRows = rows.filter((r) => r.city === 'anyang');
   const uiwangRows = rows.filter((r) => r.city === 'uiwang');
   const list = (title: string, rs: StatusRow[], empty: string) =>
     `<h3 class="sheet-sub">${title}</h3><ul class="lib-list bi-libs">${rs.map((r) => rowHtml(r, a.pickupId, ctx)).join('') || `<li class="lib-row empty">${empty}</li>`}</ul>`;
   return `${head}
     <p class="summary">${esc(summary(a, !!reading))}</p>
-    ${reading ? `<p class="meta">읽을 목록 책${reading.needBy ? ` · 수업 ${md(reading.needBy)}` : ''} · 대출중이면 예약 대신 반납예정일 뒤에 다시 확인해요</p>` : ''}
-    ${actions.length ? `<div class="bi-actions">${actions.map(btn).join('')}</div>` : ''}
+    ${reading ? `<p class="meta">읽을 목록 책${reading.needBy ? ` · 수업 ${md(reading.needBy)}` : ''} · ${esc(reading.via ? readingStatusLine(reading, ctx.today()) : '자동 신청은 상호대차만, 대출중이면 반납예정일 뒤에 다시 확인해요')}</p>` : ''}
+    ${big.length ? `<div class="bi-actions">${big.map(({ x, i }) => btn(x, i)).join('')}</div>` : ''}
+    ${minor.length ? `<p class="bi-other"><span class="meta">다른 방법</span>${minor.map(({ x, i }) => `<button class="link inline" type="button" data-bi-act="${i}">${esc(minorLabel(x, ctx.libName))}</button>`).join('')}</p>` : ''}
     ${list('안양 도서관', anyangRows, '내 도서관에는 없어요')}
     ${a.uiwangChecked ? list('의왕 도서관', uiwangRows, '의왕 도서관에도 없어요') : '<p class="meta">의왕은 안양에서 못 빌릴 때만 찾아봐요</p>'}
     ${hiddenNotOwned ? `<p class="meta">내 도서관이 아닌 미소장 ${hiddenNotOwned}곳은 뺐어요</p>` : ''}

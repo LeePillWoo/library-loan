@@ -12,7 +12,7 @@ import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
 import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
 import { appliedNotice, dedupe, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
-import { loanRule, recheckLine } from '../../src/core/loanrule.ts';
+import { loanRule, readingStatusLine, recheckLine } from '../../src/core/loanrule.ts';
 import { noticeId } from './background.ts';
 import { appliedBooks, runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
@@ -1586,7 +1586,7 @@ function readingItemHtml(i: ReadingItem) {
     <button class="check" data-ri="done" data-id="${i.id}" aria-label="${i.done ? '다 읽음 취소' : '다 읽음'}" aria-pressed="${!!i.done}">${i.done ? icon('check') : ''}</button>
     <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'info'}" data-id="${i.id}" role="button" tabindex="0"><b>${esc(i.title.trim() || '(제목 없음)')}</b>${
       i.needsChoice && !i.done ? `<small class="warn-line">확인 필요 · ${esc(i.needsChoice)}</small>` : ''
-    }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${!i.done && recheckLine(i.recheck, today()) ? `<small class="${i.recheck?.state === 'available' ? 'ok-line' : ''}">${esc(recheckLine(i.recheck, today())!)}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
+    }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${!i.done && readingStatusLine(i, today()) ? `<small class="${i.via || i.recheck?.state === 'available' ? 'ok-line' : ''}">${esc(readingStatusLine(i, today())!)}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
     <span class="item-tools">
       <button class="icon-btn" data-ri="up" data-id="${i.id}" aria-label="위로">${icon('up')}</button>
       <button class="icon-btn" data-ri="down" data-id="${i.id}" aria-label="아래로">${icon('down')}</button>

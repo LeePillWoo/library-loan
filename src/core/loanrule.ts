@@ -4,7 +4,9 @@
 //    - 대출중 → 앱 안 도서예약 (1인 2권)
 //    - 없음 → 버튼 없음
 // B. 읽을 목록 책 (목표는 상호대차로 받는 곳에서 받기)
-//    - 예약은 보이지 않는다
+//    - 자동 신청·자동 재확인은 상호대차만 (예약 안 씀)
+//    - 사람이 책 정보 시트를 열었을 때만 큰 버튼(상호대차) 아래 작은 '다른 방법' 줄: 무인예약대출·대출예약·직접 빌리러 가기 (가능한 것만)
+//    - 무인예약대출·대출예약을 하면 그 책은 via 로 표시하고 자동 상호대차·다시 확인에서 뺀다 (중복 신청 방지)
 //    - 신청일이 지났는데 안양에 대출가능이 없으면: 가장 빠른 반납예정일 다음 날부터 다시 확인 (반납예정일이 없거나 지났으면 매일).
 //      백그라운드 하루 동기화(12시간마다 깸)에 얹는다 — 따로 사이트를 자주 묻지 않는다
 //    - 대출가능이 되면: 자동 신청 켠 계정이면 바로 상호대차, 아니면 '지금 신청하세요' 알림
@@ -12,6 +14,7 @@
 // '반납되면 알려줘' 목록과 합친다: 읽을 목록 책은 자동(다시 확인), 다른 책은 손으로 넣은 감시.
 import { isRegularClosedDay, isTemporarilyClosed, libraryById } from './libraries.ts';
 import type { LibraryHolding } from './types.ts';
+import { titleKey } from './account.ts';
 
 export type AnyangState = 'available' | 'onLoan' | 'none';
 
@@ -27,6 +30,11 @@ const dow = (iso: string) => {
 
 /** 의왕 무인예약 기기가 있는 도서관 */
 export const UNMANNED_LIBRARY_IDS = ['uiwang-naeson', 'uiwang-global'];
+
+/** 예약할 수 있는 의왕 도서관 (대출중, 작은도서관 제외) */
+export function uwReservable(holdings: LibraryHolding[]): string[] {
+  return holdings.filter((h) => libraryById(h.libraryId)?.city === 'uiwang' && h.state === 'onLoan' && libraryById(h.libraryId)?.kind !== 'small').map((h) => h.libraryId);
+}
 
 /** 안양 도서관들 상태 요약 + 가장 빠른 (오늘 이후) 반납예정일 */
 export function anyangSummary(holdings: LibraryHolding[], today: string): { state: AnyangState; due: string | null } {
@@ -108,7 +116,7 @@ export interface LoanRule {
   primary: 'interloan' | 'unmanned' | 'reserve' | 'recheck' | 'none';
   /** 무인예약 칩을 버튼으로 (대출가능한 기기 도서관) */
   unmanned: string[];
-  /** 예약 칩을 버튼으로 (대출중인 의왕 도서관). 읽을 목록 책은 비움 */
+  /** 예약 칩을 버튼으로 (대출중인 의왕 도서관). 읽을 목록 책은 비움 (책 정보 시트의 '다른 방법' 줄은 bookActions 가 따로 고름) */
   reserve: string[];
   /** 반납되면: 읽을 목록 = 자동 다시 확인, 아니면 손으로 감시 */
   watch: 'auto' | 'manual' | null;
@@ -121,7 +129,7 @@ export function loanRule(i: LoanRuleInput): LoanRule {
   const a = anyangSummary(i.holdings, i.today);
   const uw = i.holdings.filter((h) => libraryById(h.libraryId)?.city === 'uiwang');
   const unmanned = uw.filter((h) => h.state === 'available' && UNMANNED_LIBRARY_IDS.includes(h.libraryId)).map((h) => h.libraryId);
-  const reserve = i.reading ? [] : uw.filter((h) => h.state === 'onLoan' && libraryById(h.libraryId)?.kind !== 'small').map((h) => h.libraryId);
+  const reserve = i.reading ? [] : uwReservable(i.holdings);
   const deadline = i.reading ? deadlineRisk(i.needBy, i.today, { closed: closedFor(i.pickupId ?? null) }) : null;
   let primary: LoanRule['primary'];
   if (i.reading) primary = a.state === 'available' ? 'interloan' : a.state === 'onLoan' ? 'recheck' : 'none';
@@ -140,12 +148,12 @@ export function loanRule(i: LoanRuleInput): LoanRule {
 
 /** 이 책을 다시 확인할 차례인지: 읽을 목록·ISBN 있음·안 읽음·판 고르기 아님·아직 신청 안 됨, 그리고 (신청일이 지났거나 이미 다시 확인 중) */
 export function needsRecheck(
-  item: { isbn13?: string | null; done?: boolean; needsChoice?: string | null; week?: string | null; recheck?: Recheck | null },
+  item: { isbn13?: string | null; done?: boolean; needsChoice?: string | null; week?: string | null; recheck?: Recheck | null; via?: ReadingVia | null },
   today: string,
   applyDateOfWeek: (week: string) => string,
   applied: boolean,
 ): boolean {
-  if (applied || item.done || !item.isbn13 || item.needsChoice) return false;
+  if (applied || item.done || !item.isbn13 || item.needsChoice || item.via) return false;
   if (item.recheck) return true;
   return !!item.week && applyDateOfWeek(item.week) < today;
 }
@@ -156,4 +164,40 @@ export function recheckDue(r: Recheck | null | undefined, now: Date): boolean {
   const today = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
   if (r.next > today) return false;
   return !r.checkedAt || now.getTime() - Date.parse(r.checkedAt) > 10 * 3600_000;
+}
+
+// ---------- 읽을 목록 책을 상호대차 말고 다른 방법으로 받기로 했을 때 ----------
+
+/** 사람이 고른 다른 방법 (무인예약대출·대출예약). 있으면 자동 상호대차·다시 확인 대상이 아니다 */
+export type ReadingVia = 'unmanned' | 'reservation';
+
+/** 자동 상호대차(주간 자동 신청) 대상인지 */
+export const autoInterloanTarget = (item: { via?: ReadingVia | null }) => !item.via;
+
+/**
+ * 신청 성공 기록(무인예약·대출예약)이 생기면 같은 책(ISBN 또는 제목)인 안 읽은 읽을 목록 항목에 방법을 적는다.
+ * 바뀐 게 없으면 null. 다시 확인(recheck)은 끝낸다.
+ */
+export function markReadingVia<T extends { title: string; isbn13?: string | null; done?: boolean; via?: ReadingVia | null; viaAt?: string | null; recheck?: Recheck | null }>(
+  items: T[],
+  e: { title: string; isbn13?: string | null; ok: boolean; test?: boolean; kind: string; at: string },
+): T[] | null {
+  if (!e.ok || e.test || (e.kind !== 'unmanned' && e.kind !== 'reservation')) return null;
+  const via = e.kind as ReadingVia;
+  const key = titleKey(e.title);
+  let changed = false;
+  const out = items.map((i) => {
+    if (i.done || i.via === via) return i;
+    const same = (e.isbn13 && i.isbn13 === e.isbn13) || (!!key && titleKey(i.title) === key);
+    if (!same) return i;
+    changed = true;
+    return { ...i, via, viaAt: e.at.slice(0, 10), recheck: null };
+  });
+  return changed ? out : null;
+}
+
+/** 읽을 목록 카드 한 줄: 다른 방법으로 받기로 했으면 그 말, 아니면 다시 확인 줄 */
+export function readingStatusLine(i: { via?: ReadingVia | null; viaAt?: string | null; recheck?: Recheck | null }, today: string): string | null {
+  if (i.via) return `${i.via === 'unmanned' ? '무인예약대출로' : '대출예약으로'} 신청함${i.viaAt ? ` (${md(i.viaAt)})` : ''} · 자동 상호대차 안 해요`;
+  return recheckLine(i.recheck, today);
 }

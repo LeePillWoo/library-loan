@@ -895,3 +895,7 @@ input, select, textarea { max-width: 100%; }
 .academy .row-between .grow { flex: 1; margin: 0; }
 .bbadges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .bbadges .tag { margin-left: 0; }
+/* 책 정보 시트 · 읽을 목록 책: 큰 버튼 아래 '다른 방법' 한 줄 (작은 링크, 좁으면 줄바꿈, 터치 44px) */
+.bi-other { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; margin: 0 0 4px; padding: 0 2px; min-width: 0; }
+.bi-other > .meta { margin-right: -4px; font-size: 0.8125rem; }
+.bi-other .link { white-space: normal; text-align: left; justify-content: flex-start; min-width: 0; max-width: 100%; }

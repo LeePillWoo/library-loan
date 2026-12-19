@@ -1,9 +1,10 @@
 // 책 정보 팝업(web/src/bookinfo.ts)에 들어갈 값 (순수 함수).
 // 판 표시, 도서관별 상태 줄(대출가능/대출중·반납예정일/미소장·청구기호), 할 수 있는 일(상호대차·무인예약대출·대출예약·읽을 목록·직접 빌리기).
-// 할 일 고르는 규칙은 검색 결과 화면과 같다: advice(규정) + loanRule(읽을 목록 책은 예약 숨김, 의왕 기기 도서관은 무인예약) + walkInGuide.
+// 할 일 고르는 규칙은 검색 결과 화면과 같다: advice(규정) + loanRule(의왕 기기 도서관은 무인예약) + walkInGuide.
+// 읽을 목록 책: 큰 버튼은 상호대차(받는 곳에 있으면 직접 빌리기) 하나, 나머지는 작은 '다른 방법' 줄(minor)로만.
 import { EDITION_WORDS } from './batch.ts';
 import { libraryById } from './libraries.ts';
-import { loanRule } from './loanrule.ts';
+import { loanRule, uwReservable } from './loanrule.ts';
 import { sortByMyLibraries } from './sort.ts';
 import type { Advice, CopyRef, HoldingState, LibraryHolding } from './types.ts';
 import { walkInGuide } from './walkin.ts';
@@ -93,6 +94,8 @@ export interface BookAction {
   primary: boolean;
   /** 버튼 아래 작은 글 */
   note: string | null;
+  /** 읽을 목록 책의 '다른 방법' 한 줄에 작은 링크로 (무인예약대출·대출예약·직접 빌리러 가기) */
+  minor: boolean;
 }
 
 export interface ActionInput {
@@ -115,18 +118,17 @@ export function bookActions(i: ActionInput): BookAction[] {
   const rule = loanRule({ holdings: i.holdings, reading: !!i.reading, needBy: i.reading?.needBy ?? null, today: i.today, pickupId: i.pickupId });
   const out: BookAction[] = [];
   const add = (kind: BookActionKind, libraryId: string | null, note: string | null = null) => {
-    if (!out.some((a) => a.kind === kind)) out.push({ kind, libraryId, primary: false, note });
+    if (!out.some((a) => a.kind === kind)) out.push({ kind, libraryId, primary: false, note, minor: false });
   };
   if (adv.kind === 'walkIn') add('walkIn', adv.libraryId, '받는 곳에 있어서 상호대차가 필요 없어요');
   if (adv.kind === 'interloan') add('interloan', byMine(adv.sourceLibraryIds, i.myLibraryIds)[0] ?? null);
   if (i.native && rule.unmanned[0]) add('unmanned', rule.unmanned[0], '의왕 무인예약대출 기기에서 찾아요');
-  // 읽을 목록 책은 예약하지 않는다 (반납예정일 뒤 다시 확인해서 상호대차)
-  if (!i.reading) {
-    if (adv.kind === 'reserveAtPickup') add('reservation', adv.pickupId, '대출중이라 예약해요');
-    else if (adv.kind === 'reserveOrWatch' && !adv.watchOnly && adv.reservableLibraryIds.length) add('reservation', byMine(adv.reservableLibraryIds, i.myLibraryIds)[0]!, '대출중이라 예약해요');
-    // 의왕 예약은 안양에서 빌릴 데가 없고 무인예약도 안 될 때만
-    if (i.native && rule.reserve[0] && rule.anyang !== 'available' && !rule.unmanned.length) add('uwReserve', rule.reserve[0], '의왕 도서관에 예약해요');
-  }
+  // 읽을 목록 책도 사람이 고르면 예약할 수 있다 (자동은 상호대차만, 아래에서 작은 줄로)
+  if (adv.kind === 'reserveAtPickup') add('reservation', adv.pickupId, '대출중이라 예약해요');
+  else if (adv.kind === 'reserveOrWatch' && !adv.watchOnly && adv.reservableLibraryIds.length) add('reservation', byMine(adv.reservableLibraryIds, i.myLibraryIds)[0]!, '대출중이라 예약해요');
+  // 의왕 예약은 안양에서 빌릴 데가 없고 무인예약도 안 될 때만
+  const uwRes = i.reading ? uwReservable(i.holdings) : rule.reserve;
+  if (i.native && uwRes[0] && rule.anyang !== 'available' && !rule.unmanned.length) add('uwReserve', uwRes[0], '의왕 도서관에 예약해요');
   // 직접 빌리러 가기: 안양·의왕에 대출가능한 곳이 있으면 (받는 곳이면 위에서 이미)
   const walk = walkInGuide(i.holdings, i.myLibraryIds, new Date(`${i.today}T12:00:00`));
   if ((walk.kind === 'anyang' || walk.kind === 'uiwang') && walk.libraryId) {
@@ -134,8 +136,24 @@ export function bookActions(i: ActionInput): BookAction[] {
     add('walkIn', walk.libraryId, walk.kind === 'uiwang' ? '안양 회원증이면 의왕 도서관에서 책이음 회원 등록을 먼저 해요' : call ? `청구기호 ${call}` : null);
   }
   if (!i.reading) add('addReading', null);
+  if (i.reading) {
+    // 큰 버튼은 상호대차(또는 받는 곳에 있어 바로 빌리기) 하나뿐. 나머지는 '다른 방법' 줄
+    const main = out.find((a) => a.kind === 'interloan') ?? (adv.kind === 'walkIn' ? out.find((a) => a.kind === 'walkIn') : undefined);
+    for (const a of out) {
+      a.primary = a === main;
+      a.minor = a !== main;
+    }
+    return [...(main ? [main] : []), ...out.filter((a) => a !== main)];
+  }
   if (out[0] && out[0].kind !== 'addReading') out[0].primary = true;
   return out;
+}
+
+/** '다른 방법' 줄의 짧은 글: "무인예약대출 (내손)" (도서관 이름은 '의왕 '·'도서관…' 을 뗀 짧은 이름) */
+export function minorLabel(a: BookAction, libName: (id: string) => string): string {
+  const name = a.libraryId ? libName(a.libraryId).replace(/^의왕\s*/, '').replace(/\s*(작은)?도서관.*$/, '') || libName(a.libraryId) : '';
+  const what = { interloan: '상호대차', unmanned: '무인예약대출', reservation: '대출예약', uwReserve: '의왕 예약', walkIn: '직접 빌리러 가기', addReading: '읽을 목록' }[a.kind];
+  return name ? `${what} (${name})` : what;
 }
 
 /** 버튼 글 (도서관 이름은 화면이 넣어 줌) */
