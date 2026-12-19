@@ -21,7 +21,9 @@ import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
 import { curriculumBooks, parseCurriculum } from '../../src/core/curriculum.ts';
 import { needPlan } from '../../src/core/needby.ts';
-import { batchActive, renderBatch, startBatch, type BatchCtx } from './batch-ui.ts';
+import { batchActive, cancelBatch, renderBatch, startBatch, type BatchCtx } from './batch-ui.ts';
+import { App } from '@capacitor/app';
+import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, timelineSheet } from './academy-ui.ts';
 import { backupFileName, parseBackup } from '../../src/core/backup.ts';
 import { DEFAULT_AUTO_APPLY, canEnableAutoApply, type AutoApplySettings } from '../../src/core/autoapply.ts';
@@ -2657,6 +2659,56 @@ window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
 });
+
+// ---------- 안드로이드 뒤로가기 (web/src/back.ts) ----------
+// 펼친 상세(<details>)는 연 순서대로 기억해 두고, 뒤로가기는 마지막에 연 것 하나만 닫는다
+const openedDetails: HTMLDetailsElement[] = [];
+document.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement) || d.closest('dialog')) return;
+    const i = openedDetails.indexOf(d);
+    if (i >= 0) openedDetails.splice(i, 1);
+    if (d.open) openedDetails.push(d);
+  },
+  true,
+);
+let lastBackAt = 0;
+function onBack() {
+  while (openedDetails.length && (!openedDetails[openedDetails.length - 1]!.open || !openedDetails[openedDetails.length - 1]!.isConnected)) openedDetails.pop();
+  const now = Date.now();
+  const depth = search.chosen ? 2 : search.candidates ? 1 : 0;
+  const step = backStep({ sheetOpen: $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
+  if (step === 'closeSheet') return closeSheet();
+  if (step === 'closeDetails') {
+    openedDetails.pop()!.open = false;
+    return;
+  }
+  if (step === 'leaveBatch') {
+    if (!confirm('찾은 책을 담지 않고 닫을까요?')) return;
+    cancelBatch();
+    document.body.classList.remove('has-batch');
+    return render();
+  }
+  if (step === 'searchUp') {
+    // 책 상세 → (후보가 여럿이면) 후보 목록 → 처음
+    if (search.chosen && search.candidates && search.candidates.length > 1) Object.assign(search, { chosen: null, availability: null, selectedLib: null, error: null });
+    else Object.assign(search, { chosen: null, availability: null, candidates: null, selectedLib: null, error: null });
+    render();
+    return window.scrollTo(0, 0);
+  }
+  if (step === 'homeTab') {
+    location.hash = '#search';
+    return;
+  }
+  if (step === 'confirmExit') {
+    lastBackAt = now;
+    return toast('한 번 더 누르면 종료해요');
+  }
+  void App.exitApp();
+}
+if (isNative()) void App.addListener('backButton', () => onBack());
 ensureDefaults();
 setDebug(repo.settings().debug);
 // 첫 화면은 폰에 저장된 마지막 데이터로 바로 그린다. 네트워크는 그린 뒤에 차례로(아래 later)
