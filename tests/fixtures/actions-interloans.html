@@ -1,0 +1,38 @@
+<!-- 가짜 데이터: 상호대차조회 목록형 + 취소(숨은 칸 채우고 폼 serialize) 구조만 흉내 -->
+<a href="/intro/logout.do">로그아웃</a>
+<form name="cancelForm" id="cancelForm" method="post">
+  <input type="hidden" name="reqKey" id="reqKey" value="">
+  <input type="hidden" name="cancelType" value="">
+  <input type="hidden" name="userKey" value="900001">
+</form>
+<ul class="bookList">
+  <li class="item">
+    <a href="#" class="book_name">혼모노 : 성해나 소설</a>
+    <p><span>제공도서관</span> : 만안도서관</p>
+    <p><span>수령도서관</span> : 귀인동(꿈드림)작은도서관</p>
+    <p><span>신청일</span> : 2026.12.17</p>
+    <p><span>상태</span> : 신청중</p>
+    <div class="btnArea"><button type="button" class="btn" onclick="fnMutualCancel('ML900001', this);">신청취소</button></div>
+  </li>
+  <li class="item">
+    <a href="#" class="book_name">채식주의자</a>
+    <p><span>제공도서관</span> : 박달도서관</p>
+    <p><span>신청일</span> : 2026.11.20</p>
+    <p><span>상태</span> : 신청취소</p>
+  </li>
+</ul>
+<script>
+  function fnMutualCancel(reqKey, obj) {
+    if (confirm('상호대차 신청을 취소하시겠습니까?')) {
+      $("#reqKey").val(reqKey);
+      document.cancelForm.cancelType.value = "C";
+      $.ajax({
+        url: '/mutual/mutualLoanCancelProc.do',
+        type: 'POST',
+        data: $("#cancelForm").serialize(),
+        dataType: 'json',
+        success: function (d) { alert(d.msg); location.reload(); }
+      });
+    }
+  }
+</script>
