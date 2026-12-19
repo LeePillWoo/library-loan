@@ -42,7 +42,8 @@
 
 /* 대출 이력 '읽은 사람' 필터 */
 .read-filter { align-items: center; }
-.read-filter > .meta { margin-right: 2px; font-size: .8125rem; }
+.read-filter .chip { padding-inline: 8px; font-size: .875rem; }
+.read-filter > .meta { white-space: nowrap; margin-right: 2px; font-size: .8125rem; }
 
 /* 설정 > 태그 관리 */
 .tag-list { list-style: none; margin: 8px 0 0; padding: 0; }

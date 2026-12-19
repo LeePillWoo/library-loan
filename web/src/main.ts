@@ -310,8 +310,8 @@ function updateCardHtml(): string {
       ${upd.message ? `<p class="meta" aria-live="polite">${esc(upd.message)}</p>` : ''}
       <div class="row wrap">${
         newer
-          ? `<button class="btn primary" data-upd="install" ${busy ? 'disabled' : ''}>${busy ? '내려받는 중' : '새 버전 받기'}</button>`
-          : `<button class="btn" data-upd="check" ${upd.checking ? 'disabled' : ''}>업데이트 확인</button>`
+          ? `<button class="btn small primary" data-upd="install" ${busy ? 'disabled' : ''}>${busy ? '내려받는 중' : '새 버전 받기'}</button>`
+          : `<button class="btn small" data-upd="check" ${upd.checking ? 'disabled' : ''}>업데이트 확인</button>`
       }</div>
     </section>`;
 }
