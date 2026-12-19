@@ -18,6 +18,7 @@ import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { assignWeeks, editionByAvailability, parseBookList, pickEdition, type ListEntry } from '../../src/core/batch.ts';
 import { backupFileName, parseBackup } from '../../src/core/backup.ts';
+import { DEFAULT_AUTO_APPLY, canEnableAutoApply, type AutoApplySettings } from '../../src/core/autoapply.ts';
 import { Share } from './share.ts';
 import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
@@ -817,6 +818,8 @@ async function prefetchApply() {
     if (prep.ok) {
       c.prep = prep.plan;
       c.prepAt = Date.now();
+      // 자동 신청의 '누구 이름으로' 보기로 쓰려고 이 폰에만 기억
+      if (prep.plan.member) repo.saveMemberOptions(acc.id, prep.plan.member.options);
       c.member = prep.plan.member?.options.find((o) => o.selected)?.value ?? prep.plan.member?.options[0]?.value ?? null;
     } else if (prep.fallback) {
       c.fallback = prep.reason;
@@ -1663,11 +1666,54 @@ function accountsHtml(): string {
         <span>${acc.autoLogin ? '자동 로그인 켜짐' : '자동 로그인 꺼짐'}<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
         <button class="btn small ${acc.autoLogin ? 'ghost' : ''}" data-acc="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}">${acc.autoLogin ? '끄기' : '켜기'}</button>
       </div>
+      ${autoApplyRowHtml(acc)}
     </section>
     ${st ? myLibraryListsHtml(st) : ''}
     ${add}
     ${lastReadError ? `<p class="block-line">${esc(lastReadError)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
     <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
+}
+
+/** 계정별 주간 자동 신청 (기본 꺼짐). 켜려면 로그인 유지 + 앱에서 실제 신청 성공 한 번 */
+function autoApplyRowHtml(acc: LibraryAccount): string {
+  const s = repo.settings();
+  const a = { ...DEFAULT_AUTO_APPLY, ...s.autoApply[acc.id] };
+  const block = canEnableAutoApply(acc, repo.applyLog());
+  const members = repo.memberOptions(acc.id);
+  return `<div class="auto-login auto-apply">
+      <span>${a.enabled ? '매주 자동 신청 켜짐' : '매주 자동 신청 꺼짐'}<small class="meta">${
+        a.enabled
+          ? `${esc(weekdayName(routineWeekday()))}요일 ${s.notify.hour}시에 이번 주 책을 한 번에 최대 ${a.maxPerRun}권 신청해요`
+          : block
+            ? esc(block)
+            : '신청 요일 아침에 이번 주 책을 앱이 대신 신청해요'
+      }</small></span>
+      <button class="btn small ${a.enabled ? 'ghost' : ''}" data-acc="${a.enabled ? 'aa-off' : 'aa-on'}" data-id="${acc.id}" ${!a.enabled && block ? 'disabled' : ''}>${a.enabled ? '끄기' : '켜기'}</button>
+    </div>
+    ${
+      a.enabled
+        ? `<div class="auto-apply-opts">
+      <label class="field"><span>한 번에 최대</span><select data-aa="maxPerRun" data-id="${acc.id}">${[1, 2, 3].map((n) => `<option value="${n}" ${n === a.maxPerRun ? 'selected' : ''}>${n}권</option>`).join('')}</select></label>
+      <label class="field"><span>안양에 모두 대출중이면</span><select data-aa="whenAllOnLoan" data-id="${acc.id}"><option value="defer" ${a.whenAllOnLoan === 'defer' ? 'selected' : ''}>다음 주로 넘기기 (반납 예정일 알림)</option><option value="reserve" ${a.whenAllOnLoan === 'reserve' ? 'selected' : ''}>예약 걸기</option></select></label>
+      ${
+        members.length > 1
+          ? `<label class="field"><span>누구 이름으로</span><select data-aa="member" data-id="${acc.id}"><option value="">도서관 화면 기본값 (본인)</option>${members
+              .map((m) => `<option value="${esc(m.value)}" ${m.value === a.member ? 'selected' : ''}>${esc(m.label)}</option>`)
+              .join('')}</select></label>`
+          : ''
+      }
+      ${s.testMode ? '<p class="warn-line">시험 모드가 켜져 있어 자동 신청도 보내기 직전에 멈춰요</p>' : ''}
+      <p class="meta">신청 직전에 소장 상태를 다시 확인하고, 한도·연체·정지·가족 중복을 지켜요. 결과는 알림 한 건으로 알려 드려요. 취소는 '홈페이지 상호대차 조회·취소'에서 해요</p>
+    </div>`
+        : ''
+    }`;
+}
+
+function setAutoApply(id: string, patch: Partial<AutoApplySettings>) {
+  const s = repo.settings();
+  repo.saveSettings({ autoApply: { ...s.autoApply, [id]: { ...DEFAULT_AUTO_APPLY, ...s.autoApply[id], ...patch } } });
+  resyncSchedule();
+  render();
 }
 
 function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
@@ -1698,6 +1744,13 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
 }
 
 function bindAccounts(view: HTMLElement) {
+  view.querySelectorAll<HTMLSelectElement>('[data-aa]').forEach((el) => {
+    el.onchange = () => {
+      const k = el.dataset.aa!;
+      const v = k === 'maxPerRun' ? Number(el.value) : k === 'member' ? el.value || null : el.value;
+      setAutoApply(el.dataset.id!, { [k]: v } as Partial<AutoApplySettings>);
+    };
+  });
   const f = view.querySelector<HTMLFormElement>('#add-account');
   if (f)
     f.onsubmit = (e) => {
@@ -1729,6 +1782,15 @@ function bindAccounts(view: HTMLElement) {
         if (a) void openPopupInApp(a, act === 'site-interloans' ? ANYANG_MYPAGE.interloans : ANYANG_MYPAGE.reservations);
       }
       if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
+      if (act === 'aa-on') {
+        const a = accounts().find((x) => x.id === id);
+        const block = a ? canEnableAutoApply(a, repo.applyLog()) : '계정이 없어요';
+        if (block) return toast(block);
+        if (!confirm(`${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`)) return;
+        setAutoApply(id, { enabled: true });
+        void askNotifications();
+      }
+      if (act === 'aa-off') setAutoApply(id, { enabled: false });
       if (act === 'auto-off') {
         void removeAutoLogin(id);
         repo.updateAccount(id, { autoLogin: false });
