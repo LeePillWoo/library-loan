@@ -84,24 +84,22 @@ public class AutoLoginPlugin extends Plugin {
             call.reject("잘못된 요청");
             return;
         }
+        // 저장된 정보가 없으면 '통합로그인 세션만으로' 다시 들어가 본다 (비밀번호 화면이 나오면 실패)
         String raw = Vault.get(getContext(), credKey(accountId));
-        if (raw == null) {
-            JSObject ret = new JSObject();
-            ret.put("ok", false);
-            ret.put("reason", "no_credentials");
-            call.resolve(ret);
-            return;
+        String id = null;
+        String pw = null;
+        if (raw != null) {
+            try {
+                JSONObject o = new JSONObject(raw);
+                id = o.getString("id");
+                pw = o.getString("pw");
+            } catch (Exception e) {
+                call.reject("저장된 로그인 정보를 읽지 못했어요");
+                return;
+            }
         }
-        final String loginId;
-        final String password;
-        try {
-            JSONObject o = new JSONObject(raw);
-            loginId = o.getString("id");
-            password = o.getString("pw");
-        } catch (Exception e) {
-            call.reject("저장된 로그인 정보를 읽지 못했어요");
-            return;
-        }
+        final String loginId = id;
+        final String password = pw;
         getActivity().runOnUiThread(() -> new Session(call, startUrl, loginId, password).start());
     }
 
@@ -130,7 +128,7 @@ public class AutoLoginPlugin extends Plugin {
             LinearLayout box = new LinearLayout(getActivity());
             box.setOrientation(LinearLayout.VERTICAL);
             TextView label = new TextView(getActivity());
-            label.setText("도서관에 자동으로 로그인하는 중이에요");
+            label.setText(loginId == null ? "도서관 로그인을 이어 가는 중이에요" : "도서관에 자동으로 로그인하는 중이에요");
             label.setTextSize(16);
             label.setPadding(48, 48, 48, 24);
             box.addView(label);
@@ -171,7 +169,9 @@ public class AutoLoginPlugin extends Plugin {
                         // 로그인 뒤 도서관으로 돌아옴. 진짜 로그인됐는지는 앱이 내 서재를 읽어 확인한다
                         finish(true, "ok", null);
                     } else if (url.startsWith(SSO_LOGIN_VIEW)) {
-                        if (attempts == 0) {
+                        if (loginId == null) {
+                            finish(false, "need_password", null);
+                        } else if (attempts == 0) {
                             attempts++;
                             fill(view);
                         } else {

@@ -38,7 +38,11 @@ interface SessionCookiesPlugin {
 const SessionCookies = registerPlugin<SessionCookiesPlugin>('SessionCookies');
 
 /** 세션 쿠키를 보관할 도메인: 도서관 + 안양시 통합로그인(SSO) */
-const COOKIE_URLS = [ANYANG_HOST, 'https://www.anyang.go.kr'];
+// newsso: 안양시 통합로그인 세션. 이게 살아 있으면 도서관 세션이 끊겨도 비밀번호 없이 다시 들어간다
+const COOKIE_URLS = [ANYANG_HOST, 'https://www.anyang.go.kr', 'https://newsso.anyang.go.kr'];
+
+/** 마지막으로 '로그인 풀림'으로 본 이유 (진단용, 값 없음) */
+let lastExpiry: { at: string; step: string; path: string; why: string } | null = null;
 
 let activeId: string | null = null;
 let lastRequest = 0;
@@ -58,14 +62,35 @@ export interface LibResponse {
 // 최근 응답의 구조(값 없음)만 기억해 둔다 → "문제 내용 복사"
 const recentPages: PageShape[] = [];
 
-/** 문제 내용 복사용 글: 최근 요청들의 화면 구조 + 앱 버전 */
-export function diagnosticReport(problem: string, appVersion: string | null): string {
-  return diagnosticText({ appVersion, when: new Date().toISOString().slice(0, 16), problem, pages: recentPages.slice(-6) });
+/** 로그인 세션 상태 (쿠키 이름·도메인만, 값 없음) */
+async function sessionInfo(accountId: string | null): Promise<string> {
+  const names = (list: string[]) => list.map((c) => c.split('=')[0]!.trim()).filter(Boolean).join(',') || '-';
+  const lines: string[] = [`활성 계정 일치: ${accountId ? activeId === accountId : '-'}`];
+  for (const url of COOKIE_URLS) {
+    const { cookie } = await SessionCookies.get({ url });
+    lines.push(`지금 쿠키 ${new URL(url).host}: ${names(cookie ? cookie.split(/;\s*/) : [])}`);
+  }
+  if (accountId) {
+    const { value } = await SessionCookies.vaultGet({ key: vaultKey(accountId) });
+    const saved = value ? (JSON.parse(value) as Record<string, string[]>) : null;
+    lines.push(saved ? `보관함: ${Object.entries(saved).map(([u, l]) => `${new URL(u).host}=${names(l)}`).join(' / ')}` : '보관함: 없음');
+  }
+  lines.push(`마지막 풀림 판정: ${lastExpiry ? `${lastExpiry.at.slice(0, 16)} ${lastExpiry.step} ${lastExpiry.path} (${lastExpiry.why})` : '없음'}`);
+  lines.push(`재로그인 기록: ${reloginStats()}`);
+  lines.push(`브라우저: ${navigator.userAgent.replace(/\d+\.\d+[\d.]*/g, (m) => m.split('.')[0]!)}`);
+  return lines.join('\n');
+}
+
+/** 문제 내용 복사용 글: 최근 요청들의 화면 구조 + 로그인 세션 상태(값 없음) + 앱 버전 */
+export async function diagnosticReport(problem: string, appVersion: string | null, accountId: string | null = activeId): Promise<string> {
+  const session = isNative() ? await sessionInfo(accountId).catch(() => '세션 정보를 읽지 못함') : '';
+  return `${diagnosticText({ appVersion, when: new Date().toISOString().slice(0, 16), problem, pages: recentPages.slice(-6) })}${session ? `\n[로그인 세션]\n${session}` : ''}`;
 }
 
 async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
   await politeGap();
-  const headers: Record<string, string> = { 'Accept-Language': 'ko-KR,ko;q=0.9' };
+  // 앱 안 브라우저(로그인한 곳)와 같은 브라우저 이름으로 보낸다. 세션을 브라우저 이름에 묶는 사이트가 있다
+  const headers: Record<string, string> = { 'Accept-Language': 'ko-KR,ko;q=0.9', 'User-Agent': navigator.userAgent };
   if (opts.referer) headers.Referer = opts.referer;
   if (opts.ajax) headers['X-Requested-With'] = 'XMLHttpRequest';
   if (opts.method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
@@ -176,6 +201,7 @@ export const hasAutoLogin = async (accountId: string) => (await AutoLogin.hasCre
 
 export const AUTO_LOGIN_REASON: Record<string, string> = {
   no_credentials: '저장된 로그인 정보가 없어요',
+  need_password: '통합로그인도 끊겨 비밀번호가 필요해요',
   login_failed: '로그인 화면에서 넘어가지 못했어요 (보안문자나 비밀번호 변경일 수 있어요)',
   alert: '도서관이 로그인을 거절했어요',
   structure: '로그인 화면 모양이 예상과 달라요',
@@ -184,9 +210,11 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
 };
 
 /** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */
-export async function autoLogin(accountId: string): Promise<string | null> {
-  await SessionCookies.clear();
-  activeId = null;
+export async function autoLogin(accountId: string, keepCookies = false): Promise<string | null> {
+  if (!keepCookies) {
+    await SessionCookies.clear();
+    activeId = null;
+  }
   const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
   const r = await AutoLogin.login({ accountId, startUrl: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}` });
   if (!r.ok) return [AUTO_LOGIN_REASON[r.reason] ?? r.reason, r.message].filter(Boolean).join(': ');
@@ -195,13 +223,48 @@ export async function autoLogin(accountId: string): Promise<string | null> {
   return null;
 }
 
-/** 세션이 끊겼으면(자동 로그인을 켠 계정만) 한 번 자동 로그인하고 다시 해 본다 */
+// 재로그인 성공·실패 횟수 (진단용, 이 폰에만)
+const RELOGIN_KEY = 'll:v1:relogin-stats';
+function bumpRelogin(field: 'ok' | 'fail', reason?: string) {
+  const st = JSON.parse(localStorage.getItem(RELOGIN_KEY) ?? '{}') as { ok?: number; fail?: number; last?: string };
+  st[field] = (st[field] ?? 0) + 1;
+  st.last = `${new Date().toISOString().slice(0, 16)} ${field}${reason ? ` ${reason}` : ''}`;
+  localStorage.setItem(RELOGIN_KEY, JSON.stringify(st));
+}
+export const reloginStats = () => localStorage.getItem(RELOGIN_KEY) ?? '{}';
+
+/** 다시 해 봐도 소용없는 실패 (사람이 손대야 함): 비밀번호 틀림·변경, 보안문자·본인인증, 통합로그인도 끊김(정보 없음) */
+const NEEDS_PERSON = new Set(['alert', 'login_failed', 'need_password', 'no_credentials', 'cancelled']);
+
+/** 조용히 다시 로그인 (최대 3번, 1·2·4초 쉬고). 성공이면 null, 아니면 사용자에게 보여 줄 이유 한 줄 */
+export async function relogin(account: LibraryAccount): Promise<string | null> {
+  let last = '';
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1000 * 2 ** (i - 1)));
+    // 통합로그인 쿠키가 남아 있도록 보관함 쿠키를 그대로 올린 채 들어간다
+    await activate(account, true);
+    const returnUrl = btoa(new URL(ANYANG_MYPAGE.myInfo).pathname);
+    const r = await AutoLogin.login({ accountId: account.id, startUrl: `${ANYANG_MYPAGE.login}?returnUrl=${encodeURIComponent(returnUrl)}` });
+    if (r.ok) {
+      await saveSession(account.id, await captureCookies());
+      activeId = account.id;
+      bumpRelogin('ok');
+      return null;
+    }
+    last = [AUTO_LOGIN_REASON[r.reason] ?? r.reason, r.message].filter(Boolean).join(': ');
+    bumpRelogin('fail', r.reason);
+    if (NEEDS_PERSON.has(r.reason)) return last;
+  }
+  return `3번 다시 해 봤지만 안 됐어요 (${last})`;
+}
+
+/** 세션이 끊겼으면 묻지 않고 다시 로그인해서 하던 일을 이어서 한다. 그래도 안 되면 SessionExpired(이유 포함) */
 export async function withSession<T>(account: LibraryAccount, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (!(e instanceof SessionExpired) || !account.autoLogin) throw e;
-    const fail = await autoLogin(account.id);
+    if (!(e instanceof SessionExpired)) throw e;
+    const fail = await relogin(account);
     if (fail) {
       const err = new SessionExpired();
       err.autoLoginFailed = fail;
@@ -216,7 +279,10 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
   await activate(account);
   const get = async (url: string) => {
     const r = await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: `mypage:${new URL(url).pathname.split('/').pop()}` });
-    if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) throw new SessionExpired();
+    if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) {
+      lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: new URL(r.url).pathname, why: r.url.includes('memberLogin.do') ? '로그인 화면으로 넘어감' : '로그인 필요 안내' };
+      throw new SessionExpired();
+    }
     return r.body;
   };
   const loansHtml = await get(ANYANG_MYPAGE.loans);
@@ -270,8 +336,12 @@ export async function prepareApply(
   await activate(account);
   const popupUrl = interloanPopupUrl(copy.bookKey, copy.regNo);
   const r = await http(popupUrl, { referer: `${ANYANG_HOST}/intro/searchResultList.do`, step: 'apply-popup' });
-  if (isLoginRequired(r.body)) throw new SessionExpired();
+  if (isLoginRequired(r.body)) {
+    lastExpiry = { at: new Date().toISOString(), step: 'apply-popup', path: new URL(r.url).pathname, why: '로그인 필요 안내' };
+    throw new SessionExpired();
+  }
   const form = parseApplyForm(r.body);
+  await saveSession(account.id, await captureCookies());
   const blocking = form.messages.filter((m) => !/선택하|입력하|확인하/.test(m));
   // 폼 값은 안양시 도서관 주소로만 보낸다 (팝업 HTML 이 다른 곳을 가리켜도)
   if (form.submitUrl && !form.submitUrl.startsWith(`${ANYANG_HOST}/`)) form.submitUrl = null;

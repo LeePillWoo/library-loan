@@ -22,6 +22,8 @@ export const RESERVATION_URL = `${ANYANG_HOST}/loan/reservationApplyProc.do`;
 
 /** 세션이 없을 때 오는 응답: alert("로그인 후 이용이 가능합니다.") + memberLogin.do 로 돌려보내는 폼 */
 export function isLoginRequired(html: string): boolean {
+  // 로그인된 화면엔 머리글에 '로그아웃'이 있다. 그러면 본문 어딘가의 안내 문구 때문에 풀린 것으로 보지 않는다
+  if (/로그아웃/.test(html)) return false;
   if (/로그인\s*후\s*이용|로그인이\s*필요/.test(html)) return true;
   if (/name="redirectForm"[^>]*memberLogin\.do|action="\/intro\/memberLogin\.do"/.test(html) && !/로그아웃/.test(html)) return true;
   return false;
