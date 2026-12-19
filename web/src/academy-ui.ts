@@ -23,6 +23,7 @@ import { fetchCurriculum, forgetStudentName, loadStudentNames, phoneDigits, reme
 import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
+import { bindPurple, purpleCtxReady, purpleHtml } from './purple-ui.ts';
 import { newId, type Student } from './storage.ts';
 
 let ctx: BatchCtx;
@@ -30,6 +31,7 @@ const checking = new Set<string>();
 
 export function academyCtxReady(c: BatchCtx) {
   ctx = c;
+  purpleCtxReady(c);
 }
 
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
@@ -67,13 +69,31 @@ export function academyHtml(): string {
         </div></li>`;
     })
     .join('');
+  // 처음엔 MSC, MSC 학생 없이 퍼플 계정만 있으면 퍼플
+  if (!tab) tab = !list.length && repo.purpleAccounts().length ? 'purple' : 'msc';
+  const seg = (id: 'msc' | 'purple', name: string) =>
+    `<button type="button" role="tab" id="ac-tab-${id}" aria-controls="ac-panel" aria-selected="${tab === id}" class="${tab === id ? 'on' : ''}" data-ac-tab="${id}">${name}</button>`;
+  const body =
+    tab === 'purple'
+      ? purpleHtml()
+      : `<div class="row-between"><p class="meta grow">MSC 커리큘럼 수업일에 맞춰 신청일을 정해요</p><button class="btn small" data-ac="add">${icon('plus')} 학생</button></div>
+    ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">학생 이름과 부모님 전화번호로 학원 커리큘럼을 읽어 와 수업일에 맞춰 신청일을 정해요. 이름·번호는 이 폰 보관함에만 둬요</p>'}`;
   return `<section class="card academy">
-    <div class="row-between"><h2>학원 커리큘럼</h2><button class="btn small" data-ac="add">${icon('plus')} 학생</button></div>
-    ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">학생 이름과 부모님 전화번호로 학원 커리큘럼을 읽어 와 수업일에 맞춰 신청일을 정해요. 이름·번호는 이 폰 보관함에만 둬요</p>'}
+    <h2>학원</h2>
+    <div class="seg inner" role="tablist" aria-label="학원">${seg('msc', 'MSC')}${seg('purple', '퍼플')}</div>
+    <div id="ac-panel" role="tabpanel" aria-labelledby="ac-tab-${tab}">${body}</div>
   </section>`;
 }
+let tab: 'msc' | 'purple' | null = null;
 
 export function bindAcademy(view: HTMLElement) {
+  view.querySelectorAll<HTMLElement>('[data-ac-tab]').forEach((el) => {
+    el.onclick = () => {
+      tab = el.dataset.acTab as 'msc' | 'purple';
+      ctx.render();
+    };
+  });
+  bindPurple(view);
   view.querySelectorAll<HTMLElement>('[data-ac]').forEach((el) => {
     el.onclick = () => {
       const id = el.dataset.id ?? '';

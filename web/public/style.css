@@ -887,3 +887,11 @@ input, select, textarea { max-width: 100%; }
 .card-btn { background: #ffffffcc; border-color: transparent; color: var(--main-ink); }
 .page-head .sync-line { margin-left: auto; }
 .page-head .card-entry { flex: none; background: #ffffffcc; border-color: transparent; color: var(--main-ink); display: inline-flex; align-items: center; gap: 6px; }
+
+/* 학원 카드 [MSC | 퍼플] */
+.seg.inner { margin: 8px 0 12px; }
+.seg button { min-height: 44px; border: 0; border-radius: 20px; background: transparent; color: var(--mint); font: inherit; font-weight: 600; cursor: pointer; }
+.seg button.on { background: var(--accent); color: #fff; }
+.academy .row-between .grow { flex: 1; margin: 0; }
+.bbadges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.bbadges .tag { margin-left: 0; }

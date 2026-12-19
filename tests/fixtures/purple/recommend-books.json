@@ -1,0 +1,64 @@
+{
+  "statusCode": 200,
+  "data": {
+    "total": 5,
+    "list": [
+      {
+        "kplbn": "FAKE-0001",
+        "title": "The Tale of  Despereaux",
+        "author": "DiCamillo, Kate",
+        "type": "FICTION",
+        "genre": { "id": 3, "name": "Fantasy" },
+        "ar": 4.7,
+        "lexile": "670L",
+        "coverImageUrl": "https://example.invalid/purple/cover/1.jpg",
+        "recommend": 2,
+        "seriesBadgeNames": [],
+        "insertedAt": "2026-12-14T09:00:00.000Z"
+      },
+      {
+        "kplbn": "FAKE-0002",
+        "title": "Frog and Toad Are Friends",
+        "author": "Lobel, Arnold",
+        "type": "FICTION",
+        "genre": { "id": 1, "name": "Animal" },
+        "ar": "2.9",
+        "lexile": "400L",
+        "coverImageUrl": "https://example.invalid/purple/cover/2.jpg",
+        "recommend": 1,
+        "seriesBadgeNames": ["Frog and Toad"],
+        "insertedAt": "2026-12-14T09:00:00.000Z"
+      },
+      {
+        "kplbn": "FAKE-0003",
+        "title": "National Geographic Readers: Sharks",
+        "author": "Schreiber, Anne",
+        "type": "NON_FICTION",
+        "genre": { "id": 7, "name": "Science" },
+        "ar": 3.1,
+        "lexile": null,
+        "coverImageUrl": "http://example.invalid/insecure.jpg",
+        "recommend": 3,
+        "seriesBadgeNames": ["National Geographic Readers"],
+        "insertedAt": "2026-12-14T09:00:00.000Z"
+      },
+      {
+        "kplbn": "FAKE-0003",
+        "title": "National Geographic Readers: Sharks",
+        "author": "Schreiber, Anne",
+        "type": "NON_FICTION",
+        "recommend": 3
+      },
+      { "kplbn": "FAKE-0004", "title": "", "author": "Nobody" },
+      {
+        "kplbn": 5,
+        "title": "Magic Tree House",
+        "author": "Mary Pope Osborne",
+        "type": "OTHER",
+        "genre": "Adventure",
+        "ar": null,
+        "recommend": 9
+      }
+    ]
+  }
+}
