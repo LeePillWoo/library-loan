@@ -42,7 +42,7 @@ npx cap sync android   # 웹 빌드 후 안드로이드 프로젝트에 복사 (
 
 갤럭시 세로 360~412px. 하단 탭, 터치 영역 최소 44px, 한 손 조작. 가로·데스크톱은 깨지지만 않으면 된다.
 프런트는 정적 빌드(`web/dist`)이고 Capacitor 가 APK 로 감싼다(`android/`, `capacitor.config.json`). APK 는 `.github/workflows/android.yml` 이 만든다(시크릿 없이 공개 debug 키로 서명, main 머지 때 Release). 서버 주소 기본값은 `web/public/config.js`(Workers).
-화면 방향: 무채색 바탕, 색은 상태(대출가능·대출중)와 신청 버튼에만, 굵기 400~600, 표식은 청구기호 라벨(`.spine`) 하나. 신청 버튼은 화면 하단 고정(탭바 위).
+화면 방향(가족 요청 '이쁘게, 소녀감성'): 파스텔, 메인은 베리 로즈 한 가지(상단 배너·신청 버튼), 큼직한 둥근 카드, 마스코트 토끼 '콩이'(`web/src/mascot.ts`, 직접 그린 SVG), 제목만 Jua 글꼴. 상태는 칩(대출가능 민트, 대출중 피치). 이모지·무의미한 그라데이션·글로우 금지. 신청 버튼은 화면 하단 고정(탭바 위). UX 점검 기록 `docs/UX-REVIEW.md`.
 
 ## 2차 (아직 만들지 않음, 자리만)
 

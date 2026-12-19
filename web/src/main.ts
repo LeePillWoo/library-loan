@@ -992,10 +992,10 @@ function accountsHtml(): string {
       <div class="row-between"><h2>${esc(acc.nickname)}</h2>${session}</div>
       ${
         q
-          ? `<div class="figures">
-              <div><span>대출</span><b class="num">${q.loans}<small>/${r.loanMax}</small></b></div>
-              <div><span>상호대차</span><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b></div>
-              <div><span>예약</span><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b></div>
+          ? `<div class="big-figures">
+              <div class="fig peach"><b class="num">${q.loans}<small>/${r.loanMax}</small></b><span>빌린 책</span></div>
+              <div class="fig rose"><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b><span>상호대차</span></div>
+              <div class="fig lilac"><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b><span>예약</span></div>
             </div>
             <p class="meta">상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 할 수 있어요 (상호대차는 대출 ${r.loanMax}권 한도에 포함)</p>
             ${[...new Set([...q.interloanBlocks, ...q.reservationBlocks])].map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}`
