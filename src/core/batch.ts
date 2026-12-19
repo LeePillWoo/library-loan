@@ -72,7 +72,7 @@ function looksLikeAuthor(s: string): boolean {
 
 // ---------- 판 구분 ----------
 
-const EDITION_WORDS = /(개정\s*증보판|개정\s*판|증보판|전면\s*개정판?|개정|리커버(?:\s*에디션)?|리마스터|특별\s*판|한정\s*판|기념\s*판|양장\s*본?|반양장|무선\s*본?|보급\s*판|합본|에디션|edition|\d+\s*판)/gi;
+export const EDITION_WORDS = /(개정\s*증보판|개정\s*판|증보판|전면\s*개정판?|개정|리커버(?:\s*에디션)?|리마스터|특별\s*판|한정\s*판|기념\s*판|양장\s*본?|반양장|무선\s*본?|보급\s*판|합본|에디션|edition|\d+\s*판)/gi;
 
 /** 판·장정 표시를 뺀 제목 (같은 책 다른 판을 묶는 키) */
 export function baseTitle(title: string): string {
