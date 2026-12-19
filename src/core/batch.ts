@@ -262,7 +262,7 @@ function similar(a: string, b: string): boolean {
 }
 
 /** 같은 책의 다른 판끼리 묶는 키 (제목 앞부분 + 출판사) */
-const workKey = (c: BookCandidate) => `${normTitle(mainPart(dropParens(c.title)))}|${normPub(c.publisher).slice(0, 2)}`;
+const workKey = (c: BookCandidate) => `${normTitle(mainPart(c.title))}|${normPub(c.publisher).slice(0, 2)}`;
 
 /**
  * 후보 점수 → 자동/확인 필요/못 찾음.
@@ -270,7 +270,16 @@ const workKey = (c: BookCandidate) => `${normTitle(mainPart(dropParens(c.title))
  * - 후보가 하나뿐이고 70점 넘으면 자동
  * - 같은 제목인데 출판사·저자가 다른 책이 비슷한 점수면 확인 필요
  */
-export function identifyBook(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers' | 'isbn13'>, candidates: BookCandidate[]): Identify {
+export function identifyBook(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers' | 'isbn13' | 'anyEdition'>, candidates: BookCandidate[]): Identify {
+  const r = identifyRaw(entry, candidates);
+  if (r.kind !== 'auto' || r.book.isbn13) return r;
+  // ISBN 없는 옛 자료로 정해졌으면: 판 상관없음이면 ISBN 있는 비슷한 책으로, 아니면 확인 필요
+  const alt = r.ranked.find((x) => x.book.isbn13 && x.score >= 80 && (entry.anyEdition || workKey(x.book) === workKey(r.book)));
+  if (alt) return { ...r, book: alt.book, why: entry.anyEdition ? '다른 출판사 판(허용)' : r.why };
+  return { kind: 'confirm', reason: 'ISBN 이 없는 옛 자료예요. 다른 판을 골라 주세요', ranked: r.ranked };
+}
+
+function identifyRaw(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers' | 'isbn13'>, candidates: BookCandidate[]): Identify {
   if (entry.isbn13) {
     const hit = candidates.find((c) => c.isbn13 === entry.isbn13);
     if (hit) return { kind: 'auto', book: hit, ranked: [{ book: hit, score: 100, why: ['ISBN 같음'] }], others: [], why: 'ISBN 같음' };
