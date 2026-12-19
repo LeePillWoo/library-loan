@@ -294,6 +294,15 @@ export async function loginInApp(accountId: string): Promise<void> {
   activeId = accountId;
 }
 
+/** 로그인이 필요 없는 도서관 화면(의왕 등)을 앱 안 브라우저로 연다. 쿠키를 지우지 않는 같은 옵션 */
+export async function openPlainInApp(url: string): Promise<void> {
+  const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
+  await InAppBrowser.openInWebView({ url, options: WEBVIEW_OPTIONS });
+  await closed;
+  InAppBrowser.removeAllListeners();
+  debugNote({ step: '앱 안 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['닫음'] });
+}
+
 /** 상호대차 신청 팝업을 앱 안 브라우저로 연다 (팝업 구조를 못 읽을 때 사용자가 홈페이지 버튼으로 신청) */
 export async function openPopupInApp(account: LibraryAccount, url: string) {
   await openInApp(account, url);

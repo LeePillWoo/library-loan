@@ -2,7 +2,8 @@
 // 앱과 같은 주소(https://localhost)라 같은 localStorage(읽을 목록·계정·설정)를 쓴다.
 // 도서관 요청·쿠키·자동 로그인·알림은 자바 AutoHost(android/…/AutoHost.java)가 한다. 우리 서버엔 책 ISBN 으로 소장 현황만 묻는다.
 // - weekly: 신청 요일 아침. 이번 주 책 알림 + 자동 신청(켠 계정만) → 결과 알림 한 건
-// - daily: 12시간마다. 반납 3일·1일 전, 상호대차 도착, 반납되면 알려줘
+// - daily: 12시간마다 깨지만 내 서재는 하루 한 번만 읽는다(자동 로그인으로 조용히 다시 로그인). 반납 3일·1일 전, 상호대차 도착,
+//   반납되면 알려줘, 학원 커리큘럼 시즌 알림(사이트는 조회하지 않고 날짜만 계산)
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { booksForWeek, routinePhase } from '../../src/core/routine.ts';
 import { weekStart } from '../../src/core/schedule.ts';
@@ -18,6 +19,7 @@ import {
   weeklyReadyNotice,
   type Notice,
 } from '../../src/core/notify.ts';
+import { seasonAlertDue } from '../../src/core/academy.ts';
 import { Api, type AppConfig } from './api.ts';
 import { runWeekly, saveAutoRun, weeklyInputFrom, type AutoRunResult } from './autorun.ts';
 import { SessionExpired, readMyLibrary, useHost, withSession } from './library.ts';
@@ -109,7 +111,7 @@ async function main() {
     if (anyAuto && books.length && !ran) {
       const result = await runWeekly(weeklyInputFrom(repo, day, apiBase), (q) => api.availability(q));
       saveAutoRun(repo, result);
-      const notes: Notice[] = [{ key: `auto:${week}:${result.test ? 't' : 'r'}`, at: day, title: '이번 주 자동 신청', text: result.summary, target: 'library' }];
+      const notes: Notice[] = [{ key: `auto:${week}:${result.test ? 't' : 'r'}`, at: day, title: '이번 주 자동 신청', text: result.summary, target: `autorun:${week}` }];
       for (const n of result.needLogin)
         notes.push({ key: `login:${n.accountId}:${day}`, at: day, title: `${accounts.find((a) => a.id === n.accountId)?.nickname ?? ''} · 앱 열어 로그인해 주세요`, text: n.reason, target: `login:${n.accountId}` });
       const choices = result.rows.filter((r) => /판 고르기/.test(r.note));
@@ -125,13 +127,22 @@ async function main() {
 
   // daily
   const notes: Notice[] = [];
-  if (s.notify.due || s.notify.arrival) {
-    for (const a of accounts) {
-      if (a.sessionState !== 'ok' && !a.autoLogin) continue;
+  const lastSync = s.lastSyncAt ? Date.parse(s.lastSyncAt) : 0;
+  const syncDue = Date.now() - lastSync > 20 * 3600_000;
+  let synced = false;
+  for (const a of accounts) {
+    if (a.sessionState !== 'ok' && !a.autoLogin) continue;
+    if (!syncDue) {
+      // 오늘 이미 읽었으면 저장된 내용으로 반납 알림만
+      if (s.notify.due && a.status) notes.push(...dueNotices(a.nickname, a.status.loans, day));
+      continue;
+    }
+    {
       try {
         const prev = a.status?.interloans;
         const r = await withSession(a, () => readMyLibrary(a, day));
         repo.updateAccount(a.id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
+        synced = true;
         if (s.notify.due) notes.push(...dueNotices(a.nickname, r.status.loans, day));
         if (s.notify.arrival) {
           const n = arrivalNotice(a.nickname, arrivedInterloans(prev, r.status.interloans), day);
@@ -145,6 +156,27 @@ async function main() {
       }
     }
   }
+  if (synced) repo.saveSettings({ ...repo.settings(), lastSyncAt: new Date().toISOString() });
+  report.synced = synced;
+
+  // 학원 커리큘럼 시즌 알림: 다음 시즌 시작 14일 전·11일 전·7일 전 (새 커리큘럼을 가져오면 끝)
+  if (s.seasonNotify !== false) {
+    for (const st of repo.students()) {
+      const sent = st.seasonSent ?? [];
+      const due = seasonAlertDue(st.seasonStart ?? null, day, sent);
+      if (!due) continue;
+      const when = `${Number(st.seasonStart!.slice(5, 7))}/${Number(st.seasonStart!.slice(8, 10))}`;
+      notes.push({
+        key: `season:${st.id}:${st.seasonStart}:${due}`,
+        at: day,
+        title: `${st.nickname} · 다음 시즌 커리큘럼이 나올 때예요`,
+        text: due === 'last' ? `${when} 시작까지 1주 남았어요. 커리큘럼을 확인해 보세요` : `${when} 시작 전에 커리큘럼을 확인해 보세요`,
+        target: `academy:${st.id}`,
+      });
+      repo.updateStudent(st.id, { seasonSent: [...sent, due] });
+    }
+  }
+
   if (s.notify.watch) {
     const list = repo.watch();
     for (const w of list) {

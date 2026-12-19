@@ -30,6 +30,18 @@
                 <data android:scheme="libraryloan" android:host="book" />
             </intent-filter>
 
+            <!-- 커리큘럼 사진·책 목록 글을 다른 앱에서 '공유'로 받는다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
         </activity>
 
         <provider

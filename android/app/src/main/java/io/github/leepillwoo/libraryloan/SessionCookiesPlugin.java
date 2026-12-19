@@ -66,7 +66,7 @@ public class SessionCookiesPlugin extends Plugin {
 
     // ---------- 암호화 보관함 (계정별 세션 쿠키). 자동 로그인 정보(cred:*)는 JS 로 꺼낼 수 없다 ----------
     private static boolean allowedKey(String key) {
-        return key != null && key.startsWith("cookies:");
+        return key != null && (key.startsWith("cookies:") || key.startsWith("msc:"));
     }
 
     @PluginMethod

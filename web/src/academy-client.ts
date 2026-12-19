@@ -1,0 +1,47 @@
+// 학원 커리큘럼 사이트(book.imsc21.com) 조회 (APK 전용, '확인하기'를 눌렀을 때만).
+// 학생 이름·부모님 전화번호는 폰 키스토어 보관함('msc:<학생 id>')에만 두고, 폰에서 사이트로 바로 보낸다(우리 서버를 거치지 않음).
+// 디버그 기록·문제 내용 복사·백업에는 넣지 않는다.
+import { CapacitorHttp, registerPlugin } from '@capacitor/core';
+import type { AcademyResponse } from '../../src/core/academy.ts';
+
+const URL = 'https://book.imsc21.com/book/userInfo';
+
+interface VaultPlugin {
+  vaultSet(o: { key: string; value: string }): Promise<void>;
+  vaultGet(o: { key: string }): Promise<{ value: string | null }>;
+  vaultRemove(o: { key: string }): Promise<void>;
+}
+const Vault = registerPlugin<VaultPlugin>('SessionCookies');
+const key = (studentId: string) => `msc:${studentId}`;
+
+export const phoneDigits = (p: string) => p.replace(/\D/g, '');
+
+export async function saveStudentSecret(studentId: string, name: string, phone: string): Promise<void> {
+  await Vault.vaultSet({ key: key(studentId), value: JSON.stringify({ name: name.trim(), phone: phoneDigits(phone) }) });
+}
+export async function hasStudentSecret(studentId: string): Promise<boolean> {
+  return !!(await Vault.vaultGet({ key: key(studentId) })).value;
+}
+export const removeStudentSecret = (studentId: string) => Vault.vaultRemove({ key: key(studentId) });
+
+/** 사이트에 한 번 묻는다. 이름·전화는 보관함에서 꺼내 바로 보낸다 */
+export async function fetchCurriculum(studentId: string): Promise<AcademyResponse> {
+  const raw = (await Vault.vaultGet({ key: key(studentId) })).value;
+  if (!raw) throw new Error('학생 정보를 다시 넣어 주세요');
+  const { name, phone } = JSON.parse(raw) as { name: string; phone: string };
+  const r = await CapacitorHttp.request({
+    url: URL,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+    data: { name, pPhone: phone },
+    responseType: 'text',
+    connectTimeout: 15000,
+    readTimeout: 20000,
+  });
+  if (r.status !== 200) throw new Error(`학원 사이트 응답 ${r.status}`);
+  try {
+    return (typeof r.data === 'string' ? JSON.parse(r.data) : r.data) as AcademyResponse;
+  } catch {
+    throw new Error('학원 사이트 응답을 읽지 못했어요');
+  }
+}

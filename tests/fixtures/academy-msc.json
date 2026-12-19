@@ -1,0 +1,246 @@
+{
+ "_note": "학원 커리큘럼 사이트 응답 모양을 흉내 낸 가짜 (학생 정보 없음, 책은 MSC 1학기 실제 목록)",
+ "crcl": [
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "톰 소여의 모험",
+    "author": "마크 트웨인",
+    "publisher": "시공주니어",
+    "imgURL": "https://example.invalid/cover/1.jpg",
+    "classDate": "0102",
+    "year": "2027",
+    "weekDate": "1",
+    "itemId": "1000",
+    "amount": "전체(375쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "생각학교 초등 경제 교과서 1 : 시장경제",
+    "author": "김상규",
+    "publisher": "사람in",
+    "imgURL": "https://example.invalid/cover/2.jpg",
+    "classDate": "0109",
+    "year": "2027",
+    "weekDate": "2",
+    "itemId": "1001",
+    "amount": "전체(120쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "빈센트 반 고흐, 세상을 노랗게 물들이다",
+    "author": "문희영",
+    "publisher": "사계절",
+    "imgURL": "https://example.invalid/cover/3.jpg",
+    "classDate": "0116",
+    "year": "2027",
+    "weekDate": "3",
+    "itemId": "1002",
+    "amount": "전체(160쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "이주, 왜 고국을 떠날까?",
+    "author": "루스 윌슨",
+    "publisher": "내인생의책",
+    "imgURL": "https://example.invalid/cover/4.jpg",
+    "classDate": "0123",
+    "year": "2027",
+    "weekDate": "4",
+    "itemId": "1003",
+    "amount": "전체(136쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "핵 폭발 뒤 최후의 아이들",
+    "author": "구드룬 파우제방",
+    "publisher": "보물창고",
+    "imgURL": "https://example.invalid/cover/5.jpg",
+    "classDate": "0130",
+    "year": "2027",
+    "weekDate": "5",
+    "itemId": "1004",
+    "amount": "전체(240쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "재미있는 법 이야기",
+    "author": "한국법교육센터",
+    "publisher": "가나출판사",
+    "imgURL": "https://example.invalid/cover/6.jpg",
+    "classDate": "0206",
+    "year": "2027",
+    "weekDate": "6",
+    "itemId": "1005",
+    "amount": "전체(196쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "세계 역사 이야기 2 중세편(1/3)",
+    "author": "수잔 와이즈 바우어",
+    "publisher": "꼬마이실",
+    "imgURL": "https://example.invalid/cover/7.jpg",
+    "classDate": "0213",
+    "year": "2027",
+    "weekDate": "7",
+    "itemId": "1006",
+    "amount": "pp.1~207",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "MSC 정기 테스트 - 구술 -",
+    "author": "",
+    "publisher": "",
+    "imgURL": null,
+    "classDate": "0220",
+    "year": "2027",
+    "weekDate": "8",
+    "itemId": "0",
+    "amount": "",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "사기열전",
+    "author": "사마천(김흥식)",
+    "publisher": "파란자전거",
+    "imgURL": "https://example.invalid/cover/9.jpg",
+    "classDate": "0227",
+    "year": "2027",
+    "weekDate": "9",
+    "itemId": "1008",
+    "amount": "전체(189쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "한국사 편지 1(1/2)",
+    "author": "박은봉",
+    "publisher": "책과함께어린이",
+    "imgURL": "https://example.invalid/cover/10.jpg",
+    "classDate": "0306",
+    "year": "2027",
+    "weekDate": "10",
+    "itemId": "1009",
+    "amount": "pp.1~101",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "생각이 크는 인문학 10 생명(1/2)",
+    "author": "장성익",
+    "publisher": "을파소",
+    "imgURL": "https://example.invalid/cover/11.jpg",
+    "classDate": "0313",
+    "year": "2027",
+    "weekDate": "11",
+    "itemId": "1010",
+    "amount": "전체(172쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "생각이 크는 인문학 10 생명(2/2)",
+    "author": "장성익",
+    "publisher": "을파소",
+    "imgURL": "https://example.invalid/cover/12.jpg",
+    "classDate": "0320",
+    "year": "2027",
+    "weekDate": "12",
+    "itemId": "1011",
+    "amount": "전체(172쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 13,
+   "result": {
+    "className": "RNA5 PLUS",
+    "title": "궁금했어, 에너지",
+    "author": "정창훈",
+    "publisher": "나무생각",
+    "imgURL": "https://example.invalid/cover/13.jpg",
+    "classDate": "0327",
+    "year": "2027",
+    "weekDate": "13",
+    "itemId": "1012",
+    "amount": "전체(164쪽)",
+    "saleStatus": "Y",
+    "promotionFlag": false
+   }
+  },
+  {
+   "size": 14,
+   "result": {
+    "className": "RNA6",
+    "title": "어린 왕자",
+    "author": "생텍쥐페리",
+    "publisher": "열린책들",
+    "imgURL": null,
+    "classDate": null,
+    "year": null,
+    "weekDate": "1",
+    "itemId": "2001",
+    "amount": "전체",
+    "saleStatus": "Y",
+    "promotionFlag": true
+   }
+  }
+ ],
+ "nextYear": "2027",
+ "nextStartDate": "0403",
+ "nextCourse": "6학년"
+}

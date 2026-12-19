@@ -5,6 +5,7 @@ import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts'
 import { arrivalText } from '../../src/core/arrival.ts';
 import { planAutoApply, summarizeRun, type AutoApplySettings, type AutoBookInput } from '../../src/core/autoapply.ts';
 import { libraryById } from '../../src/core/libraries.ts';
+import { failReason, walkInGuide, type WalkInGuide } from '../../src/core/walkin.ts';
 import type { Rules } from '../../src/core/quota.ts';
 import { booksForWeek } from '../../src/core/routine.ts';
 import { weekStart, type ReadingItem } from '../../src/core/schedule.ts';
@@ -36,7 +37,7 @@ export interface AutoRunResult {
   ranAt: string;
   test: boolean;
   summary: string;
-  rows: { itemId: string; title: string; isbn13: string | null; done: AutoDone; note: string; accountId?: string; libraryName?: string; deferTo?: string }[];
+  rows: { itemId: string; title: string; isbn13: string | null; done: AutoDone; note: string; accountId?: string; libraryName?: string; deferTo?: string; reason?: string; guide?: WalkInGuide; retryTo?: string }[];
   statuses: Record<string, MyLibraryStatus>;
   /** 다시 로그인이 필요한 계정과 이유 */
   needLogin: { accountId: string; reason: string }[];
@@ -148,6 +149,14 @@ export async function runWeekly(input: AutoRunInput, availability: (q: { isbn: s
     else if (a.kind === 'notFound') result.rows.push({ ...base, done: 'notice', note: '안양·의왕에 없어요' });
     else result.rows.push({ ...base, done: 'skipped', note: a.reason });
   }
+  // 안 된 책: 이유와 직접 가서 빌릴 곳
+  const now = new Date(`${input.today}T12:00:00`);
+  for (const r of result.rows) {
+    if (r.done === 'applied' || r.done === 'reserved' || r.done === 'skipped') continue;
+    if (r.done === 'failed') r.reason = failReason(r.note);
+    const h = inputs.find((i) => i.itemId === r.itemId)?.holdings;
+    if (h) r.guide = walkInGuide(h, input.myLibraryIds, now);
+  }
   const applied = result.rows.some((r) => r.done === 'applied');
   result.summary = `${summarizeRun(result.rows, applied ? arrivalText(input.today, libraryById(input.pickupId)).replace('보통 ', '') : null)}${result.needLogin.length ? ' / 로그인 필요한 계정이 있어요' : ''}`;
   return result;
@@ -211,6 +220,14 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult) {
     if (row.done === 'deferred' && row.deferTo) {
       const item = reading.find((i) => i.id === row.itemId);
       if (item) item.week = row.deferTo;
+    }
+    // 실패한 책은 다음 신청일에 다시 (설정에서 끌 수 있음)
+    if (row.done === 'failed' && repo.settings().retryFailed !== false && !result.test) {
+      const item = reading.find((i) => i.id === row.itemId);
+      if (item) {
+        item.week = nextMonday(result.week);
+        row.retryTo = item.week;
+      }
     }
   }
   repo.saveReadingList(reading);

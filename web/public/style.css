@@ -615,3 +615,75 @@ input.switch:focus-visible { outline: 3px solid rgba(13, 122, 99, .35); outline-
 input.switch:disabled { opacity: .45; cursor: not-allowed; }
 .toggle.sw:has(input.switch:disabled), .auto-login.sw:has(input.switch:disabled) { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { input.switch, input.switch::before { transition: none; } }
+
+/* ---------- 여러 권 넣기: 책 카드 (0.3.30) ---------- */
+body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + env(safe-area-inset-bottom)); }
+.bsummary { margin: 0 0 8px; font-weight: 600; }
+.bper { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--text-2); }
+.bper input { width: 56px; min-height: 44px; text-align: center; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
+.bcards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; }
+.bcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px; display: grid; gap: 10px; min-width: 0; box-shadow: var(--shadow); }
+.bcard.is-confirm { border-color: #ebbf53; }
+.bcard.is-none { border-color: #f78f79; }
+.bcard.removed { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; box-shadow: none; background: transparent; }
+.bcard-main { display: flex; gap: 12px; min-width: 0; }
+.bcard-text { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.bcover { width: 56px; height: 80px; flex: none; object-fit: cover; border-radius: 4px; background: #e7eae8; box-shadow: 0 1px 2px rgba(23, 33, 28, 0.12); }
+.bcover.blank { display: grid; place-items: center; background: var(--mint-weak); overflow: hidden; }
+.bcover.blank .mascot { width: 44px; height: 44px; }
+.bstate { justify-self: start; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #eef0ef; color: var(--text-2); }
+.bstate.is-auto { background: var(--mint-weak); color: var(--mint); }
+.bstate.is-confirm { background: var(--lemon-weak); color: var(--lemon); }
+.bstate.is-none { background: var(--coral-weak); color: var(--coral); }
+.btitle { font-size: 1.0625rem; line-height: 1.4; }
+.btitle .vol, .bcand .vol { display: inline-block; min-width: 1.4em; padding: 0 4px; margin: 0 2px; border-radius: 6px; background: var(--lemon-weak); color: var(--lemon); text-align: center; font-weight: 700; }
+.bmeta { color: var(--text-2); font-size: 0.8125rem; }
+.bchip { justify-self: start; margin-top: 4px; font-size: 0.75rem; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: #eef0ef; color: var(--text-2); }
+.bchip.ok { background: var(--mint-weak); color: var(--mint); }
+.bchip.wait { background: var(--busy-weak); color: var(--busy); }
+.bchip.none { background: #eef0ef; color: var(--muted); }
+.unsure { background: var(--lemon-weak); box-shadow: 0 0 0 2px #ebbf53 inset; border-radius: 6px; padding: 0 4px; }
+.date-chip { display: grid; gap: 2px; width: 100%; min-height: 44px; text-align: left; padding: 8px 12px; border-radius: var(--r-control); border: 1px solid var(--line-strong); background: #f5f8f7; cursor: pointer; min-width: 0; }
+.date-chip span { font-size: 0.8125rem; color: var(--text-2); }
+.date-chip .now { font-style: normal; color: var(--coral); font-weight: 600; }
+.date-chip.unsure { background: var(--lemon-weak); border-color: #ebbf53; padding: 8px 12px; }
+.bwarn { color: var(--busy); font-size: 0.8125rem; }
+.bcands { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bcand { display: flex; gap: 10px; width: 100%; min-height: 64px; padding: 8px; text-align: left; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--surface); cursor: pointer; min-width: 0; }
+.bcand span { display: grid; gap: 2px; min-width: 0; }
+.bcand small { color: var(--text-2); font-size: 0.8125rem; }
+.bcand .bcover { width: 40px; height: 56px; }
+.bcand.on { border-color: var(--accent); background: var(--accent-weak); }
+.bresearch { display: flex; gap: 8px; min-width: 0; }
+.bresearch input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
+.bcard-tools { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.bcard-tools .btn { flex: none; }
+.bcand-toggle { justify-self: start; }
+.bcard-tools .icon-btn { background: #f5f8f7; border-color: transparent; }
+.batch-bar { position: fixed; left: 0; right: 0; z-index: 9; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); padding: 10px 16px; background: var(--surface); border-radius: 24px 24px 0 0; box-shadow: 0 -6px 20px rgba(20, 80, 65, 0.08); }
+.batch-bar .btn { width: 100%; max-width: 528px; margin: 0 auto; display: flex; justify-content: center; min-height: 52px; }
+.sat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin: 8px 0; }
+.sat-grid .chip { display: grid; justify-items: start; height: auto; padding: 6px 12px; white-space: normal; }
+
+/* 학원 커리큘럼 · 결과 · 이력 */
+.academy .student { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.academy .student small { display: block; }
+.warn-box { background: var(--busy-weak); border-radius: var(--r-control); padding: 12px; margin: 8px 0; }
+.warn-box p { margin: 0 0 4px; }
+.result-link { display: grid; gap: 2px; width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line); }
+.result-fail .guide { margin: 6px 0; padding: 8px 12px; border-radius: 12px; background: var(--mint-weak); }
+.result-fail .guide small { display: block; }
+.timeline { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }
+.plain-list.diff b { margin-right: 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 탭을 오갈 때 화면이 옆으로 밀리지 않게 (0.3.30): 넘침을 숨기지 않고, 늘어나는 원인을 막는다.
+   - 탭 5칸은 글자 굵기·글자 크기(폰 설정)와 상관없이 같은 너비
+   - 긴 주소·전화·서버 주소·버전 줄·스위치 설명·도서관 이름은 줄바꿈, 칸이 내용 때문에 넓어지지 않게 min-width: 0 */
+.tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tab { min-width: 0; }
+.tab span { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+.view > *, .card, .group, .rows > li, .lib, .lib details, .lib summary > *, .info div > *, .order-row > *, .toggle.sw > *, .row-between > *, .field > * { min-width: 0; }
+.info dd, .lib summary, .order-row b, .meta, .sw-text small, .card p { overflow-wrap: anywhere; }
+input, select, textarea { max-width: 100%; }
+.lib-state, .tag { white-space: normal; }

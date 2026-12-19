@@ -4,6 +4,7 @@ import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
 import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { AutoApplySettings } from '../../src/core/autoapply.ts';
+import type { AcademyBook, SeasonAlert } from '../../src/core/academy.ts';
 import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
 import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
 
@@ -84,6 +85,46 @@ export interface Settings {
   notify: NotifySettings;
   /** 읽을 목록 일괄 입력: 한 주에 몇 권씩 */
   perWeek: number;
+  /** 수업일 몇 주 전 주의 신청 요일에 신청할지 (기본 2주) */
+  leadWeeks: number;
+  /** 자동 신청이 안 된 책을 다음 신청일에 다시 시도 (기본 켬) */
+  retryFailed: boolean;
+  /** 학원 커리큘럼 시즌 알림 (다음 시즌 시작 2주 전부터, 기본 켬) */
+  seasonNotify: boolean;
+  /** 마지막으로 내 서재를 백그라운드에서 갱신한 시각 */
+  lastSyncAt?: string | null;
+  /** 신청 요일 기본을 수요일 → 화요일로 옮겼는지 (0.3.30) */
+  weekdayV2?: boolean;
+}
+
+/** 학원 커리큘럼에 연결한 학생 (별명·연결 계정만. 이름·전화는 보관함 'msc:<id>' 에만) */
+export interface Student {
+  id: string;
+  nickname: string;
+  /** 누구 이름으로 신청할 계정 */
+  accountId: string | null;
+  lastCheckedAt?: string | null;
+  lastChangedAt?: string | null;
+  /** 다음 시즌 시작일 추정과 이번 시즌에 보낸 알림 */
+  seasonStart?: string | null;
+  seasonSent?: SeasonAlert[];
+  hash?: string | null;
+  lastError?: string | null;
+}
+export interface AcademyVersion {
+  studentId: string;
+  at: string;
+  hash: string;
+  summary: string;
+  books: AcademyBook[];
+}
+/** 책 한 권의 이력 (커리큘럼 등록 → 신청 → 도착 → 대출 → 반납·연장·취소) */
+export interface BookEvent {
+  key: string;
+  title: string;
+  at: string;
+  kind: 'curriculum' | 'apply' | 'auto' | 'arrive' | 'loan' | 'return' | 'renew' | 'cancel' | 'change' | 'note';
+  text: string;
 }
 
 /**
@@ -97,6 +138,10 @@ const DEFAULT_SETTINGS: Settings = {
   autoApply: {},
   notify: DEFAULT_NOTIFY,
   perWeek: 2,
+  leadWeeks: 2,
+  retryFailed: true,
+  seasonNotify: true,
+  weekdayV2: true,
   apiBase: '',
   defaultPickupId: null,
   favoritePickupIds: [],
@@ -143,6 +188,12 @@ export class Repo {
       if (old.debugDefaultVersion !== DEBUG_DEFAULT_VERSION) {
         old.debug = DEBUG_DEFAULT;
         old.debugDefaultVersion = DEBUG_DEFAULT_VERSION;
+        changed = true;
+      }
+      // 신청 요일 기본이 화요일로 바뀜: 예전 기본(수요일·미지정)이면 한 번 옮긴다
+      if (!old.weekdayV2) {
+        if (old.routineWeekday == null || old.routineWeekday === 3) old.routineWeekday = 2;
+        old.weekdayV2 = true;
         changed = true;
       }
       if (changed) this.store.set('settings', old);
@@ -261,14 +312,54 @@ export class Repo {
     this.store.set('member-options', { ...(this.store.get<Record<string, unknown>>('member-options') ?? {}), [accountId]: options });
   }
 
-  /** 백업 파일 (로그인 정보·계정·신청 기록·기기 설정은 넣지 않음) */
+  students(): Student[] {
+    return this.store.get<Student[]>('students') ?? [];
+  }
+  saveStudents(list: Student[]) {
+    this.store.set('students', list);
+  }
+  updateStudent(id: string, patch: Partial<Student>) {
+    this.saveStudents(this.students().map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  }
+  academyHistory(studentId?: string): AcademyVersion[] {
+    const all = this.store.get<AcademyVersion[]>('academy-history') ?? [];
+    return studentId ? all.filter((v) => v.studentId === studentId) : all;
+  }
+  addAcademyVersion(v: AcademyVersion) {
+    // 학생마다 최근 20판까지
+    const all = [v, ...this.academyHistory()];
+    const keep: AcademyVersion[] = [];
+    const count: Record<string, number> = {};
+    for (const x of all) if ((count[x.studentId] = (count[x.studentId] ?? 0) + 1) <= 20) keep.push(x);
+    this.store.set('academy-history', keep);
+  }
+  bookEvents(key?: string): BookEvent[] {
+    const all = this.store.get<BookEvent[]>('book-events') ?? [];
+    return key ? all.filter((e) => e.key === key) : all;
+  }
+  addBookEvents(list: BookEvent[]) {
+    if (!list.length) return;
+    const all = this.bookEvents();
+    const seen = new Set(all.map((e) => `${e.key}|${e.kind}|${e.at.slice(0, 10)}|${e.text}`));
+    const add = list.filter((e) => !seen.has(`${e.key}|${e.kind}|${e.at.slice(0, 10)}|${e.text}`));
+    this.store.set('book-events', [...add, ...all].slice(0, 600));
+  }
+
+  /** 백업 파일 (로그인 정보·계정·신청 기록·기기 설정·학생 이름·전화는 넣지 않음) */
   exportAll(): BackupFile {
-    return buildBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch() });
+    return buildBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch(), history: { academy: this.academyHistory(), events: this.bookEvents(), students: this.students() } });
   }
   /** 백업 파일 가져오기: 합치기(내 설정 유지, 없는 책만 더함) 또는 덮어쓰기 */
   importAll(text: string, mode: 'merge' | 'overwrite'): ImportResult {
     const file = parseBackup(text);
-    const r = applyBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch() }, file, mode);
+    const mine = { academy: this.academyHistory(), events: this.bookEvents(), students: this.students() };
+    const r = applyBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch(), history: mine.academy.length || mine.events.length ? mine : null }, file, mode);
+    if (r.data.history && r.data.history !== mine) {
+      this.store.set('academy-history', r.data.history.academy ?? []);
+      this.store.set('book-events', r.data.history.events ?? []);
+      // 학생은 별명만 오므로 이름·전화는 다시 넣어야 한다
+      if (!this.students().length) this.saveStudents((r.data.history.students ?? []) as Student[]);
+    }
     if (r.data.settings) this.store.set('settings', r.data.settings);
     this.saveReadingList(r.data.reading);
     this.saveRecords(r.data.records);

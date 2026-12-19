@@ -12,6 +12,11 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Base64;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.IntentCompat;
+import androidx.core.content.PackageManagerCompat;
+import androidx.core.content.UnusedAppRestrictionsConstants;
+import com.google.common.util.concurrent.ListenableFuture;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -95,6 +100,54 @@ public class BackgroundPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    // ---------- 안 쓰는 앱 자동 정리 (오래 안 열면 권한 회수·백그라운드 멈춤) ----------
+
+    /** { status: 'off' | 'on' | 'unknown' } */
+    @PluginMethod
+    public void hibernation(PluginCall call) {
+        try {
+            ListenableFuture<Integer> f = PackageManagerCompat.getUnusedAppRestrictionsStatus(getContext());
+            f.addListener(() -> {
+                JSObject ret = new JSObject();
+                try {
+                    int st = f.get();
+                    String v;
+                    if (st == UnusedAppRestrictionsConstants.DISABLED || st == UnusedAppRestrictionsConstants.FEATURE_NOT_AVAILABLE) v = "off";
+                    else if (st == UnusedAppRestrictionsConstants.ERROR) v = "unknown";
+                    else v = "on";
+                    ret.put("status", v);
+                } catch (Exception e) {
+                    ret.put("status", "unknown");
+                }
+                call.resolve(ret);
+            }, ContextCompat.getMainExecutor(getContext()));
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("status", "unknown");
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void openHibernationSettings(PluginCall call) {
+        Context c = getContext();
+        try {
+            Intent i = IntentCompat.createManageUnusedAppRestrictionsIntent(c, c.getPackageName());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            call.resolve();
+            return;
+        } catch (Exception ignored) {}
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("설정 화면을 열 수 없어요");
+        }
+    }
+
     // ---------- 배터리 최적화 ----------
 
     @PluginMethod
@@ -133,6 +186,8 @@ public class BackgroundPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("link", got[0] == null ? JSObject.NULL : got[0]);
         ret.put("notice", got[1] == null ? JSObject.NULL : got[1]);
+        ret.put("text", got[2] == null ? JSObject.NULL : got[2]);
+        ret.put("image", got[3] != null);
         call.resolve(ret);
     }
 
@@ -200,18 +255,37 @@ public class BackgroundPlugin extends Plugin {
     @PluginMethod
     public void recognizeText(PluginCall call) {
         String b64 = call.getString("base64");
-        if (b64 == null || b64.isEmpty()) {
-            call.reject("사진이 없어요");
-            return;
-        }
-        int comma = b64.indexOf(',');
-        if (b64.startsWith("data:") && comma >= 0) b64 = b64.substring(comma + 1);
-        Bitmap bmp;
-        try {
-            byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-            bmp = decodeScaled(bytes, 2000);
-        } catch (Exception | OutOfMemoryError e) {
-            bmp = null;
+        boolean shared = Boolean.TRUE.equals(call.getBoolean("shared", false));
+        Bitmap bmp = null;
+        if (shared) {
+            // 공유로 받은 사진: 한 번 읽고 잊는다 (어디에도 저장하지 않음)
+            Uri u = MainActivity.takeSharedImage();
+            if (u == null) {
+                call.reject("사진이 없어요");
+                return;
+            }
+            try (java.io.InputStream in = getContext().getContentResolver().openInputStream(u)) {
+                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[16384];
+                int n;
+                while (in != null && (n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
+                bmp = decodeScaled(buf.toByteArray(), 2000);
+            } catch (Exception | OutOfMemoryError e) {
+                bmp = null;
+            }
+        } else {
+            if (b64 == null || b64.isEmpty()) {
+                call.reject("사진이 없어요");
+                return;
+            }
+            int comma = b64.indexOf(',');
+            if (b64.startsWith("data:") && comma >= 0) b64 = b64.substring(comma + 1);
+            try {
+                byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                bmp = decodeScaled(bytes, 2000);
+            } catch (Exception | OutOfMemoryError e) {
+                bmp = null;
+            }
         }
         if (bmp == null) {
             call.reject("사진을 읽지 못했어요");
@@ -230,14 +304,29 @@ public class BackgroundPlugin extends Plugin {
             .process(InputImage.fromBitmap(image, 0))
             .addOnSuccessListener(result -> {
                 JSArray lines = new JSArray();
+                // 줄마다 위치(사진 안 좌표)도 같이: 표(커리큘럼) 모양을 되살리는 데 쓴다
+                JSArray boxes = new JSArray();
                 for (Text.TextBlock block : result.getTextBlocks()) {
                     for (Text.Line line : block.getLines()) {
                         String t = line.getText();
-                        if (t != null && !t.trim().isEmpty()) lines.put(t.trim());
+                        if (t == null || t.trim().isEmpty()) continue;
+                        lines.put(t.trim());
+                        android.graphics.Rect r = line.getBoundingBox();
+                        if (r == null) continue;
+                        JSObject b = new JSObject();
+                        b.put("t", t.trim());
+                        b.put("x", r.left);
+                        b.put("y", r.top);
+                        b.put("w", r.width());
+                        b.put("h", r.height());
+                        boxes.put(b);
                     }
                 }
                 JSObject ret = new JSObject();
                 ret.put("lines", lines);
+                ret.put("boxes", boxes);
+                ret.put("width", image.getWidth());
+                ret.put("height", image.getHeight());
                 call.resolve(ret);
                 closeQuietly(recognizer);
                 image.recycle();

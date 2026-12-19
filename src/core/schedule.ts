@@ -18,6 +18,16 @@ export interface ReadingItem {
   anyEdition?: boolean;
   /** 같은 책의 다른 판 ISBN (최신 → 옛 순) */
   alternates?: string[];
+  /** 책이 필요한 날 (수업일). 있으면 읽을 주(week)는 신청일이 든 주 */
+  needBy?: string | null;
+  /** 이 책을 쓰는 모든 수업일 (나눠 읽기) */
+  classDates?: string[];
+  publisher?: string | null;
+  cover?: string | null;
+  /** 어디서 왔는지 (학원 커리큘럼이면 학생) */
+  source?: { kind: 'academy'; studentId: string } | null;
+  /** 커리큘럼 바뀜·빠짐 표시 */
+  flag?: string | null;
 }
 
 /** 날짜가 속한 주의 월요일 */
