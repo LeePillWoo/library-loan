@@ -12,7 +12,7 @@ import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
 import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
 import { appliedNotice, dedupe, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
-import { loanRule, readingStatusLine, recheckLine } from '../../src/core/loanrule.ts';
+import { loanRule, recheckLine } from '../../src/core/loanrule.ts';
 import { noticeId } from './background.ts';
 import { appliedBooks, runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
@@ -28,6 +28,7 @@ import { pastNote, splitPast } from '../../src/core/academy.ts';
 import { needPlan } from '../../src/core/needby.ts';
 import { batchActive, cancelBatch, renderBatch, startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { App } from '@capacitor/app';
+import { bindReadingRows, exitReadingSelection, readingRow, readingEditor, selectionBar } from './reading-row.ts';
 import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
 import { setPurpleHooks } from './purple-ui.ts';
@@ -121,8 +122,10 @@ const ICONS: Record<string, string> = {
   close: 'M6 6l12 12M18 6L6 18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   copy: 'M9 9h10v11H9zM5 15V4h10',
-  barcode: 'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
-  card: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 9v6M9.5 9v6M12 9v6M15.5 9v6M17.5 9v6',
+  pencil: 'M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4',
+  trash: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
+  barcode: 'M3 8V4h5M16 4h5v4M3 16v4h5M16 20h5v-4M7 8v8m3-8v8m4-8v8m3-8v8',
+  card: 'M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM10.5 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0M5 16q3.5-5 7 0M14 10h5M14 14h4',
   pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   chevron: 'M9 6l6 6-6 6',
@@ -298,7 +301,14 @@ function updateCardHtml(): string {
     </section>`;
 }
 
+const memberButton = () => `<button class="btn small card-entry" type="button" data-act="cards" aria-label="모바일 회원증">${icon('card')} 회원증</button>`;
+
+function tabHeader(title: string, tools = '', selection = '') {
+  return `<header class="page-head tab-head"><h1 class="brand">${esc(title)}</h1><div class="hero-tools">${tools}</div>${selection}</header>`;
+}
+
 function render() {
+  exitReadingSelection();
   renderNav();
   const view = $('#view');
   view.style.minHeight = '';
@@ -341,16 +351,17 @@ function renderSearch(view: HTMLElement) {
   const result = !s.loading && s.availability && s.chosen;
   const home = !s.loading && !s.candidates && !s.availability;
   view.innerHTML = `
-    <header class="hero ${home ? 'home' : 'compact'}">
-      <div class="hero-top"><span class="brand">콩이의 도서관</span><span class="hero-tools">${sourceBadge()}${nativeUi() ? `<button class="icon-btn card-btn" type="button" data-act="cards" aria-label="모바일 회원증">${icon('card')}</button>` : ''}</span></div>
+    <div class="hero ${home ? 'home' : 'compact'}">
+      ${tabHeader('콩이의 도서관', nativeUi() ? memberButton() : '')}
+      ${sourceBadge()}
       ${home ? `<div class="hero-greet"><p class="hero-title">${esc(greeting())}</p><p class="hero-sub">${esc(libName(currentPickupId()))}에서 받아요</p></div>${mascot('read', 112)}` : ''}
       <form id="search-form" class="search-bar" role="search">
         ${icon('search', 'search-i')}
         <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="책 제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
-        ${nativeUi() ? `<button class="icon-btn scan-btn" type="button" data-act="scan" aria-label="바코드로 찾기">${icon('barcode')}</button>` : ''}
+        ${nativeUi() ? `<button class="icon-btn scan-btn" type="button" data-act="scan" aria-label="바코드로 책 찾기">${icon('barcode')}</button>` : ''}
         <button class="btn primary" type="submit">찾기</button>
       </form>
-    </header>
+    </div>
     ${s.error ? `<p class="note error">${esc(s.error)}</p>` : ''}
     ${linkOpened && !isNative() ? `<p class="note">가족이 보낸 책이에요. 앱이 있으면 <a class="link inline" href="${esc(appIntentUrl(linkOpened.isbn13, linkOpened.title, location.href))}">앱에서 열기</a></p>` : ''}
     ${s.loading ? `<div class="loading">${mascot('read', 88)}<p>도서관 서가를 살펴보는 중이에요</p></div>` : ''}
@@ -1525,14 +1536,16 @@ function renderReading(view: HTMLElement) {
   document.body.classList.remove('has-batch');
   academyCtxReady(batchCtx());
   const items = repo.readingList();
+  const count = `<span class="meta num">${items.filter((i) => !i.done).length}권</span>`;
   if (readingView() === 'schedule') {
-    view.innerHTML = `<header class="page-head"><h1>읽을 목록</h1><span class="meta num">${items.filter((i) => !i.done).length}권</span></header>${readingSwitch('schedule')}${scheduleHtml(scheduleCtx())}`;
+    view.innerHTML = `${tabHeader('읽을 목록', count)}${readingSwitch('schedule')}${scheduleHtml(scheduleCtx())}`;
     return bindSchedule(view, scheduleCtx(), render);
   }
+  if (!items.some(i => i.id === editingId)) editingId = null;
   const groups = groupByWeek(items);
   const thisWeek = weekStart(today());
   view.innerHTML = `
-    <header class="page-head"><h1>읽을 목록</h1><span class="meta num">${items.filter((i) => !i.done).length}권</span></header>
+    ${tabHeader('읽을 목록', count + (items.length && !editingId ? '<button class="btn small card-entry" data-read-select>선택</button>' : ''), selectionBar)}
     ${readingSwitch('list')}
     <div class="row wrap batch-entry">
       <button class="btn small" data-act="batch-paste">${icon('plus')} 여러 권 붙여넣기</button>
@@ -1553,7 +1566,7 @@ function renderReading(view: HTMLElement) {
       .map(
         (g) => `<section class="group ${g.week === thisWeek ? 'now' : ''}">
         <div class="group-head"><h3>${esc(g.label)}</h3>${g.week === thisWeek ? '<span class="tag accent">이번 주</span>' : ''}</div>
-        <ul class="rows">${g.items.map((i) => readingItemHtml(i)).join('')}</ul></section>`,
+        <ul class="rows">${g.items.map((i) => editingId === i.id ? readingEditor(i, esc, icon) : readingRow(i, { esc, icon, needLine, today: today() })).join('')}</ul></section>`,
       )
       .join('')}`;
   const form = $<HTMLFormElement>('#add-form', view);
@@ -1567,17 +1580,7 @@ function renderReading(view: HTMLElement) {
     repo.saveReadingList(items);
     render();
   };
-  view.querySelectorAll<HTMLElement>('[data-ri]').forEach((el) => {
-    el.onclick = () => readingAction(el.dataset.ri!, el.dataset.id!, el);
-  });
-  view.querySelectorAll<HTMLElement>('span[data-ri][role="button"]').forEach((el) => {
-    el.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        el.click();
-      }
-    };
-  });
+  bindReadingRows(view, { repo, native: isNative(), openSheet, closeSheet, render, action: readingAction });
   view.querySelector<HTMLElement>('[data-act="batch-paste"]')?.addEventListener('click', () => batchInputSheet(''));
   view.querySelector<HTMLInputElement>('#batch-photo')?.addEventListener('change', (e) => void batchFromPhoto(e.target as HTMLInputElement));
   bindAcademy(view);
@@ -1590,39 +1593,23 @@ function needLine(needBy: string): string {
   return `수업 ${w(needBy)} · ${p.late ? '지금 바로 신청' : `신청 ${w(p.applyDate)}`}${p.dueBeforeClass ? ' · 반납기한이 수업보다 빠를 수 있어요' : ''}`;
 }
 
-function readingItemHtml(i: ReadingItem) {
-  if (editingId === i.id)
-    return `<li class="item editing" data-item="${i.id}">
-      <input name="title" value="${esc(i.title)}" aria-label="제목" />
-      <label class="field"><span>읽을 주</span><input name="week" type="date" value="${esc(i.week ?? '')}" /></label>
-      <input name="memo" placeholder="메모" value="${esc(i.memo ?? '')}" aria-label="메모" />
-      <label class="toggle sw"><span class="sw-text">판 상관없음<small class="meta">대출가능한 판 아무거나 (최신판 먼저)</small></span><input type="checkbox" role="switch" class="switch" name="anyEdition" ${i.anyEdition ? 'checked' : ''} /></label>
-      <div class="row"><button class="btn primary" data-ri="save" data-id="${i.id}">저장</button>
-      <button class="btn" data-ri="cancel" data-id="${i.id}">취소</button>
-      <button class="btn danger" data-ri="delete" data-id="${i.id}">지우기</button></div>
-      <button class="link inline" data-ri="history" data-id="${i.id}">이 책 이력 보기</button>${i.flag ? ` <button class="link inline" data-ri="unflag" data-id="${i.id}">표시 지우기</button>` : ''}</li>`;
-  return `<li class="item ${i.done ? 'done' : ''}">
-    <button class="check" data-ri="done" data-id="${i.id}" aria-label="${i.done ? '다 읽음 취소' : '다 읽음'}" aria-pressed="${!!i.done}">${i.done ? icon('check') : ''}</button>
-    <span class="item-main" data-ri="${i.needsChoice && !i.done ? 'choose' : 'info'}" data-id="${i.id}" role="button" tabindex="0"><b>${esc(i.title.trim() || '(제목 없음)')}</b>${
-      i.needsChoice && !i.done ? `<small class="warn-line">확인 필요 · ${esc(i.needsChoice)}</small>` : ''
-    }${i.flag && !i.done ? `<small class="warn-line">${esc(i.flag)}</small>` : ''}${i.needBy && !i.done ? `<small>${esc(needLine(i.needBy))}</small>` : ''}${!i.done && readingStatusLine(i, today()) ? `<small class="${i.via || i.recheck?.state === 'available' ? 'ok-line' : ''}">${esc(readingStatusLine(i, today())!)}</small>` : ''}${i.anyEdition ? '<small>판 상관없음</small>' : ''}${i.memo ? `<small>${esc(i.memo)}</small>` : ''}</span>
-    <span class="item-tools">
-      <button class="icon-btn" data-ri="up" data-id="${i.id}" aria-label="위로">${icon('up')}</button>
-      <button class="icon-btn" data-ri="down" data-id="${i.id}" aria-label="아래로">${icon('down')}</button>
-      <button class="btn small" data-ri="edit" data-id="${i.id}">고치기</button>
-    </span></li>`;
-}
-
 async function readingAction(act: string, id: string, el: HTMLElement) {
   let items = repo.readingList();
   const item = items.find((i) => i.id === id);
   if (!item) return;
-  if (act === 'up' || act === 'down') items = moveItem(items, id, act === 'up' ? -1 : 1);
-  if (act === 'done') item.done = !item.done;
+  if (act === 'up' || act === 'down') {
+    const li = el.closest('li')!;
+    const peer = act === 'up' ? li.previousElementSibling : li.nextElementSibling;
+    if (!peer) return;
+    repo.saveReadingList(moveItem(items, id, act === 'up' ? -1 : 1));
+    if (act === 'up') li.after(peer);
+    else li.before(peer);
+    return;
+  }
   if (act === 'edit') editingId = id;
   if (act === 'cancel') editingId = null;
   if (act === 'delete') {
-    if (!(await ask({ title: `'${item.title || '제목 없는 항목'}'을(를) 읽을 목록에서 지울까요?`, ok: '지우기', danger: true }))) return;
+    if (!(await ask({ title: '이 책을 읽을 목록에서 지울까요?', body: item.title, ok: '지우기', danger: true }))) return;
     items = renumber(items.filter((i) => i.id !== id));
     editingId = null;
   }
@@ -1632,6 +1619,7 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
     const w = $<HTMLInputElement>('input[name=week]', li).value;
     item.week = w ? weekStart(w) : null;
     item.memo = $<HTMLInputElement>('input[name=memo]', li).value.trim() || null;
+    item.done = $<HTMLInputElement>('input[name=done]', li).checked;
     item.anyEdition = $<HTMLInputElement>('input[name=anyEdition]', li).checked || undefined;
     if (item.anyEdition) item.needsChoice = null;
     editingId = null;
@@ -2036,7 +2024,8 @@ function bindPullRefresh() {
 function renderRecords(view: HTMLElement) {
   document.body.classList.remove('has-action');
   const notices = repo.notices();
-  view.innerHTML = `<header class="page-head"><h1>내 서재</h1>${nativeUi() && accounts().length ? `<span class="meta sync-line" aria-live="polite">${esc(syncLabel())}</span><button class="btn small card-entry" type="button" data-act="cards">${icon('card')} 회원증</button>` : ''}</header>
+  view.innerHTML = `${tabHeader('내 서재', nativeUi() && accounts().length ? memberButton() : '')}
+    ${nativeUi() && accounts().length ? `<p class="meta sync-line" aria-live="polite">${esc(syncLabel())}</p>` : ''}
     ${missedRunHtml()}
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
@@ -2726,7 +2715,7 @@ function renderLibraries(view: HTMLElement, ordering = false) {
   const small = libs().filter((l) => !searchable(l));
   const smallOpen = small.filter((l) => !pickupProblem(l));
   view.innerHTML = `
-    <header class="page-head"><h1>도서관</h1></header>
+    ${tabHeader('도서관')}
     <p class="note">별을 누른 곳이 내 도서관이에요. 찾기 결과가 이 순서로 나와요. 의왕 도서관도 별을 누르면 항상 같이 확인해요.</p>
     <label class="toggle sw"><span class="sw-text">찾기 결과에 내 도서관만</span><input type="checkbox" role="switch" class="switch" id="only-mine" ${s.onlyMyLibraries ? 'checked' : ''} /></label>
     <section class="group ${ordering ? 'ordering' : ''}"><div class="group-head library-head">
@@ -2915,7 +2904,7 @@ function renderSettings(view: HTMLElement) {
   document.body.classList.remove('has-action');
   const s = repo.settings();
   view.innerHTML = `
-    <header class="page-head"><h1>설정</h1></header>
+    ${tabHeader('설정')}
     <form id="settings" class="card">
       <label class="field"><span>기본 받는 곳</span>${pickupSelect('defaultPickupId', s.defaultPickupId, true)}</label>
       <p class="meta">처음 설정값은 ${esc(libName(config.pickup.defaultPickupId))}. 찾을 도서관(의왕 포함)은 <a href="#libraries">도서관 탭</a>에서 별로 골라요.</p>
@@ -3322,6 +3311,7 @@ async function onBack() {
   const step = backStep({ sheetOpen: askOpen() || cardOpen() || $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
   // 시트 위에 겹친 확인 다이얼로그가 먼저
   if (step === 'closeSheet') return askOpen() ? closeAsk() : cardOpen() ? closeCard() : closeSheet();
+  if (exitReadingSelection()) return;
   if (step === 'closeDetails') {
     openedDetails.pop()!.open = false;
     return;
