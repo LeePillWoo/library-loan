@@ -5,7 +5,7 @@
 // 퍼플 책은 상호대차·자동 신청 대상이 아니라 여기서도 소장만 보여 준다.
 import { similarCard, similarChip } from '../../src/core/purple-similar.ts';
 import { chooseEdition, editionChoices, editionNote, type PurpleEntry, type PurpleHolding, type PurpleMatch } from '../../src/core/purple.ts';
-import { mascot } from './mascot.ts';
+import { bookCover } from './book-row.ts';
 import type { BatchCtx } from './batch-ui.ts';
 import { purpleAvailability } from './purple-sync.ts';
 
@@ -34,10 +34,7 @@ export function bindEditionLinks(ctx: BatchCtx, view: HTMLElement) {
   });
 }
 
-const cover = (ctx: BatchCtx, src: string | null | undefined) =>
-  src
-    ? `<img class="bcover" src="${ctx.esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-    : `<span class="bcover blank" aria-hidden="true">${mascot('read', 40)}</span>`;
+const cover = (ctx: BatchCtx, src: string | null | undefined) => bookCover(src, ctx.esc, 'md');
 
 export function openEditionChoice(ctx: BatchCtx, kplbn: string) {
   const e = entryOf(ctx, kplbn);

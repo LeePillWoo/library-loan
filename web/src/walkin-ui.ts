@@ -4,6 +4,7 @@ import { mapLink, type LibInfoDoc } from '../../src/core/libinfo.ts';
 import type { WalkInOption } from '../../src/core/walkin.ts';
 import type { Library } from '../../src/core/types.ts';
 import { statusChip } from './libinfo-ui.ts';
+import { bookRow, type BookRowRef } from './book-row.ts';
 
 type Esc = (s: unknown) => string;
 type Icon = (name: string, cls?: string) => string;
@@ -18,10 +19,13 @@ export interface WalkInSheetOpts {
 
 const telHref = (tel: string) => `tel:${tel.split(/[,~]/)[0]!.trim()}`;
 
-export function walkInSheetHtml(title: string, options: WalkInOption[], o: WalkInSheetOpts): string {
+export function walkInSheetHtml(book: BookRowRef | string, options: WalkInOption[], o: WalkInSheetOpts): string {
   const { esc, icon } = o;
+  const ref = typeof book === 'string' ? { title: book } : book;
+  // 맨 위 책 한 줄: 표지(없으면 콩이)·제목, 누르면 책 정보
+  const head = (line: string) => (ref.title ? bookRow(ref, esc, { tag: 'div', cls: 'walk-book', sub: `<small class="meta">${line}</small>` }) : `<p class="meta walk-book">${line}</p>`);
   if (!options.length) {
-    return `<h2>직접 빌리러 가기</h2><p class="meta">${esc(title)}</p>
+    return `<h2>직접 빌리러 가기</h2>${head('지금 대출가능한 곳 없음')}
       <p class="note">지금 대출가능한 도서관이 없어요. 반납되면 다시 확인해 보세요.</p>
       <div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`;
   }
@@ -41,7 +45,7 @@ export function walkInSheetHtml(title: string, options: WalkInOption[], o: WalkI
     </li>`;
   });
   return `<h2>직접 빌리러 가기</h2>
-    <p class="meta walk-book">${esc(title)} · 대출가능 ${options.length}곳, 지금 열린 곳부터</p>
+    ${head(`대출가능 ${options.length}곳, 지금 열린 곳부터`)}
     <ul class="walk-list">${cards.join('')}</ul>
     ${options.some((w) => w.city === 'uiwang') ? '<p class="meta">의왕 도서관은 책이음 회원이면 안양 회원증으로 빌릴 수 있어요 (처음 한 번 의왕 도서관에서 등록).</p>' : ''}
     <p class="meta">가서 바로 빌릴 수 있어요. 그사이 다른 사람이 빌려 갈 수 있으니 급하면 전화로 확인하세요.</p>

@@ -91,6 +91,17 @@ export function moveItem(items: ReadingItem[], id: string, dir: -1 | 1): Reading
   );
 }
 
+/**
+ * 끌어 옮긴 뒤: ids 를 이 순서로. 그 책들이 쓰던 order 값들을 작은 것부터 다시 나눠 준다
+ * → 다른 주·다른 책의 순서는 그대로, 같은 주 안 순서만 바뀐다
+ */
+export function reorderWithin(items: ReadingItem[], ids: string[]): ReadingItem[] {
+  const pos = new Map(ids.map((id, n) => [id, n]));
+  const orders = items.filter((i) => pos.has(i.id)).map((i) => i.order).sort((a, b) => a - b);
+  if (orders.length !== ids.length) return items;
+  return items.map((i) => (pos.has(i.id) ? { ...i, order: orders[pos.get(i.id)!]! } : i));
+}
+
 /** order 를 0,1,2… 로 다시 매기기 (추가·삭제 뒤 정리용) */
 export function renumber(items: ReadingItem[]): ReadingItem[] {
   return [...items].sort((a, b) => a.order - b.order).map((i, n) => ({ ...i, order: n }));

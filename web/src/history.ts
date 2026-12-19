@@ -1,4 +1,5 @@
-import { emptyShelf, shelfCovers } from './shelf.ts';
+import { emptyShelf } from './shelf.ts';
+import { bookRow, coverLookup } from './book-row.ts';
 import { avatar } from './avatar.ts';
 // 대출 이력 (가족 전 계정, 안양·의왕) 바텀시트. 내 서재를 읽을 때마다 이 폰에 쌓인 기록만 보여 준다 (사이트에 따로 묻지 않음).
 // 정렬(날짜·계정·도서관·제목)·필터(계정·도서관·상태·제목), 반납예정일·연체. 정지 기간은 계정 화면에 나왔을 때만.
@@ -47,7 +48,7 @@ export function openHistory(ctx: HistoryCtx) {
   const stateChip = (v: HistoryFilter['state'], label: string) =>
     `<button class="chip ${state.filter.state === v ? 'on' : ''}" data-hst="${v ?? ''}" aria-pressed="${state.filter.state === v}">${label}</button>`;
   const sites = new Set(all.map((e) => e.site));
-  const cover = shelfCovers(repo, esc);
+  const cover = coverLookup(repo);
   const tags = sourceTagger(repo);
   const reads = readMarker(repo, esc);
   const rows = list
@@ -55,7 +56,12 @@ export function openHistory(ctx: HistoryCtx) {
       const st = historyState(e, today);
       const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
       const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
-      return `<li class="hist-row ${st}">${cover(e.title)}<div class="grow"><b>${esc(e.title)}</b>${tags(e)}${reads(e)}<small class="meta">${avatar(e.accountId,name(e.accountId))}${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
+      // 표지·제목을 누르면 책 정보 (book-row.ts)
+      return bookRow({ title: e.title, cover: cover(e.title) }, esc, {
+        cls: `hist-row ${st}`,
+        sub: `${tags(e)}${reads(e)}<small class="meta">${avatar(e.accountId, name(e.accountId))}${esc(sub)}</small>${dueLine}`,
+        side: `<span class="due-chip ${st}">${esc(dueText(e, today))}</span>`,
+      });
     })
     .join('');
   ctx.openSheet(`<h2>가족 대출 이력</h2>

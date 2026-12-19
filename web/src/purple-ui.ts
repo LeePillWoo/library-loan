@@ -12,7 +12,7 @@ import { parsePurpleList, purpleBadges, type PurpleBook } from '../../src/source
 import type { BatchCtx } from './batch-ui.ts';
 import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
-import { mascot } from './mascot.ts';
+import { bookCover, bookInfoData, bookTitleBtn, type BookRowRef } from './book-row.ts';
 import { purpleLoginOf, purpleSecretState, removePurpleSecret, savePurpleSecret, setPurplePassword } from './purple-client.ts';
 import { maskLoginId } from '../../src/core/people.ts';
 import { purpleFailNotice } from '../../src/core/session.ts';
@@ -41,10 +41,13 @@ const label = (a: PurpleAccount | undefined) => a?.nickname.trim() || '퍼플 �
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 const myIds = () => ctx.repo.settings().myLibraryIds ?? [];
 
-function coverHtml(src: string | null): string {
-  return src
-    ? `<img class="bcover" src="${ctx.esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
-    : `<span class="bcover blank" aria-hidden="true">${mascot('read', 40)}</span>`;
+/** 표지·제목을 누르면 책 정보: 도서관에서 찾은 책이 있으면 그 책(ISBN), 없으면 퍼플 제목으로 찾기 */
+function refOf(e: PurpleEntry): BookRowRef {
+  const b = e.book;
+  const m = e.match;
+  return m?.isbn13
+    ? { title: m.title, isbn13: m.isbn13, authors: m.authors, cover: b.cover }
+    : { title: b.title, authors: b.author ? [b.author] : [], cover: b.cover };
 }
 
 /** 책 한 권: 표지·제목·저자·칩 + 소장 배지(누르면 도서관별) */
@@ -56,9 +59,9 @@ function bookHtml(e: PurpleEntry, key: string): string {
   const fav = new Set(myIds());
   const canOpen = libs.length > 0;
   return `<li class="pbook">
-    ${coverHtml(b.cover)}
+    <span class="pbook-cover" ${bookInfoData(refOf(e), esc)}>${bookCover(b.cover, esc, 'lg')}</span>
     <div class="pbook-text">
-      <b class="btitle">${esc(b.title)}</b>
+      ${bookTitleBtn(refOf(e), esc, { cls: 'btitle', label: esc(b.title) })}
       ${b.author ? `<small class="bmeta">${esc(b.author)}${b.series.length ? ` · ${esc(b.series.join(', '))}` : ''}</small>` : ''}
       <span class="bbadges">${purpleBadges(b).map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</span>
       ${
@@ -95,27 +98,8 @@ function weekHtml(w: PurpleWeek, multi: boolean, prefix: string, head = true): s
     <ul class="pbooks">${w.entries.map((e, i) => bookHtml(e, `${prefix}${i}`)).join('')}</ul>`;
 }
 
-let coverFallback = false;
-
 export function purpleHtml(): string {
   const { esc, icon, repo } = ctx;
-  if (!coverFallback) {
-    // 표지를 못 받으면 콩이로
-    coverFallback = true;
-    document.addEventListener(
-      'error',
-      (ev) => {
-        const img = ev.target;
-        if (img instanceof HTMLImageElement && img.classList.contains('bcover') && img.closest('.pbook')) {
-          const span = document.createElement('span');
-          span.className = 'bcover blank';
-          span.innerHTML = mascot('read', 40);
-          img.replaceWith(span);
-        }
-      },
-      true,
-    );
-  }
   const list = repo.purpleAccounts();
   const { current, past } = splitPurpleWeeks(repo.purpleWeeks().filter((w) => list.some((a) => a.id === w.accountId)));
   const multi = list.length > 1;

@@ -3,7 +3,10 @@
 // - 길게(0.45초) 누르면 그 항목이 살짝 떠오르고(확대·그림자, .drag-lift) 폰이 톡 떨린다
 // - 끌면 다른 항목이 스르륵 비켜 주고(.drag-shift, transform), 놓은 자리 순서를 onOrder(ids) 로 넘긴다 → 부르는 쪽이 저장하고 다시 그린다
 // - 누른 채 10px 넘게 움직이면(스크롤) 끌기를 시작하지 않는다
+// - 화면 끝으로 끌면 저절로 스크롤된다
+// - (onHold) 길게 눌렀다가 움직이지 않고 떼면 onHold — 읽을 목록은 선택 모드 (구글 포토·킵처럼)
 // 항목은 container 의 직속 자식 중 [data-sort-id] 를 가진 것. 안에 또 다른 정렬 목록이 있으면 가장 안쪽 항목만 움직인다.
+// 키보드·스크린리더는 항목마다 숨은 '위로/아래로 옮기기' 버튼(moveButtons, 포커스 받으면 보임)을 쓴다.
 import { registerPlugin } from '@capacitor/core';
 
 const Haptic = registerPlugin<{ tick(): Promise<void> }>('Haptic');
@@ -35,6 +38,20 @@ export interface DragSortOptions {
   hold?: number;
   /** 새 자리를 무엇으로 정할지: 항목 가운데(기본) / 손가락 위치(키 큰 카드처럼 항목 높이가 제각각일 때) */
   by?: 'center' | 'pointer';
+  /** false 면 이 항목은 길게 누르기·끌기를 안 함 (선택 모드 등) */
+  canStart?: (item: HTMLElement) => boolean;
+  /** 길게 눌렀다가 움직이지 않고 뗐을 때 (없으면 아무 일 없음) */
+  onHold?: (item: HTMLElement) => void;
+}
+
+const EDGE = 80;
+/** 끌 때 같이 스크롤되는 곳: 스크롤되는 가장 가까운 부모, 없으면 화면 */
+function scroller(el: HTMLElement): HTMLElement {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
 
 const LIFT = 'drag-lift';
@@ -53,6 +70,11 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
     let to = 0;
     let rects: DOMRect[] = [];
     let swallowClick = false;
+    let moved = false;
+    let lastY = 0;
+    let sc: HTMLElement = document.documentElement;
+    let scroll0 = 0;
+    let raf = 0;
 
     const blockScroll = (e: TouchEvent) => {
       if (dragging) e.preventDefault();
@@ -62,6 +84,7 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
       clearTimeout(timer);
       if (!dragging) return;
       dragging = false;
+      cancelAnimationFrame(raf);
       document.removeEventListener('touchmove', blockScroll);
       for (const el of items()) {
         el.style.transform = '';
@@ -79,6 +102,8 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
       const inner = (e.target as Element | null)?.closest?.('[data-sort-id]');
       if (inner && inner !== item) return;
       if (!e.isPrimary || e.button !== 0) return;
+      if (opts.canStart && !opts.canStart(item)) return;
+      if ((e.target as Element | null)?.closest?.('input, select, textarea')) return;
       startX = e.clientX;
       startY = e.clientY;
       swallowClick = false;
@@ -90,7 +115,12 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
         if (from < 0) return;
         rects = list.map((el) => el.getBoundingClientRect());
         dragging = true;
+        moved = false;
         swallowClick = true;
+        lastY = startY;
+        sc = scroller(container);
+        scroll0 = sc.scrollTop;
+        raf = requestAnimationFrame(edgeScroll);
         try {
           item.setPointerCapture(e.pointerId);
         } catch {
@@ -113,10 +143,30 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
         return;
       }
       e.preventDefault();
-      const dy = e.clientY - startY;
+      lastY = e.clientY;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 4) moved = true;
+      layout();
+    });
+
+    /** 화면 끝 가까이 끌면 저절로 스크롤 (스크롤한 만큼 항목도 따라감) */
+    const edgeScroll = () => {
+      if (!dragging) return;
+      const win = sc === document.scrollingElement || sc === document.documentElement;
+      const top = win ? 0 : sc.getBoundingClientRect().top;
+      const bottom = win ? window.innerHeight - 60 : sc.getBoundingClientRect().bottom; // 아래 탭바 위
+      const speed = lastY < top + EDGE ? -((top + EDGE - lastY) / EDGE) * 14 : lastY > bottom - EDGE ? ((lastY - (bottom - EDGE)) / EDGE) * 14 : 0;
+      if (speed && moved) {
+        sc.scrollTop += speed;
+        layout();
+      }
+      raf = requestAnimationFrame(edgeScroll);
+    };
+
+    const layout = () => {
+      const dy = lastY - startY + (sc.scrollTop - scroll0);
       item.style.transform = `translateY(${dy}px) scale(1.03)`;
       const me = rects[from]!;
-      const center = opts.by === 'pointer' ? e.clientY : me.top + me.height / 2 + dy;
+      const center = opts.by === 'pointer' ? startY + dy : me.top + me.height / 2 + dy;
       // 가운데(또는 손가락)가 지나간 항목 수로 새 자리
       let next = from;
       rects.forEach((r, i) => {
@@ -132,7 +182,7 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
         const shift = from < to && i > from && i <= to ? -gap : from > to && i >= to && i < from ? gap : 0;
         el.style.transform = shift ? `translateY(${shift}px)` : '';
       });
-    });
+    };
 
     const finish = () => {
       if (!dragging) {
@@ -141,9 +191,11 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
         return;
       }
       const ids = items().map((el) => el.dataset.sortId!);
-      const moved = from !== to;
+      const changed = from !== to;
+      const held = !moved;
       reset();
-      if (moved) opts.onOrder(moveItem(ids, from, to));
+      if (changed) opts.onOrder(moveItem(ids, from, to));
+      else if (held) opts.onHold?.(item);
     };
     item.addEventListener('pointerup', finish);
     item.addEventListener('pointercancel', () => {
@@ -164,4 +216,11 @@ export function dragSort(container: HTMLElement, opts: DragSortOptions) {
       true,
     );
   }
+}
+
+/** 숨은 '위로/아래로 옮기기' 버튼 (키보드·스크린리더용, 포커스 받으면 보임). attrs: 버튼에 붙일 data-* */
+export function moveButtons(attrs: (dir: 'up' | 'down') => string, title: string, esc: (s: unknown) => string): string {
+  return `<span class="move-sr">${(['up', 'down'] as const)
+    .map((d) => `<button type="button" class="move-sr-btn" ${attrs(d)}>${esc(title)} ${d === 'up' ? '위로' : '아래로'} 옮기기</button>`)
+    .join('')}</span>`;
 }

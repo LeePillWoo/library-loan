@@ -1,8 +1,9 @@
 import { readingStatusLine } from '../../src/core/loanrule.ts';
-import { renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
+import { renumber, reorderWithin, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import { readingSourceLabel } from '../../src/core/purple.ts';
 import { ask } from './dialog.ts';
-import { mascot } from './mascot.ts';
+import { bookCover } from './book-row.ts';
+import { dragSort, moveButtons } from './drag-sort.ts';
 import type { Repo } from './storage.ts';
 
 interface RowContext {
@@ -29,13 +30,9 @@ export function readingRow(i: ReadingItem, { esc, icon, today, needLine, reads }
     status && !i.done ? chip(status, i.via || i.recheck?.state === 'available' ? 'good' : 'attention') : '',
     i.anyEdition ? chip('판 상관없음') : '',
   ].join('');
-  return `<li class="reading-card${i.done ? ' done' : ''}">
+  return `<li class="reading-card${i.done ? ' done' : ''}" data-sort-id="${id}">
     <button class="item-main" data-ri="${choice ? 'choose' : 'info'}" data-id="${id}">
-      <span class="read-cover" aria-hidden="true">
-        ${mascot('read', 44)}
-        ${i.cover ? `<img src="${esc(i.cover)}" loading="lazy" referrerpolicy="no-referrer" draggable="false" alt="">` : ''}
-        <span class="read-tick">${icon('check')}</span>
-      </span>
+      ${bookCover(i.cover, esc, 'md', { cls: 'read-cover', extra: `<span class="read-tick">${icon('check')}</span>` })}
       <span class="read-copy">
         <b>${title}</b>
         ${i.authors?.length ? `<span>${esc(i.authors.join(', '))}</span>` : ''}
@@ -48,6 +45,7 @@ export function readingRow(i: ReadingItem, { esc, icon, today, needLine, reads }
       <button data-ri="edit" data-id="${id}" aria-label="${title} 수정">${icon('pencil')}</button>
       <button data-ri="delete" data-id="${id}" aria-label="${title} 지우기">${icon('trash')}</button>
     </span>
+    ${moveButtons((d) => `data-ri="${d}" data-id="${id}"`, i.title.trim() || '(제목 없음)', esc)}
   </li>`;
 }
 
@@ -155,33 +153,30 @@ export function bindReadingRows(view: HTMLElement, ctx: SelectionContext) {
     };
   };
 
-  for (const img of view.querySelectorAll<HTMLImageElement>('.read-cover img')) {
-    img.onerror = () => img.remove();
-    if (img.complete && !img.naturalWidth) img.remove();
-  }
   for (const el of view.querySelectorAll<HTMLElement>('[data-ri]:not(.item-main)')) {
     el.onclick = () => ctx.action(el.dataset.ri!, el.dataset.id!, el);
   }
   for (const row of rows) {
-    let timer = 0;
-    let held = false;
-    const clear = () => clearTimeout(timer);
     row.oncontextmenu = e => e.preventDefault();
-    row.onpointerdown = e => {
-      held = false;
-      if (!start || active || !e.isPrimary || e.button !== 0) return;
-      const { clientX, clientY } = e;
-      row.onpointermove = ev => {
-        if (Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > 10) clear();
-      };
-      timer = window.setTimeout(() => { held = true; enter(row); }, 500);
-    };
-    row.onpointercancel = row.onpointerup = row.onpointerleave = clear;
-    row.onclick = e => {
-      if (held && e.detail) { held = false; return; }
+    row.onclick = () => {
       if (active) toggle(row);
       else ctx.action(row.dataset.ri!, row.dataset.id!, row);
     };
+  }
+  // 길게 누르고 움직이면 끌어 옮기기(같은 주 안에서만), 움직이지 않고 떼면 선택 모드
+  const lists = new Set(rows.map(row => row.closest('ul')).filter((ul): ul is HTMLUListElement => !!ul));
+  for (const ul of lists) {
+    dragSort(ul, {
+      canStart: () => !!start && !active,
+      onHold: li => {
+        const row = li.querySelector<HTMLButtonElement>('.item-main');
+        if (row) enter(row);
+      },
+      onOrder: ids => {
+        ctx.repo.saveReadingList(reorderWithin(ctx.repo.readingList(), ids));
+        ctx.render();
+      },
+    });
   }
 }
 
@@ -192,9 +187,7 @@ export function readingEditor(i: ReadingItem, esc: RowContext['esc'], icon: RowC
       <input name="memo" placeholder="메모" value="${esc(i.memo ?? '')}" aria-label="메모" />
       <label class="toggle sw"><span class="sw-text">판 상관없음<small class="meta">대출가능한 판 아무거나 (최신판 먼저)</small></span><input type="checkbox" role="switch" class="switch" name="anyEdition" ${i.anyEdition ? 'checked' : ''} /></label>
       <label class="toggle sw"><span>다 읽음</span><input type="checkbox" name="done" class="switch" role="switch" ${i.done ? 'checked' : ''}></label>
-      <div class="row wrap"><button class="icon-btn" data-ri="up" data-id="${esc(i.id)}" aria-label="위로">${icon('up')}</button>
-      <button class="icon-btn" data-ri="down" data-id="${esc(i.id)}" aria-label="아래로">${icon('down')}</button>
-      <button class="btn primary" data-ri="save" data-id="${esc(i.id)}">저장</button>
+      <div class="row wrap"><button class="btn primary" data-ri="save" data-id="${esc(i.id)}">저장</button>
       <button class="btn" data-ri="cancel" data-id="${esc(i.id)}">취소</button>
       </div>
       <button class="link inline" data-ri="history" data-id="${esc(i.id)}">이 책 이력 보기</button>${i.flag ? ` <button class="link inline" data-ri="unflag" data-id="${esc(i.id)}">표시 지우기</button>` : ''}</li>`;
