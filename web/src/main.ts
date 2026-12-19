@@ -28,7 +28,10 @@ import { needPlan } from '../../src/core/needby.ts';
 import { batchActive, cancelBatch, renderBatch, startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { App } from '@capacitor/app';
 import { backStep } from './back.ts';
-import { academyCtxReady, academyHtml, bindAcademy, openAcademy, timelineSheet } from './academy-ui.ts';
+import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
+import { setPurpleHooks } from './purple-ui.ts';
+import { isPurpleItem } from '../../src/core/purple.ts';
+import { sourceTagger } from './source-tags.ts';
 import { backupFileName, parseBackup } from '../../src/core/backup.ts';
 import { DEFAULT_AUTO_APPLY, canEnableAutoApply, type AutoApplySettings } from '../../src/core/autoapply.ts';
 import { ACTION_NAMES, type ActionKind } from '../../src/sources/anyang-actions.ts';
@@ -404,7 +407,7 @@ function greeting(): string {
 /** 남은 권수 요약 (큰 숫자) */
 function homeHtml() {
   const reading = repo.readingList().filter((i) => !i.done);
-  const thisWeek = booksForWeek(repo.readingList(), today()).length;
+  const thisWeek = booksForWeek(repo.readingList().filter((i) => !isPurpleItem(i)), today()).length;
   const tile = (href: string, ic: string, tone: string, title: string, sub: string) =>
     `<a class="tile ${tone}" href="${href}"><span class="tile-icon">${icon(ic)}</span><b>${title}</b><small>${sub}</small></a>`;
   const acc = nativeUi() ? activeAccount() : null;
@@ -452,7 +455,7 @@ let routineChecking = false;
 function routineCardHtml() {
   const day = today();
   const wd = routineWeekday();
-  const books = booksForWeek(repo.readingList(), day);
+  const books = booksForWeek(repo.readingList().filter((i) => !isPurpleItem(i)), day);
   const rows = repo.dayCache<RoutineRow[]>('routine', day) ?? [];
   const byId = new Map(rows.map((r) => [r.itemId, r]));
   const phase = routinePhase(day, wd);
@@ -484,7 +487,7 @@ async function checkRoutine() {
   const out: RoutineRow[] = [];
   const s = repo.settings();
   const items = repo.readingList();
-  for (const b of booksForWeek(items, day)) {
+  for (const b of booksForWeek(items.filter((i) => !isPurpleItem(i)), day)) {
     try {
       let isbn = b.isbn13 ?? null;
       let authors = b.authors ?? [];
@@ -2063,7 +2066,7 @@ function renderRecords(view: HTMLElement) {
 }
 
 // ---------- 알림함·놓친 자동 신청 ----------
-const NOTICE_TARGET_LABEL: Record<string, string> = { libinfo: '도서관 정보', reading: '읽을 목록 보기', library: '내 서재', choices: '판 고르기', search: '책 보기', login: '로그인', academy: '커리큘럼 확인하기', autorun: '결과 보기' };
+const NOTICE_TARGET_LABEL: Record<string, string> = { libinfo: '도서관 정보', reading: '읽을 목록 보기', library: '내 서재', choices: '판 고르기', search: '책 보기', login: '로그인', academy: '커리큘럼 확인하기', purple: '퍼플 추천 보기', autorun: '결과 보기' };
 
 function noticesHtml(list: Notice[]): string {
   if (!list.length) return '';
@@ -2167,6 +2170,11 @@ function openTarget(target: string) {
   const [kind, arg] = [target.split(':')[0], target.slice(target.indexOf(':') + 1)];
   if (kind === 'reading' || kind === 'choices') location.hash = '#reading';
   else if (kind === 'academy') openAcademy(arg);
+  else if (kind === 'purple') {
+    showAcademyTab('purple');
+    location.hash = '#reading';
+    render();
+  }
   else if (kind === 'libinfo') {
     location.hash = '#libraries';
     libInfoSheet(arg);
@@ -2364,6 +2372,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   // 앱에서 방금 신청했는데 홈페이지 목록에 아직 없는 책 (최근 7일)
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
   const listed = new Set([...st.interloans.map((i) => titleKey(i.title)), ...st.reservations.map((r) => titleKey(r.title))]);
+  const tags = sourceTagger(repo);
   const pending = repo
     .applyLog()
     .filter((e) => e.accountId === acc.id && e.ok && !e.test && e.at > since && !listed.has(titleKey(e.title)));
@@ -2377,14 +2386,14 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
+        return `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
       }),
       '빌린 책이 없어요',
     ),
     sec(
       'interloans',
       '상호대차',
-      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row">${bookTitleBtn(i.title)}<span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
+      [...pendingRow('interloan'), ...st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row">${bookTitleBtn(i.title)}<span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}${tags(i)}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`)],
       '진행 중인 상호대차가 없어요',
     ),
     sec(
@@ -2400,6 +2409,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
 function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
   const t = today();
   const un = st.reservations.filter((r) => r.active && r.unmanned);
+  const tags = sourceTagger(repo);
   const rv = st.reservations.filter((r) => r.active && !r.unmanned);
   const site = (act: string, label: string) => (nativeUi() && acc.sessionState === 'ok' ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
   const sec = (title: string, items: string[], empty: string, unread = false) =>
@@ -2412,7 +2422,7 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
       <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? site('site-reservations', '취소') : ''}</li>`;
   };
   return [
-    sec('대출 중', st.loans.map((l) => `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
+    sec('대출 중', st.loans.map((l) => `<li class="lib-row">${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span></li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
     sec('무인예약', un.map(unRow), '무인예약한 책이 없어요'),
     sec('예약', rv.map((r) => `<li class="lib-row">${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
   ].join('');
@@ -2977,11 +2987,12 @@ async function loadBgStatus() {
 }
 
 /** 설정이 바뀌면 백그라운드 예약을 다시 건다 */
+setPurpleHooks({ changed: () => resyncSchedule() });
 function resyncSchedule() {
   if (!isNative()) return;
   const s = repo.settings();
   const anyAuto = accounts().some((a) => s.autoApply[a.id]?.enabled);
-  void syncSchedule({ weekday: routineWeekday(), notify: s.notify, anyAuto, anyAccount: accounts().length > 0, season: s.seasonNotify !== false && repo.students().length > 0, reading: repo.readingList().some((i) => !i.done && i.isbn13) })
+  void syncSchedule({ weekday: routineWeekday(), notify: s.notify, anyAuto, anyAccount: accounts().length > 0, season: s.seasonNotify !== false && repo.students().length > 0, reading: repo.readingList().some((i) => !i.done && i.isbn13), purple: repo.purpleAccounts().some((a) => a.autoLogin) })
     .then(() => Background.status())
     .then((st) => (bg.weeklyAt = st.weeklyAt || null))
     .catch(() => {});
@@ -3391,7 +3402,7 @@ later(600, () => void loadLibInfo());
 later(200, () => void loadConfig(false).then(() => {
   // 신청 요일에 처음 열면 이번 주 책을 자동으로 한 번 확인 (하루 한 번, 요청 최소화)
   const day = today();
-  if (serverOk && routinePhase(day, routineWeekday()) === 'today' && !repo.dayCache('routine', day) && booksForWeek(repo.readingList(), day).length) {
+  if (serverOk && routinePhase(day, routineWeekday()) === 'today' && !repo.dayCache('routine', day) && booksForWeek(repo.readingList().filter((i) => !isPurpleItem(i)), day).length) {
     void checkRoutine();
   }
 }));

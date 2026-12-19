@@ -85,6 +85,10 @@ export function academyHtml(): string {
   </section>`;
 }
 let tab: 'msc' | 'purple' | null = null;
+/** 알림에서 퍼플 탭으로 바로 */
+export function showAcademyTab(t: 'msc' | 'purple') {
+  tab = t;
+}
 
 export function bindAcademy(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-ac-tab]').forEach((el) => {

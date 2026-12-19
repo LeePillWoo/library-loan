@@ -1,3 +1,4 @@
+import type { PurpleWeek } from '../../src/core/purple.ts';
 import { markReadingVia } from '../../src/core/loanrule.ts';
 // 폰 저장 계층. 지금은 localStorage 하나지만, 나중에 서버 동기화(또는 IndexedDB)를 붙일 때
 // KeyValueStore 구현만 바꾸면 되도록 화면 코드는 Repo 만 쓴다.
@@ -376,6 +377,13 @@ export class Repo {
   }
   updatePurpleAccount(id: string, patch: Partial<PurpleAccount>) {
     this.savePurpleAccounts(this.purpleAccounts().map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  }
+  /** 퍼플 추천 주별 결과 (책·소장만, 학생 정보 없음). 이 폰에만, 백업에 넣지 않음 */
+  purpleWeeks(): PurpleWeek[] {
+    return this.store.get<PurpleWeek[]>('purple-weeks') ?? [];
+  }
+  savePurpleWeeks(list: PurpleWeek[]) {
+    this.store.set('purple-weeks', list);
   }
   academyHistory(studentId?: string): AcademyVersion[] {
     const all = this.store.get<AcademyVersion[]>('academy-history') ?? [];

@@ -32,6 +32,7 @@ describe('안양 소장정보', () => {
     const h = aggregateCopies(copies, 'anyang');
     expect(h.some((x) => x.libraryId.startsWith('unlisted:'))).toBe(false);
     expect(h.find((x) => x.libraryId === 'anyang-seoksu')).toMatchObject({ state: 'available' });
+    expect(h.find((x) => x.libraryId === 'anyang-seoksu')!.callNos?.length).toBeGreaterThan(0);
     const hogye = h.find((x) => x.libraryId === 'anyang-hogye')!;
     expect(hogye.state).toBe('onLoan');
     expect(hogye.earliestDue).toMatch(/^\d{4}-/);
@@ -71,6 +72,11 @@ describe('의왕 검색', () => {
     const h = aggregateCopies(same, 'uiwang');
     expect(h.some((x) => x.libraryId.startsWith('unlisted:'))).toBe(false);
     expect(h.find((x) => x.libraryId === 'uiwang-global')!.state).toBe('onLoan');
+  });
+  it('청구기호: 출판사·발행년 줄의 세 번째 칸 → 도서관별 callNos', () => {
+    expect(r.items[0]!.callNo).toBe('813.62-한12ㅅ');
+    const h = aggregateCopies(r.items.filter((c) => matchesBook(c, SONYEON)), 'uiwang');
+    expect(h.find((x) => x.libraryId === 'uiwang-global')!.callNos?.[0]).toMatch(/^\d{3}/);
   });
   it('전자자료·큰글자는 다른 책으로 본다', () => {
     const base = { title: '소년이 온다 : 한강 장편소설', kind: '도서', authors: '한강 지음', publisher: null, year: null, library: '글로벌도서관', room: null, state: 'available' as const, statusText: '', dueDate: null, reservations: null, isbn13: null };

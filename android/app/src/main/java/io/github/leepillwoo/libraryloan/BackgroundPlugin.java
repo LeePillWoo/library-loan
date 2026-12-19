@@ -57,6 +57,8 @@ public class BackgroundPlugin extends Plugin {
         Boolean daily = call.getBoolean("daily");
         if (weeklyAt != null) Scheduler.weekly(getContext(), weeklyAt.longValue());
         if (daily != null) Scheduler.daily(getContext(), daily);
+        Double purpleAt = call.getDouble("purpleAt");
+        if (purpleAt != null) Scheduler.purple(getContext(), purpleAt.longValue());
         call.resolve();
     }
 
@@ -66,6 +68,7 @@ public class BackgroundPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("weeklyAt", Scheduler.weeklyAt(getContext()));
         ret.put("daily", Scheduler.dailyOn(getContext()));
+        ret.put("purpleAt", Scheduler.purpleAt(getContext()));
         call.resolve(ret);
     }
 

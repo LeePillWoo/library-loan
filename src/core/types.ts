@@ -80,6 +80,8 @@ export interface LibraryHolding {
   note?: string;
   /** 안양: 권별 식별자 */
   items?: CopyRef[];
+  /** 청구기호(서가 위치 번호). 대출가능 권 먼저, 같은 번호는 한 번 */
+  callNos?: string[];
   /** 의왕: 권별 표(무인예약·예약 버튼)를 받을 값 (fnCollectionBookList 인자) */
   uw?: { bookKey: string; recKey: string; publishFormCode: string; libCode: string; isbn: string; setYn: string };
 }

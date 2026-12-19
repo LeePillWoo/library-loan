@@ -38,9 +38,9 @@ import org.json.JSONObject;
 /**
  * 백그라운드 자동 신청·알림 확인(BackgroundWorker 의 화면 없는 WebView, auto.html)이 쓰는 자바 쪽 도구.
  * 앱 화면의 플러그인(CapacitorHttp, SessionCookies, AutoLogin) 대신 이걸 쓴다. 웹 쪽: web/src/library.ts 의 useHost
- * - HTTP 는 안양시 주소(https, anyang.go.kr / *.anyang.go.kr)와 의왕시 도서관(www.uwlib.or.kr)으로만, 리다이렉트도 한 단계씩 같은 검사를 한다
+ * - HTTP 는 안양시 주소(https, anyang.go.kr / *.anyang.go.kr)와 의왕시 도서관(www.uwlib.or.kr), 퍼플 API(app-api.purpleacademy.co.kr)로만, 리다이렉트도 한 단계씩 같은 검사를 한다
  * - 쿠키는 앱과 같은 CookieManager 를 쓴다
- * - 보관함은 세션 쿠키(cookies:*)만 열어 준다. 자동 로그인 정보(cred:*)는 JS 로 꺼낼 수 없다
+ * - 보관함은 세션 쿠키(cookies:*)와 퍼플 로그인(purple:*, 읽기만)만 열어 준다. 자동 로그인 정보(cred:*)는 JS 로 꺼낼 수 없다
  * - 쿠키·비밀번호는 로그에 남기지 않는다
  * @JavascriptInterface 메서드는 바인더 스레드에서 불린다. WebView 는 메인 스레드에서만 만진다.
  * 비동기 결과는 메인 스레드에서 window.__host(<id>, <json>) 으로 돌려준다.
@@ -78,7 +78,7 @@ final class AutoHost {
         try {
             URL u = new URL(url);
             String host = u.getHost();
-            return "https".equals(u.getProtocol()) && host != null && (host.equals("anyang.go.kr") || host.endsWith(".anyang.go.kr") || host.equals("www.uwlib.or.kr") || host.equals("uwlib.or.kr"));
+            return "https".equals(u.getProtocol()) && host != null && (host.equals("anyang.go.kr") || host.endsWith(".anyang.go.kr") || host.equals("www.uwlib.or.kr") || host.equals("uwlib.or.kr") || host.equals("app-api.purpleacademy.co.kr"));
         } catch (Exception e) {
             return false;
         }
@@ -128,7 +128,8 @@ final class AutoHost {
         if (!allowedUrl(url)) return error("blocked");
 
         byte[] body = null;
-        if ("POST".equals(method)) body = formBody(data).getBytes(StandardCharsets.UTF_8);
+        // body(문자열)가 있으면 그대로 (퍼플 JSON), 없으면 data 를 폼으로
+        if ("POST".equals(method)) body = (o.has("body") && !o.isNull("body") ? o.optString("body", "") : formBody(data)).getBytes(StandardCharsets.UTF_8);
 
         CookieManager cm = CookieManager.getInstance();
         URL current = new URL(url);
@@ -293,6 +294,8 @@ final class AutoHost {
 
     @JavascriptInterface
     public String vaultGet(String key) {
+        // 퍼플 로그인(purple:*)은 매주 월요일 추천도서 갱신에서 읽기만 한다
+        if (key != null && key.startsWith("purple:")) return Vault.get(ctx, key);
         return allowedKey(key) ? Vault.get(ctx, key) : null;
     }
 
@@ -387,6 +390,11 @@ final class AutoHost {
     @JavascriptInterface
     public void scheduleWeekly(double epochMs) {
         Scheduler.weekly(ctx, (long) epochMs);
+    }
+
+    @JavascriptInterface
+    public void schedulePurple(double epochMs) {
+        Scheduler.purple(ctx, (long) epochMs);
     }
 
     @JavascriptInterface

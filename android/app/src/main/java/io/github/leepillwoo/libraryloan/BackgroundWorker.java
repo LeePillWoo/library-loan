@@ -41,7 +41,7 @@ public class BackgroundWorker extends Worker {
     public Result doWork() {
         if (MainActivity.isVisible()) return Result.success();
         String mode = getInputData().getString(KEY_MODE);
-        if (!Scheduler.WEEKLY.equals(mode) && !Scheduler.DAILY.equals(mode)) mode = Scheduler.DAILY;
+        if (!Scheduler.WEEKLY.equals(mode) && !Scheduler.DAILY.equals(mode) && !Scheduler.PURPLE.equals(mode)) mode = Scheduler.DAILY;
         final String runMode = mode;
 
         final Context ctx = getApplicationContext();

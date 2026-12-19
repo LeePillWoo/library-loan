@@ -34,6 +34,9 @@ import { libraryById } from '../../src/core/libraries.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import { SessionExpired, readMyLibrary, useHost, withSession } from './library.ts';
 import { LocalStorageStore, Repo } from './storage.ts';
+import { usePurpleHost } from './purple-client.ts';
+import { refreshPurple } from './purple-sync.ts';
+import { isPurpleItem, purpleNoticeText } from '../../src/core/purple.ts';
 
 interface AutoHostApi {
   request(id: number, json: string): void;
@@ -46,6 +49,7 @@ interface AutoHostApi {
   login(id: number, accountId: string, startUrl: string): void;
   postNotice(json: string): void;
   scheduleWeekly(epochMs: number): void;
+  schedulePurple(epochMs: number): void;
   finish(json: string): void;
 }
 
@@ -110,11 +114,16 @@ async function main() {
   const accounts = repo.accounts();
   const report: Record<string, unknown> = { mode, day };
 
+  if (mode === 'purple') {
+    await purpleWeekly(api, pickupId, day);
+    return;
+  }
+
   if (mode === 'weekly') {
     // 다음 주 같은 시각으로 다시 예약 (먼저 걸어 둔다: 중간에 멈춰도 다음 주는 돈다)
     host.scheduleWeekly(nextWeeklyAt(new Date(Date.now() + 60_000), weekday, s.notify.hour, s.notify.minute));
     if (routinePhase(day, weekday) !== 'today') return void (report.skipped = '신청 요일 아님');
-    const books = booksForWeek(repo.readingList(), day);
+    const books = booksForWeek(repo.readingList(), day).filter((i) => !isPurpleItem(i));
     const anyAuto = accounts.some((a) => s.autoApply[a.id]?.enabled);
     const week = weekStart(day);
     const ran = repo.autoRuns<AutoRunResult>().some((r) => r.week === week && !r.test);
@@ -257,7 +266,8 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   };
   const now = new Date();
   const reading = repo.readingList();
-  const due = reading.filter((i) => needsRecheck(i, day, applyDateOf, appliedFor(i, accounts)) && recheckDue(i.recheck, now)).slice(0, 5);
+  // 퍼플 책은 상호대차하지 않으니 다시 확인하지 않는다
+  const due = reading.filter((i) => !isPurpleItem(i) && needsRecheck(i, day, applyDateOf, appliedFor(i, accounts)) && recheckDue(i.recheck, now)).slice(0, 5);
   // 신청된 책은 다시 확인 끝
   for (const i of reading) if (i.recheck && appliedFor(i, accounts)) i.recheck = null;
   const ready: ReadingItem[] = [];
@@ -308,6 +318,41 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   }
   repo.saveReadingList(latest);
   return due.length;
+}
+
+/**
+ * 매주 월요일 오전 11시: 로그인 유지를 켠 퍼플 계정마다 이번 주 추천을 받아 소장을 찾고 알린다.
+ * 퍼플은 폰에서 퍼플 서버로 직접(AutoHost), 도서관 소장은 우리 서버에 책 제목·ISBN 만. 알림을 누르면 퍼플 탭.
+ */
+async function purpleWeekly(api: Api, pickupId: string, day: string) {
+  if (!host) return;
+  // 다음 주 월요일을 먼저 걸어 둔다 (중간에 멈춰도 다음 주는 돈다)
+  host.schedulePurple(nextWeeklyAt(new Date(Date.now() + 60_000), 1, 11, 0));
+  usePurpleHost({
+    request: async (o) => {
+      const r = await call<{ status?: number; body?: string; error?: string }>((id) =>
+        host.request(id, JSON.stringify({ url: o.url, method: o.method, headers: o.headers, ...(o.json !== undefined ? { body: JSON.stringify(o.json) } : {}) })),
+      );
+      if (r.error) throw new Error(r.error);
+      return { status: r.status ?? 0, body: r.body ?? '' };
+    },
+    vaultGet: async (key) => host.vaultGet(key) ?? null,
+  });
+  const accs = repo.purpleAccounts().filter((a) => a.autoLogin);
+  const notes: Notice[] = [];
+  for (const a of accs) {
+    const who = accs.length > 1 ? `${a.nickname.trim() || '퍼플 계정'} · ` : '';
+    try {
+      const w = await refreshPurple(repo, api, a.id, { today: day, pickup: pickupId });
+      repo.updatePurpleAccount(a.id, { lastFetchedAt: new Date().toISOString(), lastError: null, lastCount: w.entries.length });
+      if (w.entries.length) notes.push({ key: `purple:${a.id}:${w.week}`, at: day, title: `${who}퍼플 이번 주 추천`, text: purpleNoticeText(w.entries), target: 'purple' });
+    } catch (e) {
+      const msg = (e as Error).message === 'need-password' ? '비밀번호가 필요해요. 앱에서 가져와 주세요' : (e as Error).message;
+      repo.updatePurpleAccount(a.id, { lastFetchedAt: new Date().toISOString(), lastError: msg });
+      notes.push({ key: `purple-fail:${a.id}:${day}`, at: day, title: `${who}퍼플 추천도서를 못 가져왔어요`, text: msg, target: 'purple' });
+    }
+  }
+  post(notes);
 }
 
 main().then(
