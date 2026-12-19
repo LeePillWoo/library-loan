@@ -1,6 +1,6 @@
 {
   "appId": "io.github.leepillwoo.libraryloan",
-  "appName": "도서관 상호대차",
+  "appName": "콩이의 도서관",
   "webDir": "web/dist",
   "android": { "allowMixedContent": false },
   "plugins": {

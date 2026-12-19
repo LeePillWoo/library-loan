@@ -30,6 +30,7 @@ import {
   parseReservations,
   type ApplyResult,
 } from '../../src/sources/anyang-mypage.ts';
+import { ACTION_NAMES, buildAction, isAnyangUrl, parseActionResult, type ActionKind, type ActionRequest } from '../../src/sources/anyang-actions.ts';
 
 export const isNative = () => Capacitor.isNativePlatform();
 
@@ -162,7 +163,7 @@ function safePath(url: string): string {
     return url.slice(0, 80);
   }
 }
-const STEP_NAMES: Record<string, string> = { 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송' };
+const STEP_NAMES: Record<string, string> = { 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송', 'action-page': '내서재 버튼 화면', 'action-send': '내서재 버튼 전송' };
 const stepName = (s: string) => STEP_NAMES[s] ?? (s.startsWith('mypage:') ? `세션확인·내서재(${s.slice(7).replace(/\.do$/, '')})` : s);
 
 async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
@@ -511,4 +512,50 @@ export async function openPopupAndWait(account: LibraryAccount, url: string): Pr
   // 팝업에서 세션 쿠키가 바뀌었을 수 있다
   await saveSession(account.id, await captureCookies());
   debugNote({ step: '홈페이지 신청 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['사용자가 앱 안 화면을 닫음'] });
+}
+
+// ---------- 내 서재 버튼: 반납 연기, 상호대차 취소, 예약 취소 ----------
+
+/** 동작별로 버튼이 있는 내 서재 화면 */
+export const ACTION_PAGES: Record<ActionKind, string> = {
+  renew: ANYANG_MYPAGE.loans,
+  cancelInterloan: ANYANG_MYPAGE.interloans,
+  cancelReservation: ANYANG_MYPAGE.reservations,
+};
+
+export type PrepareActionResult = { ok: true; request: ActionRequest } | { ok: false; reason: string; pageUrl: string };
+
+/** 그 화면을 한 번 읽어(조회만) 홈페이지 버튼이 보낼 요청을 똑같이 만든다. 확실하지 않으면 홈페이지 화면을 열도록 */
+export async function prepareAction(account: LibraryAccount, kind: ActionKind, title: string): Promise<PrepareActionResult> {
+  await activate(account);
+  const pageUrl = ACTION_PAGES[kind];
+  const r = await http(pageUrl, { referer: `${ANYANG_HOST}/intro/index.do`, step: 'action-page' });
+  if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) {
+    debugDecision('로그인 풀림 → 다시 로그인');
+    throw new SessionExpired();
+  }
+  keepForm(`${ACTION_NAMES[kind]} 화면`, r.body);
+  const built = buildAction(r.body, title, kind, pageUrl);
+  if (!built.ok) {
+    debugDecision(`${ACTION_NAMES[kind]}: 앱이 못 만듦 → 홈페이지 화면으로 (${built.reason})`);
+    return { ok: false, reason: built.reason, pageUrl };
+  }
+  debugDecision(`${ACTION_NAMES[kind]} 준비 됨: ${built.request.method} ${safePath(built.request.url)} (값 ${Object.keys(built.request.fields).length}개)`);
+  return built;
+}
+
+/** 실제로 보낸다 (사용자가 확인을 누른 뒤에만) */
+export async function runAction(account: LibraryAccount, req: ActionRequest): Promise<ApplyResult> {
+  if (!isAnyangUrl(req.url)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
+  await activate(account);
+  const url = req.method === 'GET' ? `${req.url}?${new URLSearchParams(req.fields).toString()}` : req.url;
+  const r = await http(url, { method: req.method, data: req.method === 'POST' ? req.fields : undefined, referer: ACTION_PAGES[req.kind], ajax: req.method === 'POST', step: 'action-send' });
+  if (r.status >= 400) {
+    debugDecision(`서버 오류 ${r.status}`);
+    return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  }
+  const res = parseActionResult(r.body);
+  debugDecision(res.ok ? `${ACTION_NAMES[req.kind]} 성공으로 판단` : `${ACTION_NAMES[req.kind]} 실패로 판단: ${res.message}`);
+  await saveSession(account.id, await captureCookies());
+  return res;
 }

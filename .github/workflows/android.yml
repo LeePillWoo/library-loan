@@ -107,6 +107,6 @@ jobs:
             echo "서명 인증서 SHA-256: $(cat cert-sha256.txt)"
           } > notes.md
           gh release create "$tag" library-loan.apk \
-            --title "도서관 상호대차 ${tag}" \
+            --title "콩이의 도서관 ${tag}" \
             --notes-file notes.md \
             --target "${GITHUB_SHA}" --latest

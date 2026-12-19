@@ -13,12 +13,13 @@ import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } fr
 import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, readMyLibrary, submitApply, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { assignWeeks, editionByAvailability, parseBookList, pickEdition, type ListEntry } from '../../src/core/batch.ts';
 import { backupFileName, parseBackup } from '../../src/core/backup.ts';
 import { DEFAULT_AUTO_APPLY, canEnableAutoApply, type AutoApplySettings } from '../../src/core/autoapply.ts';
+import { ACTION_NAMES, type ActionKind } from '../../src/sources/anyang-actions.ts';
 import { Share } from './share.ts';
 import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
@@ -1116,7 +1117,7 @@ async function scanAndOpen() {
   if (r.reason === 'notBook') return toast('책 ISBN 바코드가 아니에요. 978·979로 시작하는 바코드를 비춰 주세요');
   if (r.reason === 'denied') {
     openSheet(`<h2>카메라를 쓸 수 없어요</h2>
-      <p class="note">바코드를 읽으려면 카메라 권한이 필요해요. 폰 설정 &gt; 애플리케이션 &gt; 도서관 상호대차 &gt; 권한에서 카메라를 허용하거나, 책 뒤의 ISBN 숫자 13자리를 검색칸에 직접 넣어 주세요.</p>
+      <p class="note">바코드를 읽으려면 카메라 권한이 필요해요. 폰 설정 &gt; 애플리케이션 &gt; 콩이의 도서관 &gt; 권한에서 카메라를 허용하거나, 책 뒤의 ISBN 숫자 13자리를 검색칸에 직접 넣어 주세요.</p>
       <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-sheet="close" data-act="focus-q">직접 넣기</button></div>`);
     $('#sheet').querySelector<HTMLElement>('[data-act="focus-q"]')?.addEventListener('click', () => document.querySelector<HTMLInputElement>('input[name=q]')?.focus());
     return;
@@ -1668,7 +1669,7 @@ function accountsHtml(): string {
       </div>
       ${autoApplyRowHtml(acc)}
     </section>
-    ${st ? myLibraryListsHtml(st) : ''}
+    ${st ? myLibraryListsHtml(st, acc) : ''}
     ${add}
     ${lastReadError ? `<p class="block-line">${esc(lastReadError)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
     <button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button>`;
@@ -1716,8 +1717,12 @@ function setAutoApply(id: string, patch: Partial<AutoApplySettings>) {
   render();
 }
 
-function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
+function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAccount): string {
   const t = today();
+  // 홈페이지 버튼과 같은 동작 (앱에서만, 로그인됐을 때만). 누르면 한 번 묻고 보낸다
+  const can = isNative() && acc.sessionState === 'ok';
+  const btn = (kind: ActionKind, title: string, label: string) =>
+    can ? `<button class="link inline lib-act" data-my="${kind}" data-id="${acc.id}" data-title="${esc(title)}">${label}</button>` : '';
   const sec = (title: string, items: string[], empty: string) =>
     `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
       <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${empty}</li>`}</ul></section>`;
@@ -1726,24 +1731,27 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>): string {
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}</li>`;
+        return `<li class="lib-row"><span class="lib-name">${esc(l.title)}</span><span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span>${l.library ? `<span class="lib-sub">${esc(l.library)}</span>` : ''}${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
       }),
       '빌린 책이 없어요',
     ),
     sec(
       '상호대차',
-      st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span></li>`),
+      st.interloans.filter((i) => i.active).map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state busy">${esc(i.status ?? '진행 중')}</span><span class="lib-sub">${esc([i.from, i.to].filter(Boolean).join(' → '))}${i.requestedAt ? ` · ${md(i.requestedAt)} 신청` : ''}</span>${/도착|대출|비치/.test(i.status ?? '') ? '' : btn('cancelInterloan', i.title, '신청 취소')}</li>`),
       '진행 중인 상호대차가 없어요',
     ),
     sec(
       '예약',
-      st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}</li>`),
+      st.reservations.filter((r) => r.active).map((r) => `<li class="lib-row"><span class="lib-name">${esc(r.title)}</span><span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}</span>` : ''}${btn('cancelReservation', r.title, '예약 취소')}</li>`),
       '예약한 책이 없어요',
     ),
   ].join('');
 }
 
 function bindAccounts(view: HTMLElement) {
+  view.querySelectorAll<HTMLElement>('[data-my]').forEach((b) => {
+    b.onclick = () => void myAction(b.dataset.id!, b.dataset.my as ActionKind, b.dataset.title ?? '', b as HTMLButtonElement);
+  });
   view.querySelectorAll<HTMLSelectElement>('[data-aa]').forEach((el) => {
     el.onchange = () => {
       const k = el.dataset.aa!;
@@ -1809,6 +1817,41 @@ function bindAccounts(view: HTMLElement) {
       }
     };
   });
+}
+
+/** 반납 연기·상호대차 취소·예약 취소: 화면 읽기(조회) → 한 번 확인 → 보내기 → 내 서재 다시 읽기 */
+async function myAction(id: string, kind: ActionKind, title: string, button: HTMLButtonElement) {
+  const acc = accounts().find((x) => x.id === id);
+  if (!acc || button.disabled) return;
+  const name = ACTION_NAMES[kind];
+  button.disabled = true;
+  button.textContent = '확인하는 중';
+  try {
+    const prep = await withSession(acc, () => prepareAction(acc, kind, title));
+    if (!prep.ok) {
+      // 앱이 홈페이지 버튼을 그대로 따라 하지 못함 → 그 화면을 앱 안에서 열어 직접 누르게
+      if (confirm(`앱에서 바로 ${name}를 못 했어요 (${prep.reason}). 홈페이지 화면을 열어 직접 할까요?`)) {
+        await openPopupAndWait(acc, prep.pageUrl);
+        await refreshAccount(id, true);
+      }
+      return;
+    }
+    const req = prep.request;
+    const siteAsk = req.confirmText ? `\n홈페이지 안내: ${req.confirmText}` : '';
+    if (repo.settings().testMode) {
+      alert(`시험 모드라 보내지 않았어요.\n${name}: ${title}${siteAsk}\n보낼 곳: ${new URL(req.url).pathname}`);
+      return;
+    }
+    if (!confirm(`'${title}' ${name}할까요?${siteAsk}`)) return;
+    button.textContent = '보내는 중';
+    const res = await withSession(acc, () => runAction(acc, req));
+    toast(res.ok ? `${name} 했어요${res.message ? `: ${res.message}` : ''}` : `${name} 못 했어요: ${res.message || '도서관 안내를 확인해 주세요'}`);
+    await refreshAccount(id, true);
+  } catch (e) {
+    toast(e instanceof SessionExpired ? '로그인이 풀렸어요. 다시 로그인해 주세요' : `${name} 중 문제가 생겼어요`);
+  } finally {
+    render();
+  }
 }
 
 function applyLogHtml(): string {
@@ -2146,7 +2189,7 @@ function autoNotifyCardHtml(): string {
     <p class="meta">자동 신청: ${autoOn.length ? `${autoOn.map((a) => esc(a.nickname)).join(', ')} 켜짐` : '꺼짐'} · <a class="link inline" href="#records">내 서재</a>의 계정에서 켜요</p>
     <details class="battery"><summary>폰이 알림·자동 신청을 막지 않게 (배터리)</summary>
       <p class="meta">${bg.battery ? '배터리 최적화 예외로 되어 있어요' : '갤럭시는 오래 안 쓴 앱의 예약 작업을 멈출 수 있어요. 예외로 해 두세요'}</p>
-      <ol class="steps-list"><li>설정 > 애플리케이션 > 도서관 상호대차 > 배터리</li><li>'제한 없음'(또는 '최적화 안 함') 선택</li><li>설정 > 배터리 > 백그라운드 사용 제한 > '사용하지 않는 앱을 절전 상태로'에서 이 앱이 빠져 있는지 확인</li></ol>
+      <ol class="steps-list"><li>설정 > 애플리케이션 > 콩이의 도서관 > 배터리</li><li>'제한 없음'(또는 '최적화 안 함') 선택</li><li>설정 > 배터리 > 백그라운드 사용 제한 > '사용하지 않는 앱을 절전 상태로'에서 이 앱이 빠져 있는지 확인</li></ol>
       ${bg.battery ? '' : '<button class="btn small" data-an="battery">배터리 예외 설정 열기</button>'}
     </details>
   </section>`;
@@ -2177,7 +2220,7 @@ async function askNotifications() {
   try {
     const r = await Background.requestNotifications();
     bg.notif = r.granted;
-    if (!r.granted) toast('알림이 꺼져 있으면 폰 설정 > 애플리케이션 > 도서관 상호대차 > 알림에서 켜 주세요');
+    if (!r.granted) toast('알림이 꺼져 있으면 폰 설정 > 애플리케이션 > 콩이의 도서관 > 알림에서 켜 주세요');
   } catch {
     /* 웹 */
   }
@@ -2268,7 +2311,7 @@ function bindDebug(view: HTMLElement) {
 async function debugText(): Promise<string> {
   const entries = debugEntries();
   const forms = debugForms();
-  const lines = [`[도서관 상호대차 디버그 기록] 앱 ${upd.current ?? (await currentVersion()) ?? '-'} · ${new Date().toISOString().slice(0, 16)}`];
+  const lines = [`[콩이의 도서관 디버그 기록] 앱 ${upd.current ?? (await currentVersion()) ?? '-'} · ${new Date().toISOString().slice(0, 16)}`];
   for (const e of entries)
     lines.push(`${e.at.slice(5, 19).replace('T', ' ')} ${e.step} ${e.status ?? '-'} ${e.kind} ${e.length}B ${e.path}${e.messages.length ? `\n  문구: ${e.messages.join(' / ')}` : ''}${e.decision ? `\n  판단: ${e.decision}` : ''}`);
   for (const t of Object.values(forms)) lines.push('', t);

@@ -1,6 +1,6 @@
 {
-  "name": "도서관 상호대차",
-  "short_name": "상호대차",
+  "name": "콩이의 도서관",
+  "short_name": "콩이의 도서관",
   "description": "안양·의왕 도서관 책 찾기와 상호대차 신청",
   "lang": "ko",
   "start_url": "./#search",
