@@ -291,6 +291,7 @@ input:not([type='checkbox']), select {
 .read-chip { padding: 2px 7px; border-radius: 7px; color: var(--text-2); background: #eef3f1; font-size: 0.75rem; font-weight: 600; }
 .read-chip.academy { color: var(--lemon); background: var(--lemon-weak); }
 .read-chip.purple { color: #63488b; background: #f0eaff; }
+.read-chip.paste, .read-chip.photo { color: #2f6b8f; background: #e4f1fa; }
 .read-chip.good { color: var(--mint); background: var(--mint-weak); }
 .read-chip.attention { color: var(--busy); background: var(--busy-weak); }
 .read-tools { display: grid; padding-right: 5px; }
@@ -1037,11 +1038,16 @@ details.mcard-lib:not([open]) { padding-bottom: 4px; }
 .ppast > summary, .ppast-week > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .ppast-week { margin-left: 8px; }
 
-/* 출처 태그: 직접 빌림·MSC·퍼플 */
+/* 출처 태그: 직접 빌림·MSC·퍼플·붙여넣기·사진 */
 .src-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: 1px; }
 .src-tags .tag { margin-left: 0; font-size: 0.6875rem; padding: 1px 7px; }
 .tag.src-msc { background: var(--coral-weak); color: var(--coral); }
 .tag.src-purple { background: var(--lemon-weak); color: var(--lemon); }
+.tag.src-paste, .tag.src-photo { background: #e4f1fa; color: #2f6b8f; }
+/* 퍼플 판 고르기 (web/src/purple-edition.ts) */
+.ped-line { display: block; margin-top: 4px; }
+.ped-line .link { white-space: nowrap; }
+.ped-pub { color: var(--text-2); font-weight: 600; }
 
 /* 비밀번호가 바뀌었거나 변경이 필요한 계정 안내 (web/src/login-problem-ui.ts) */
 .login-problem { margin: 12px 0; display: grid; gap: 8px; }

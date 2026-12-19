@@ -26,8 +26,8 @@ export interface ReadingItem {
   classDates?: string[];
   publisher?: string | null;
   cover?: string | null;
-  /** 어디서 왔는지 (학원 커리큘럼이면 학생, 퍼플 추천이면 퍼플 계정) */
-  source?: { kind: 'academy'; studentId: string } | { kind: 'purple'; accountId: string } | null;
+  /** 어디서 왔는지 (학원 커리큘럼이면 학생, 퍼플 추천이면 퍼플 계정, 여러 권 붙여넣기·커리큘럼 사진). 없으면 직접 넣은 책 */
+  source?: { kind: 'academy'; studentId: string } | { kind: 'purple'; accountId: string } | { kind: 'paste' } | { kind: 'photo' } | null;
   /** 커리큘럼 바뀜·빠짐 표시 */
   flag?: string | null;
   /** 신청일이 지났는데 안양에 대출가능이 없을 때: 반납예정일 뒤 다시 확인 (백그라운드 하루 동기화에 얹음) */

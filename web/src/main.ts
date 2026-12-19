@@ -926,7 +926,8 @@ function bookInfoCtx(withFull: boolean): BookInfoCtx {
       return st?.state === 'closed' ? `<span class="tag">${st.label === '임시 휴관' ? '휴관' : '오늘 휴관'}</span>` : '';
     },
     run: runBookAction,
-    bookIntro: (isbn) => api.bookIntro(isbn),
+    bookIntro: (isbn, title) => api.bookIntro(isbn, title),
+    bookCover: (isbn, title) => api.cover(isbn, title),
     openSearch: (title) => {
       location.hash = '#search';
       void doSearch(title);
@@ -1730,7 +1731,8 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
 // ---------- 여러 권 한 번에 넣기 (붙여넣기·사진) ----------
 // 줄마다 검색 → ISBN 확정. 후보가 하나면 바로, 여러 판·여러 권·다른 저자면 '확인 필요', 못 찾으면 따로.
 // 같은 책의 여러 판: 최신판을 고르고, 최신판을 안양에서 못 빌리는데 옛 판은 있으면 '확인 필요'(기다리기/옛 판).
-function batchInputSheet(text: string) {
+/** fromPhoto: 사진에서 읽은 줄을 붙여넣기 창으로 넘긴 경우 (출처 태그 '사진') */
+function batchInputSheet(text: string, fromPhoto = false) {
   openSheet(`<h2>여러 권 붙여넣기</h2>
     <p class="meta">한 줄에 한 권씩. "제목", "제목 / 저자", ISBN 모두 돼요. 번호·글머리표는 알아서 빼요</p>
     <textarea id="batch-text" class="diag" rows="10" placeholder="소년이 온다 / 한강&#10;혼모노&#10;9788936434120">${esc(text)}</textarea>
@@ -1738,7 +1740,7 @@ function batchInputSheet(text: string) {
   $('#sheet').querySelector<HTMLElement>('[data-batch="run"]')!.onclick = () => {
     const entries = parseBookList($<HTMLTextAreaElement>('#batch-text').value);
     if (!entries.length) return toast('책 제목을 한 줄에 하나씩 적어 주세요');
-    startBatch(batchCtx(), entries, { title: `${entries.length}권 찾기` });
+    startBatch(batchCtx(), entries, { title: `${entries.length}권 찾기`, source: { kind: fromPhoto ? 'photo' : 'paste' } });
   };
 }
 
@@ -1780,7 +1782,7 @@ async function batchFromPhoto(input: HTMLInputElement | null, shared = false) {
           needBy: b.classDate,
           memo: [b.range, b.note].filter(Boolean).join(' · ') || null,
         }));
-        startBatch(batchCtx(), entries, { title: `커리큘럼 ${books.length}권`, note: pastNote(past) || undefined, extras: books.map((b) => ({ unsure: b.unsure, classDates: b.classDates })) });
+        startBatch(batchCtx(), entries, { title: `커리큘럼 ${books.length}권`, source: { kind: 'photo' }, note: pastNote(past) || undefined, extras: books.map((b) => ({ unsure: b.unsure, classDates: b.classDates })) });
         toast('노란 칸은 글자가 애매해요. 확인해 주세요');
         return;
       }
@@ -1790,7 +1792,7 @@ async function batchFromPhoto(input: HTMLInputElement | null, shared = false) {
       openSheet(`<h2>커리큘럼 사진</h2>${kongi('sleepy', '글자를 못 찾았어요. 표가 크게 나오게 다시 찍어 주세요')}<div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`, { center: true });
       return;
     }
-    batchInputSheet(keep.join('\n'));
+    batchInputSheet(keep.join('\n'), true);
     toast('표 모양을 못 찾아서 읽은 줄만 넣었어요. 필요 없는 줄은 지워 주세요');
   } catch (e) {
     openSheet(`<h2>커리큘럼 사진</h2><p class="block-line">${esc((e as Error).message)}</p><div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`, { center: true });

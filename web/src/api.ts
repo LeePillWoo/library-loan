@@ -35,8 +35,13 @@ export class Api {
   config() {
     return this.get<AppConfig>('/api/config');
   }
-  bookIntro(isbn: string) {
-    return this.get<{ description: string | null; source: string | null; url: string | null }>('/api/bookintro', { isbn });
+  /** title: 안양에 없는 책이면 의왕 책 상세의 도서소개까지 찾는다 */
+  bookIntro(isbn: string, title?: string | null) {
+    return this.get<{ description: string | null; source: string | null; url: string | null }>('/api/bookintro', title ? { isbn, title } : { isbn });
+  }
+  /** 목록에 표지가 없는 책: 안양 → 의왕 → Open Library */
+  cover(isbn: string, title?: string | null) {
+    return this.get<{ url: string | null; source: string | null }>('/api/cover', title ? { isbn, title } : { isbn });
   }
   libinfo() {
     return this.get<LibInfoDoc>('/api/libinfo');

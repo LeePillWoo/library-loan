@@ -3,7 +3,7 @@
 // - 소장: 안양 모든 도서관 + 의왕 글로벌도서관 (uiwang=1 로 의왕도 같이)
 // - 한 번 찾은 책(같은 kplbn)은 지난 결과의 ISBN 을 다시 써서 검색을 건너뛴다 (도서관 사이트 요청을 적게)
 import { searchQuery } from '../../src/core/batch.ts';
-import { mergePurpleHoldings, pickPurple, purpleQueries, toSuggestion, uiwangQuery } from '../../src/core/purple-match.ts';
+import { mergePurpleHoldings, pickPurple, purpleQueries, toSuggestion, uiwangQuery, type PurplePick } from '../../src/core/purple-match.ts';
 import { mergePurpleWeek, purpleHoldings, sortHoldings, type PurpleEntry, type PurpleMatch, type PurpleWeek } from '../../src/core/purple.ts';
 import { weekStart } from '../../src/core/schedule.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
@@ -11,6 +11,18 @@ import type { Api } from './api.ts';
 import { fetchPurpleBooks } from './purple-client.ts';
 import type { Repo } from './storage.ts';
 import type { PurpleBook } from '../../src/sources/purple.ts';
+
+/** 고른 책 → 저장용. 판이 둘 이상이면 '판 고르기'(purple-edition.ts)에 쓸 판 목록도 */
+function toMatch(p: PurplePick): PurpleMatch {
+  const pick = p.pick!;
+  return {
+    isbn13: pick.isbn13,
+    title: pick.title,
+    authors: pick.authors,
+    ...(p.alt.length ? { alt: p.alt } : {}),
+    ...(p.editions.length > 1 ? { editions: p.editions.map(toSuggestion) } : {}),
+  };
+}
 
 /**
  * 퍼플 책 → 도서관 책. 안양 검색어를 많아야 3번(찾으면 멈춤), 그래도 없으면 의왕에서 한 번 (src/core/purple-match.ts).
@@ -22,7 +34,7 @@ export async function findPurpleMatch(api: Api, book: Pick<PurpleBook, 'title' |
   for (const query of purpleQueries(book.title, searchQuery(book.title))) {
     all.push(...(await api.search(query)).candidates);
     const p = pickPurple(q, all);
-    if (p.pick) return { match: { isbn13: p.pick.isbn13, title: p.pick.title, authors: p.pick.authors, ...(p.alt.length ? { alt: p.alt } : {}) }, suggestions: [] };
+    if (p.pick) return { match: toMatch(p), suggestions: [] };
   }
   // 안양에 없으면 의왕 (글로벌도서관에만 있는 원서가 있다)
   try {
@@ -31,21 +43,23 @@ export async function findPurpleMatch(api: Api, book: Pick<PurpleBook, 'title' |
     /* 의왕 검색 실패는 '없음'으로 */
   }
   const p = pickPurple(q, all);
-  if (p.pick) return { match: { isbn13: p.pick.isbn13, title: p.pick.title, authors: p.pick.authors, ...(p.alt.length ? { alt: p.alt } : {}) }, suggestions: [] };
+  if (p.pick) return { match: toMatch(p), suggestions: [] };
   return { match: null, suggestions: p.suggestions };
 }
 
-/** 고른 책의 소장 (안양 전체 + 의왕 글로벌). 첫 ISBN 에 안양 대출가능이 없으면 같은 책 다른 ISBN 하나를 더 본다 */
+/** 고른 책의 소장 (안양 전체 + 의왕 글로벌). 첫 ISBN 에 안양 대출가능이 없으면 같은 책 다른 ISBN 하나를 더 본다 ('판 고르기'로 정했으면 그대로) */
 export async function purpleAvailability(api: Api, match: PurpleMatch, pickup: string, myIds: string[]) {
   const av = await api.availability({ isbn: match.isbn13!, title: match.title, authors: match.authors, pickup, uiwang: true });
   let holdings = purpleHoldings(av.holdings, myIds);
-  const alt = match.alt?.[0];
-  if (alt && !holdings.some((h) => h.state === 'available' && !h.libraryId.startsWith('uiwang'))) {
+  // 판 상관없음(사람이 고름): 모든 판을 합친다. 그 밖엔 안양 대출가능이 없을 때만 다른 판 하나 더
+  const alts = match.edition === 'any' ? (match.alt ?? []).slice(0, 3) : match.edition === 'one' ? [] : (match.alt ?? []).slice(0, 1);
+  for (const alt of alts) {
+    if (match.edition !== 'any' && holdings.some((h) => h.state === 'available' && !h.libraryId.startsWith('uiwang'))) break;
     try {
       const av2 = await api.availability({ isbn: alt, title: match.title, authors: match.authors, pickup });
       holdings = sortHoldings(mergePurpleHoldings(holdings, purpleHoldings(av2.holdings)), myIds);
     } catch {
-      /* 두 번째는 실패해도 첫 결과로 */
+      /* 다른 판은 실패해도 첫 결과로 */
     }
   }
   return holdings;

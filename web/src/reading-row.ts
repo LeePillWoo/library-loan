@@ -1,5 +1,6 @@
 import { readingStatusLine } from '../../src/core/loanrule.ts';
 import { renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
+import { readingSourceLabel } from '../../src/core/purple.ts';
 import { ask } from './dialog.ts';
 import { mascot } from './mascot.ts';
 import type { Repo } from './storage.ts';
@@ -21,7 +22,7 @@ export function readingRow(i: ReadingItem, { esc, icon, today, needLine, reads }
   const status = readingStatusLine(i, today);
   const chip = (text: string, tone = '') => `<span class="read-chip ${tone}">${esc(text)}</span>`;
   const badges = [
-    chip(source === 'academy' ? 'MSC' : source === 'purple' ? '퍼플' : '직접', source),
+    chip(readingSourceLabel(source), source),
     i.done ? chip('다 읽음', 'good') : '',
     choice ? chip('확인 필요 · ' + choice, 'attention') : '',
     i.flag && !i.done ? chip(i.flag, 'attention') : '',

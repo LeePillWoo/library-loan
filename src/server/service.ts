@@ -8,8 +8,8 @@ import { anyangClient, anyangDetailUrl, type AnyangBook } from '../sources/anyan
 import { normTitle } from '../sources/html.ts';
 import { data4libraryHoldings, isMock, kakaoSearch, type Env, type HoldingLookup } from '../sources/index.ts';
 import { mockHoldings, mockSearch } from '../sources/mock.ts';
-import { TtlCache } from '../sources/polite.ts';
-import { matchesBook, uiwangCandidates, uiwangClient, uiwangSearchUrl } from '../sources/uiwang.ts';
+import { TtlCache, politeFetch } from '../sources/polite.ts';
+import { matchesBook, uiwangCandidates, uiwangClient, uiwangDetailUrl, uiwangSearchUrl, type UiwangCopy } from '../sources/uiwang.ts';
 
 // 도서관 사이트 요청을 줄이기 위한 캐시. 검색 결과는 길게, 대출상태는 짧게.
 const searchCache = new TtlCache<{ total: number; items: AnyangBook[] }>(60 * 60 * 1000);
@@ -17,13 +17,16 @@ const holdingsCache = new TtlCache<{ holdings: LibraryHolding[]; title: string |
 const uiwangCache = new TtlCache<LibraryHolding[]>(10 * 60 * 1000);
 const introCache = new TtlCache<BookIntro>(24 * 60 * 60 * 1000);
 const uiwangSearchCache = new TtlCache<BookCandidate[]>(60 * 60 * 1000);
+/** 의왕 검색 목록 그대로 (표지·책소개 찾기용, 대출상태엔 안 씀) */
+const uiwangItemsCache = new TtlCache<{ total: number; items: UiwangCopy[] }>(60 * 60 * 1000);
+const coverCache = new TtlCache<BookCover>(7 * 24 * 60 * 60 * 1000);
 
 const anyang = anyangClient();
 const uiwang = uiwangClient();
 
 // ---------- 책 검색 ----------
 export async function searchBooks(env: Env, query: string, o: { src?: 'uiwang' } = {}): Promise<{ source: string; candidates: BookCandidate[] }> {
-  if (o.src === 'uiwang') return { source: isMock(env) ? 'mock' : 'uiwang', candidates: isMock(env) ? [] : await uiwangSearchCache.wrap(`q:${query}`, async () => uiwangCandidates((await uiwang.search(query)).items)) };
+  if (o.src === 'uiwang') return { source: isMock(env) ? 'mock' : 'uiwang', candidates: isMock(env) ? [] : await uiwangSearchCache.wrap(`q:${query}`, async () => uiwangCandidates((await uiwangItems(query)).items)) };
   if (isMock(env)) return { source: 'mock', candidates: await mockSearch.search(query) };
   if (env.KAKAO_REST_API_KEY) return { source: 'kakao', candidates: await kakaoSearch(env.KAKAO_REST_API_KEY).search(query) };
   const r = await searchCache.wrap(`q:${query}`, () => anyang.search(query));
@@ -46,18 +49,76 @@ export interface BookIntro {
   url: string | null;
 }
 
-/** 책 정보 팝업에서 카카오 소개가 없을 때만 부른다. 검색 결과는 소장 확인과 같은 캐시, 소개는 하루 캐시 */
-export async function bookIntro(env: Env, isbn13: string): Promise<BookIntro> {
+const uiwangItems = (q: string) => uiwangItemsCache.wrap(`q:${q}`, () => uiwang.search(q));
+
+/** 의왕 목록에서 이 ISBN 의 권들 (의왕 ISBN 검색은 0건이라 제목으로 찾는다) */
+async function uiwangCopiesOf(isbn13: string, title: string | null | undefined): Promise<UiwangCopy[]> {
+  if (!title) return [];
+  return (await uiwangItems(title)).items.filter((c) => c.isbn13 === isbn13 && (!c.kind || c.kind === '도서'));
+}
+
+/**
+ * 책 정보 팝업에서 카카오 소개가 없을 때만 부른다. 검색 결과는 소장 확인과 같은 캐시, 소개는 하루 캐시.
+ * 안양에 없는 책(의왕에만 있음)은 제목을 같이 주면 의왕 책 상세의 '도서소개'로.
+ */
+export async function bookIntro(env: Env, isbn13: string, title?: string | null): Promise<BookIntro> {
   if (isMock(env)) {
     const b = (await mockSearch.search(isbn13)).find((x) => x.isbn13 === isbn13);
     return { description: b?.description ?? '(샘플) 도서관 책 상세 화면의 책소개가 여기에 나와요.', source: '안양시립도서관 (샘플)', url: null };
   }
-  return introCache.wrap(`i:${isbn13}`, async () => {
+  return introCache.wrap(`i:${isbn13}|${title ?? ''}`, async () => {
     const r = await searchCache.wrap(`q:${isbn13}`, () => anyang.search(isbn13));
     const book = r.items.find((i) => i.isbn13 === isbn13);
-    if (!book) return { description: null, source: null, url: null };
-    const description = await anyang.intro(book);
-    return { description, source: '안양시립도서관 책소개', url: anyangDetailUrl(book) };
+    if (book) {
+      const description = await anyang.intro(book);
+      if (description) return { description, source: '안양시립도서관 책소개', url: anyangDetailUrl(book) };
+    }
+    const ref = (await uiwangCopiesOf(isbn13, title).catch(() => [])).find((c) => c.detail)?.detail;
+    if (ref) {
+      const description = await uiwang.intro(ref);
+      if (description) return { description, source: '의왕시 도서관 도서소개 (카카오 제공)', url: uiwangDetailUrl(ref) };
+    }
+    return { description: null, source: null, url: book ? anyangDetailUrl(book) : null };
+  });
+}
+
+// ---------- 표지 (의왕에만 있는 책 등 목록에 표지가 없을 때) ----------
+export interface BookCover {
+  url: string | null;
+  /** 화면에 '표지: …' 로 보여 줄 출처 */
+  source: string | null;
+}
+
+const OPEN_LIBRARY = (isbn: string) => `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg`;
+
+/**
+ * ISBN 으로 표지 찾기 (일주일 캐시): 안양 검색 결과 → 의왕 검색 목록(제목이 있을 때) → Open Library 공개 표지.
+ * 도서관 사이트엔 많아야 한 번씩, 이미 받은 검색 결과가 있으면 그걸 쓴다.
+ */
+export async function bookCover(env: Env, isbn13: string, title?: string | null, fetchFn = politeFetch): Promise<BookCover> {
+  if (isMock(env)) return { url: null, source: null };
+  return coverCache.wrap(`c:${isbn13}`, async () => {
+    try {
+      const r = await searchCache.wrap(`q:${isbn13}`, () => anyang.search(isbn13));
+      const hit = r.items.find((i) => i.isbn13 === isbn13 && i.thumbnail);
+      if (hit?.thumbnail) return { url: hit.thumbnail, source: '안양시립도서관' };
+    } catch {
+      /* 다음 곳에서 */
+    }
+    try {
+      const hit = (await uiwangCopiesOf(isbn13, title)).find((c) => c.cover);
+      if (hit?.cover) return { url: hit.cover, source: '의왕시 도서관' };
+    } catch {
+      /* 다음 곳에서 */
+    }
+    try {
+      // default=false: 표지가 없으면 404 (빈 그림 대신)
+      const res = await fetchFn(`${OPEN_LIBRARY(isbn13)}?default=false`, { method: 'HEAD' });
+      if (res.ok) return { url: OPEN_LIBRARY(isbn13), source: 'Open Library' };
+    } catch {
+      /* 없음 */
+    }
+    return { url: null, source: null };
   });
 }
 

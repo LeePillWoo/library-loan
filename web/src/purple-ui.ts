@@ -18,6 +18,7 @@ import { maskLoginId } from '../../src/core/people.ts';
 import { purpleFailNotice } from '../../src/core/session.ts';
 import { mergeAccounts } from './accounts-ui.ts';
 import { openSimilar } from './purple-similar.ts';
+import { bindEditionLinks, editionLinkHtml } from './purple-edition.ts';
 import { refreshPurple } from './purple-sync.ts';
 import { newId, type PurpleAccount } from './storage.ts';
 
@@ -72,7 +73,7 @@ function bookHtml(e: PurpleEntry, key: string): string {
         .join('')}</ul>`
           : `<span class="bchip ${badge.tone}">${esc(badge.text)}</span>${e.status === 'error' && e.note ? `<small class="meta">${esc(e.note)}</small>` : ''}`
       }
-      ${similarHtml(e)}
+      ${similarHtml(e)}${editionLinkHtml(ctx.esc, e)}
     </div>
   </li>`;
 }
@@ -160,6 +161,7 @@ export function bindPurple(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-psim]').forEach((b) => {
     b.onclick = () => openSimilar(ctx, b.dataset.psim ?? '');
   });
+  bindEditionLinks(ctx, view);
   // 배지 → 도서관별 펼치기 (다시 그리지 않고 그 자리에서)
   view.querySelectorAll<HTMLButtonElement>('[data-pb]').forEach((b) => {
     b.onclick = () => {

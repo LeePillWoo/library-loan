@@ -22,6 +22,16 @@ export interface UiwangCopy {
   ref?: UwRef | null;
   /** 청구기호 (출판사·발행년 줄의 세 번째 칸, 예: 813.62-한12ㅅ) */
   callNo?: string | null;
+  /** 검색 목록 표지 (의왕 사이트가 붙여 준 카카오 표지. '표지 없음' 그림이면 null) */
+  cover?: string | null;
+  /** 책 상세 화면(도서소개)을 열 값 */
+  detail?: UiwangDetailRef | null;
+}
+
+export interface UiwangDetailRef {
+  speciesKey: string;
+  bookKey: string;
+  pubFormCode: string;
 }
 
 export function parseUiwangSearch(html: string): { total: number; items: UiwangCopy[] } {
@@ -56,9 +66,43 @@ export function parseUiwangSearch(html: string): { total: number; items: UiwangC
       isbn13: li.match(/fnCollectionBookList\([^)]*'(\d{13})'/)?.[1] ?? null,
       ref: parseUwRef(li),
       callNo,
+      cover: parseCover(li),
+      detail: parseDetailRef(li),
     });
   }
   return { total, items };
+}
+
+/** 목록 표지: http(s) 주소만 (사이트의 '표지 없음' 그림 noimg 는 뺀다) */
+function parseCover(li: string): string | null {
+  const src = li.match(/class="bookImg"[^>]*>\s*<img[^>]*src="([^"]+)"/)?.[1] ?? li.match(/<img[^>]*src="([^"]+)"[^>]*alt="[^"]*표지"/)?.[1];
+  if (!src || !/^https?:\/\//.test(src) || /noimg/i.test(src)) return null;
+  return src.replace(/&amp;/g, '&');
+}
+
+/** fnSearchResultDetail('speciesKey','bookKey','BO') */
+function parseDetailRef(li: string): UiwangDetailRef | null {
+  const m = li.match(/fnSearchResultDetail\(\s*'?(\d+)'?\s*,\s*'?(\d+)'?\s*,\s*'([A-Z]+)'\s*\)/);
+  return m ? { speciesKey: m[1]!, bookKey: m[2]!, pubFormCode: m[3]! } : null;
+}
+
+/** 책 상세 화면 주소 (검색 결과의 fnSearchResultDetail 과 같은 값, GET 으로 열림) */
+export const uiwangDetailUrl = (r: UiwangDetailRef) =>
+  `https://www.uwlib.or.kr/jungang/menu/10018/program/30001/searchResultDetail.do?${new URLSearchParams({ speciesKey: r.speciesKey, bookKey: r.bookKey, publishFormCode: r.pubFormCode })}`;
+
+/** 책 상세 화면의 '도서소개'(div.bookInformation, 의왕 사이트는 카카오 제공). 없으면 null */
+export function parseUiwangBookIntro(html: string): string | null {
+  const start = html.indexOf('<div class="bookInformation">');
+  if (start < 0) return null;
+  const body = html.slice(start + '<div class="bookInformation">'.length);
+  const inner = body.match(/^\s*<div>([\s\S]*?)<\/div>/)?.[1] ?? body.slice(0, body.indexOf('</div>'));
+  const out = inner
+    .replace(/<br\s*\/?>/gi, '\n')
+    .split('\n')
+    .map((l) => text(l))
+    .filter(Boolean)
+    .join('\n');
+  return out || null;
 }
 
 /**
@@ -100,19 +144,29 @@ export function uiwangClient(fetchFn: FetchFn = politeFetch) {
       if (/자료 검색에 실패/.test(html.slice(0, 500))) return { total: 0, items: [] };
       return parseUiwangSearch(html);
     },
+    async intro(ref: UiwangDetailRef) {
+      const res = await fetchFn(uiwangDetailUrl(ref));
+      if (!res.ok) throw new Error(`의왕 책 상세 실패: HTTP ${res.status}`);
+      return parseUiwangBookIntro(await res.text());
+    },
   };
 }
 
 /** 의왕 검색 결과 → 책 후보 (안양에 없는 책을 찾을 때). 종이책만, 같은 ISBN 은 한 번 */
-export function uiwangCandidates(items: UiwangCopy[]): Array<{ title: string; authors: string[]; publisher: string | null; isbn13: string | null; isbn10: null; thumbnail: null; year: string | null }> {
+export function uiwangCandidates(items: UiwangCopy[]): Array<{ title: string; authors: string[]; publisher: string | null; isbn13: string | null; isbn10: null; thumbnail: string | null; year: string | null }> {
   const seen = new Set<string>();
   const out: ReturnType<typeof uiwangCandidates> = [];
   for (const c of items) {
     if (c.kind && c.kind !== '도서') continue;
     const key = c.isbn13 ?? `${normTitle(c.title)}|${c.publisher ?? ''}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      // 같은 책 다른 권에만 표지가 있으면 그걸로 채운다
+      const o = out.find((x) => (x.isbn13 ?? `${normTitle(x.title)}|${x.publisher ?? ''}`) === key);
+      if (o && !o.thumbnail && c.cover) o.thumbnail = c.cover;
+      continue;
+    }
     seen.add(key);
-    out.push({ title: c.title.replace(/\s*\[[^\]]*\]\s*$/, ''), authors: c.authors ? [c.authors] : [], publisher: c.publisher, isbn13: c.isbn13, isbn10: null, thumbnail: null, year: c.year });
+    out.push({ title: c.title.replace(/\s*\[[^\]]*\]\s*$/, ''), authors: c.authors ? [c.authors] : [], publisher: c.publisher, isbn13: c.isbn13, isbn10: null, thumbnail: c.cover ?? null, year: c.year });
   }
   return out;
 }
