@@ -411,6 +411,8 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
   timeout: '30초 안에 끝나지 않았어요',
   cancelled: '취소했어요',
   not_logged_in: '로그인 뒤에도 도서관 화면에 로그인 표시가 없어요',
+  busy: '다른 로그인이 끝나지 않았어요',
+  vault_busy: '저장된 로그인 정보를 잠깐 읽지 못했어요',
 };
 
 /** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */

@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 public class BackgroundWorker extends Worker {
     static final String KEY_MODE = "mode";
     private static final long RUN_LIMIT_MS = 8 * 60 * 1000L;
+    private static final long START_GRACE_MS = 5000L;
 
     public BackgroundWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -39,6 +40,14 @@ public class BackgroundWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
+        // 업데이트 직후엔 안드로이드가 밀린 백그라운드 실행을 앱 화면이 뜨기 직전에 바로 돌린다.
+        // 화면이 뜰 틈을 조금 주고, 화면이 떠 있으면 건너뛴다 (화면이 같은 일을 하고, 둘이 겹치면 쿠키가 섞여 로그인이 풀린다)
+        try {
+            Thread.sleep(START_GRACE_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Result.success();
+        }
         if (MainActivity.isVisible()) return Result.success();
         String mode = getInputData().getString(KEY_MODE);
         if (!Scheduler.WEEKLY.equals(mode) && !Scheduler.DAILY.equals(mode) && !Scheduler.PURPLE.equals(mode)) mode = Scheduler.DAILY;
@@ -63,8 +72,12 @@ public class BackgroundWorker extends Worker {
             }
         });
 
+        // 도중에 사용자가 앱을 열면 멈춘다 (앱 화면이 쿠키·로그인을 쓴다)
         try {
-            finished.await(RUN_LIMIT_MS, TimeUnit.MILLISECONDS);
+            long until = System.currentTimeMillis() + RUN_LIMIT_MS;
+            while (System.currentTimeMillis() < until && !MainActivity.isVisible()) {
+                if (finished.await(1, TimeUnit.SECONDS)) break;
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

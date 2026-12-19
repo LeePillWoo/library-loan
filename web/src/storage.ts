@@ -1,5 +1,7 @@
 import type { PurpleWeek } from '../../src/core/purple.ts';
 import { markReadingVia } from '../../src/core/loanrule.ts';
+// 업데이트 보존 원칙: 저장 열쇠(accounts·settings 등)·모양은 바꾸지 않고 칸만 더한다. 옛 값을 지우는 마이그레이션 금지
+// (바꿔야 하면 읽을 때 옮기고 tests/upgrade.test.ts 에 그 판 fixture 를 더한다).
 // 폰 저장 계층. 지금은 localStorage 하나지만, 나중에 서버 동기화(또는 IndexedDB)를 붙일 때
 // KeyValueStore 구현만 바꾸면 되도록 화면 코드는 Repo 만 쓴다.
 import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
@@ -100,6 +102,8 @@ export interface Settings {
   weekdayV2?: boolean;
   /** 회원증 바코드 방식 (계정별, 기본 CODE128). 번호는 저장하지 않는다 */
   cardSymbology?: Record<string, 'code128' | 'code39'>;
+  /** 마지막으로 켠 앱 버전 (업데이트 뒤 로그인 다시 확인·안내를 한 번만 하려고) */
+  lastAppVersion?: string | null;
 }
 
 /** 학원 커리큘럼에 연결한 학생 (연결 계정만. 이름·전화는 보관함 'msc:<id>' 에만, 화면엔 거기서 꺼낸 이름) */
