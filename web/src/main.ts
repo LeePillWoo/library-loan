@@ -55,6 +55,8 @@ import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } fr
 import type { BookAction } from '../../src/core/bookinfo.ts';
 import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
 import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
+import { bindReadTags, closeReadPick, openTagManager, readBadges, readingDoneChanged, readMarker, readPickOpen, tagManagerCardHtml } from './read-tags.ts';
+import { bookInfoExtras } from './bookinfo.ts';
 import { seedLoanHistory } from '../../src/core/history.ts';
 
 bindAvatars();
@@ -1532,6 +1534,9 @@ let editingId: string | null = null;
 const batchCtx = (): BatchCtx => ({ repo, api, esc, icon, openSheet, closeSheet, toast, render, today, routineWeekday, pickupId: currentPickupId });
 const scheduleCtx = (): ScheduleCtx => ({ repo, esc, icon, today, routineWeekday, openBook: (i) => timelineSheet(i), findBook: (i) => searchFor(i) });
 const historyCtx = (): HistoryCtx => ({ repo, esc, today, openSheet });
+// 빌린 책 읽음 체크·읽은 사람 태그 (web/src/read-tags.ts)
+bindReadTags({ repo, esc, toast, openSheet, readingChanged: () => currentTab() === 'reading' && render() });
+bookInfoExtras.push((b) => readMarker(repo, esc)(b));
 /** 읽을 목록 탭: 목록 / 스케줄 (#reading?view=schedule) */
 const readingView = () => (location.hash.includes('view=schedule') ? 'schedule' : 'list');
 const readingSwitch = (on: 'list' | 'schedule') =>
@@ -1551,6 +1556,7 @@ function renderReading(view: HTMLElement) {
   }
   if (!items.some(i => i.id === editingId)) editingId = null;
   const groups = withGapGroups(groupByWeek(items), repo, today(), routineWeekday());
+  const reads = readBadges(repo, esc);
   const thisWeek = weekStart(today());
   view.innerHTML = `
     ${tabHeader('읽을 목록', count + (items.length && !editingId ? '<button class="btn small card-entry" data-read-select>선택</button>' : ''), selectionBar)}
@@ -1574,7 +1580,7 @@ function renderReading(view: HTMLElement) {
       .map(
         (g) => `<section class="group ${g.week === thisWeek ? 'now' : ''}">
         <div class="group-head"><h3>${esc(g.label)}</h3>${g.week === thisWeek ? '<span class="tag accent">이번 주</span>' : ''}</div>
-        <ul class="rows">${g.items.map((i) => editingId === i.id ? readingEditor(i, esc, icon) : readingRow(i, { esc, icon, needLine, today: today() })).join('')}${readingGapRows(g.week, repo, esc, today(), routineWeekday())}</ul></section>`,
+        <ul class="rows">${g.items.map((i) => editingId === i.id ? readingEditor(i, esc, icon) : readingRow(i, { esc, icon, needLine, today: today(), reads })).join('')}${readingGapRows(g.week, repo, esc, today(), routineWeekday())}</ul></section>`,
       )
       .join('')}`;
   const form = $<HTMLFormElement>('#add-form', view);
@@ -1628,6 +1634,7 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
     item.week = w ? weekStart(w) : null;
     item.memo = $<HTMLInputElement>('input[name=memo]', li).value.trim() || null;
     item.done = $<HTMLInputElement>('input[name=done]', li).checked;
+    readingDoneChanged(repo, item, item.done);
     item.anyEdition = $<HTMLInputElement>('input[name=anyEdition]', li).checked || undefined;
     if (item.anyEdition) item.needsChoice = null;
     editingId = null;
@@ -2411,6 +2418,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
   const listed = new Set([...st.interloans.map((i) => titleKey(i.title)), ...st.reservations.map((r) => titleKey(r.title))]);
   const tags = sourceTagger(repo);
+  const reads = readMarker(repo, esc);
   const pending = repo
     .applyLog()
     .filter((e) => e.accountId === acc.id && e.ok && !e.test && e.at > since && !listed.has(titleKey(e.title)));
@@ -2424,7 +2432,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
+        return `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(l)}${late ? '' : btn('renew', l.title, '반납 연기')}</li>`;
       }),
       '빌린 책이 없어요',
     ),
@@ -2449,6 +2457,7 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
   const t = today();
   const un = st.reservations.filter((r) => r.active && r.unmanned);
   const tags = sourceTagger(repo);
+  const reads = readMarker(repo, esc);
   const rv = st.reservations.filter((r) => r.active && !r.unmanned);
   const site = (act: string, label: string) => (nativeUi() && acc.sessionState === 'ok' ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
   const sec = (title: string, items: string[], empty: string, unread = false) =>
@@ -2461,7 +2470,7 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
       <span class="lib-sub">${esc(r.library ?? '')}${until && state === 'loaded' ? ` · ${md(until)} 17시까지` : ''}${state === 'requested' ? ' · 기기에 넣기 전엔 취소할 수 있어요' : ''}</span>${state === 'requested' ? site('site-reservations', '취소') : ''}</li>`;
   };
   return [
-    sec('대출 중', st.loans.map((l) => `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span></li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
+    sec('대출 중', st.loans.map((l) => `<li class="lib-row shelf-row">${thumb(l.title)}${bookTitleBtn(l.title)}<span class="lib-state ${l.overdueDays > 0 ? 'late' : ''}">${l.overdueDays > 0 ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(l)}</li>`), '빌린 책이 없어요', st.unreadable?.includes('loans')),
     sec('무인예약', un.map(unRow), '무인예약한 책이 없어요'),
     sec('예약', rv.map((r) => `<li class="lib-row shelf-row">${thumb(r.title)}${bookTitleBtn(r.title)}<span class="lib-state busy">${esc(r.status ?? '예약 중')}</span>${r.library ? `<span class="lib-sub">${esc(r.library)}${r.pickupBy ? ` · ${md(r.pickupBy)}까지 찾아가기` : ''}</span>` : ''}${site('site-reservations', '예약 취소')}</li>`), '예약한 책이 없어요', st.unreadable?.includes('reservations')),
   ].join('');
@@ -2979,6 +2988,7 @@ function renderSettings(view: HTMLElement) {
     </form>
     ${autoNotifyCardHtml()}
     ${updateCardHtml()}
+    ${tagManagerCardHtml(repo)}
     <section class="card">
       <h2>백업과 가족 공유</h2>
       <p class="meta">읽을 목록·기록·반납 알림·설정은 이 폰에만 있어요. 백업 파일로 새 폰에 옮기거나 가족에게 목록을 보낼 수 있어요. 도서관 계정·로그인 정보·신청 기록은 파일에 넣지 않아요.</p>
@@ -3009,6 +3019,7 @@ function renderSettings(view: HTMLElement) {
     void loadConfig();
   };
   $('[data-act="export"]', view).onclick = () => void exportBackup();
+  $('[data-act="read-tags"]', view).onclick = () => openTagManager();
   $<HTMLInputElement>('#import', view).onchange = async (e) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -3366,9 +3377,9 @@ async function onBack() {
   while (openedDetails.length && (!openedDetails[openedDetails.length - 1]!.open || !openedDetails[openedDetails.length - 1]!.isConnected)) openedDetails.pop();
   const now = Date.now();
   const depth = search.chosen ? 2 : search.candidates ? 1 : 0;
-  const step = backStep({ sheetOpen: askOpen() || cardOpen() || $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
+  const step = backStep({ sheetOpen: askOpen() || readPickOpen() || cardOpen() || $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
   // 시트 위에 겹친 확인 다이얼로그가 먼저
-  if (step === 'closeSheet') return askOpen() ? closeAsk() : cardOpen() ? closeCard() : closeSheet();
+  if (step === 'closeSheet') return askOpen() ? closeAsk() : readPickOpen() ? closeReadPick() : cardOpen() ? closeCard() : closeSheet();
   if (exitReadingSelection()) return;
   if (step === 'closeDetails') {
     openedDetails.pop()!.open = false;

@@ -1,0 +1,53 @@
+/* 빌린 책 읽음 체크 + 읽은 사람 태그 (web/src/read-tags.ts). 작은 원형 토글, 작은 칩 */
+.read-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 28px; margin-top: 2px; font-size: .75rem; }
+.shelf-row .read-mark { grid-column: 2 / -1; }
+.read-dot {
+  position: relative; flex: none; width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  border: 2px solid #b9ddd0; background: var(--surface); color: transparent; display: inline-grid; place-items: center; cursor: pointer;
+  transition: background-color .15s var(--ease), border-color .15s var(--ease);
+}
+.read-dot::before { content: ''; position: absolute; inset: -11px; } /* 누르는 곳은 44px */
+.read-dot svg { width: 14px; height: 14px; }
+.read-mark.on .read-dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+.read-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.read-hint { color: var(--muted); cursor: pointer; padding: 4px 2px; }
+.read-who { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px 0; border: 0; background: none; cursor: pointer; min-height: 28px; align-items: center; }
+.read-who-add { color: var(--accent); font-weight: 600; padding: 2px 8px; border: 1px dashed #9fd4c2; border-radius: 999px; }
+.read-who-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px 1px 3px; border-radius: 999px;
+  background: #fff1f4; color: #93405a; font-weight: 600; line-height: 1.6; white-space: nowrap; font-size: .75rem;
+}
+.read-who-chip:not(:has(.family-face)) { padding-left: 8px; }
+.read-who-chip .family-face, .read-pick-chip .family-face, .read-filter .family-face { --diam: 16px !important; margin: 0; font-size: 9px; }
+.read-who-chip.small { font-size: .6875rem; }
+.read-badges { display: contents; }
+.sched-status .read-who-chip { margin-left: 4px; }
+
+/* '누가 읽었나요?' 다이얼로그 */
+.read-pick-book { margin: -6px 0 6px; }
+.read-pick-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; min-height: 32px; align-items: center; }
+.read-pick-chip {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid #cfe9df; background: var(--surface); color: var(--text); font-size: .875rem; font-weight: 600; cursor: pointer; position: relative;
+}
+.read-pick-chip::before { content: ''; position: absolute; inset: -4px 0; }
+.read-pick-chip.on { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+.read-pick-chip.new { border-style: dashed; color: var(--accent); }
+.read-pick-chip .x { margin-left: 2px; font-weight: 700; }
+.sheet-sub-mini { margin: 10px 0 0; font-size: .8125rem; color: var(--muted); font-weight: 600; }
+.read-pick-add { display: flex; gap: 8px; margin-top: 10px; }
+.read-pick-add input { flex: 1; min-width: 0; min-height: 44px; }
+#read-pick input[name=tag] { min-height: 44px; width: 100%; }
+#read-pick .read-pick-add input[name=tag] { width: auto; }
+
+/* 대출 이력 '읽은 사람' 필터 */
+.read-filter { align-items: center; }
+.read-filter > .meta { margin-right: 2px; font-size: .8125rem; }
+
+/* 설정 > 태그 관리 */
+.tag-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 0; border-top: 1px solid var(--line); min-height: 48px; }
+.tag-row .read-who-chip { font-size: .875rem; }
+.tag-row-acts { margin-left: auto; display: flex; gap: 12px; }
+.tag-row-acts .link { min-height: 44px; }
+.bi-head .read-mark { margin-top: 6px; }

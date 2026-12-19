@@ -5,6 +5,8 @@ import { avatar } from './avatar.ts';
 import { dueText, filterHistory, historyState, historySummary, sortHistory, suspensionText, type HistoryFilter, type HistorySort } from '../../src/core/history.ts';
 import type { Repo } from './storage.ts';
 import { sourceTagger } from './source-tags.ts';
+import { readerChipFace, readerFilterTags, readMarker } from './read-tags.ts';
+import { filterByReader } from '../../src/core/read-tags.ts';
 
 export interface HistoryCtx {
   repo: Repo;
@@ -13,7 +15,7 @@ export interface HistoryCtx {
   openSheet: (html: string, opts?: { center?: boolean }) => void;
 }
 
-const state: { sort: HistorySort; filter: HistoryFilter } = { sort: 'date', filter: { state: null, accountId: null, site: null, q: null } };
+const state: { sort: HistorySort; filter: HistoryFilter; reader: string | null } = { sort: 'date', filter: { state: null, accountId: null, site: null, q: null }, reader: null };
 const md = (iso: string | null | undefined) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '-');
 
 /** 내 서재 화면의 입구 카드 */
@@ -32,7 +34,9 @@ export function openHistory(ctx: HistoryCtx) {
   const accounts = repo.accounts();
   const name = (id: string) => accounts.find((a) => a.id === id)?.nickname ?? '지운 계정';
   const all = repo.loanHistory();
-  const list = sortHistory(filterHistory(all, state.filter, today), state.sort, today, name);
+  const readers = readerFilterTags(repo);
+  if (state.reader && !readers.includes(state.reader)) state.reader = null;
+  const list = sortHistory(filterByReader(filterHistory(all, state.filter, today), repo.reads(), state.reader), state.sort, today, name);
   const sum = historySummary(all, today);
   const suspended = accounts
     .map((a) => ({ a, t: suspensionText(a.status, today) }))
@@ -45,18 +49,20 @@ export function openHistory(ctx: HistoryCtx) {
   const sites = new Set(all.map((e) => e.site));
   const cover = shelfCovers(repo, esc);
   const tags = sourceTagger(repo);
+  const reads = readMarker(repo, esc);
   const rows = list
     .map((e) => {
       const st = historyState(e, today);
       const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
       const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
-      return `<li class="hist-row ${st}">${cover(e.title)}<div class="grow"><b>${esc(e.title)}</b>${tags(e)}<small class="meta">${avatar(e.accountId,name(e.accountId))}${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
+      return `<li class="hist-row ${st}">${cover(e.title)}<div class="grow"><b>${esc(e.title)}</b>${tags(e)}${reads(e)}<small class="meta">${avatar(e.accountId,name(e.accountId))}${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
     })
     .join('');
   ctx.openSheet(`<h2>가족 대출 이력</h2>
     <p class="meta">빌리는 중 ${sum.open}권${sum.overdue ? ` · <b class="late-text">연체 ${sum.overdue}권</b>` : ''} · 반납 ${sum.returned}권</p>
     ${suspended}
     <div class="chips" role="group" aria-label="상태">${stateChip(null, '전체')}${stateChip('open', '빌리는 중')}${stateChip('overdue', '연체')}${stateChip('returned', '반납')}</div>
+    ${readers.length ? `<div class="chips read-filter" role="group" aria-label="읽은 사람"><span class="meta">읽은 사람</span><button class="chip ${state.reader ? '' : 'on'}" data-hreader="" aria-pressed="${!state.reader}">모두</button>${readers.map((t) => `<button class="chip ${state.reader === t ? 'on' : ''}" data-hreader="${esc(t)}" aria-pressed="${state.reader === t}">${readerChipFace(repo, t)}${esc(t)}</button>`).join('')}</div>` : ''}
     <div class="hist-filters">
       <label class="field"><span>정렬</span><select id="hist-sort">
         <option value="date" ${sel('date', state.sort)}>날짜</option><option value="account" ${sel('account', state.sort)}>계정</option>
@@ -75,6 +81,12 @@ export function openHistory(ctx: HistoryCtx) {
   d.querySelectorAll<HTMLElement>('[data-hst]').forEach((b) => {
     b.onclick = () => {
       state.filter.state = (b.dataset.hst || null) as HistoryFilter['state'];
+      again();
+    };
+  });
+  d.querySelectorAll<HTMLElement>('[data-hreader]').forEach((b) => {
+    b.onclick = () => {
+      state.reader = b.dataset.hreader || null;
       again();
     };
   });

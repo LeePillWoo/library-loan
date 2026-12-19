@@ -52,6 +52,8 @@ const introSources = new Map<string, { source: string | null; url: string | null
 /** 다른 기능이 버튼 동작을 대신할 자리. true 를 돌려주면 기본 동작은 안 한다 */
 export type BookInfoHook = (x: { book: BookCandidate; availability: Availability; libraryId: string | null }) => boolean | void;
 export const bookInfoHooks: Partial<Record<BookActionKind, BookInfoHook>> = {};
+/** 머리 아래 덧붙일 줄 (예: 읽음 체크·읽은 사람, read-tags.ts) */
+export const bookInfoExtras: Array<(book: { title: string; isbn13: string | null }) => string> = [];
 
 // 같은 책을 잇달아 열 때 도서관 사이트에 다시 묻지 않게 (5분)
 const CACHE_MS = 5 * 60e3;
@@ -180,7 +182,7 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
       <h2>${esc(book.title || '책 정보')}</h2>
       ${book.authors.length ? `<p>${esc(book.authors.join(', '))}</p>` : ''}
       ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
-      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}</p>` : ''}</div></div>`;
+      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}</p>` : ''}${book.title ? bookInfoExtras.map((f) => f(book)).join('') : ''}</div></div>`;
   const close = `<div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`;
   if (state === 'loading') return `${head}<div class="loading bi-loading" role="status">${mascot('read', 56)}<p>도서관 서가를 살펴보는 중이에요</p></div>${close}`;
   if (state === 'notFound')

@@ -9,9 +9,11 @@ interface RowContext {
   icon: (name: string) => string;
   needLine: (date: string) => string;
   today: string;
+  /** 읽은 사람 칩 (read-tags.ts readBadges) */
+  reads?: (book: { title: string; isbn13?: string | null }) => string;
 }
 
-export function readingRow(i: ReadingItem, { esc, icon, today, needLine }: RowContext) {
+export function readingRow(i: ReadingItem, { esc, icon, today, needLine, reads }: RowContext) {
   const title = esc(i.title.trim() || '(제목 없음)');
   const id = esc(i.id);
   const source = i.source?.kind ?? 'manual';
@@ -37,7 +39,7 @@ export function readingRow(i: ReadingItem, { esc, icon, today, needLine }: RowCo
         <b>${title}</b>
         ${i.authors?.length ? `<span>${esc(i.authors.join(', '))}</span>` : ''}
         ${i.needBy && !i.done ? `<span class="read-dates">${esc(needLine(i.needBy))}</span>` : ''}
-        <span class="read-tags">${badges}</span>
+        <span class="read-tags">${badges}${reads ? reads(i) : ''}</span>
         ${i.memo ? `<span>${esc(i.memo)}</span>` : ''}
       </span>
     </button>

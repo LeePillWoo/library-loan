@@ -2,6 +2,7 @@ import { emptyShelf, shelfCover } from './shelf.ts';
 // 읽을 목록 '스케줄' 보기: 수업 토요일 기준 주 리스트 + 위쪽 주 띠(달력 대신 가로 칩).
 // 책마다 신청일·지금 단계(신청 전/신청됨/도착/대출중/반납)를 한 줄로. 계산은 src/core/weekplan.ts.
 import { sourceTagger } from './source-tags.ts';
+import { readBadges } from './read-tags.ts';
 import { weekdayName } from '../../src/core/libraries.ts';
 import { STAGE_LABEL, satLabel, stageCounts, weekPlan, type BookStage, type PlanBook, type PlanWeek } from '../../src/core/weekplan.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
@@ -72,6 +73,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
     .join(' · ');
   const title = w.saturday ? satLabel(w.saturday) : '날짜 미정';
   const tags = sourceTagger(ctx.repo);
+  const reads = readBadges(ctx.repo, esc);
   return `<section class="group sched-week ${w.current ? 'now' : ''} ${w.past ? 'past' : ''}" id="sw-${idx}" aria-label="${esc(title)}">
     <div class="group-head"><h3>${esc(title)}${w.current ? '<span class="tag accent">이번 주</span>' : ''}${w.estimated ? '<span class="tag">예상</span>' : ''}</h3><span class="meta num">${w.books.length ? `${w.books.length}권` : '책 없음'}</span></div>
     <p class="meta sched-sum">${esc(summary)}</p>
@@ -82,7 +84,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
           <button class="sched-main" data-sch="open" data-id="${esc(b.item.id)}">
             ${shelfCover(b.item.cover, esc)}
             <b>${esc(b.item.title.trim() || '(제목 없음)')}</b>
-            <span class="sched-status">${stageChip(b, esc)}${tags(b.item)}</span>
+            <span class="sched-status">${stageChip(b, esc)}${tags(b.item)}${reads(b.item)}</span>
             ${cls ? `<small class="class-day">${esc(cls)}</small>` : ''}
             <small>${esc(bookLine(b, today))}${b.item.done ? ' · 다 읽음' : ''}</small>
           </button>

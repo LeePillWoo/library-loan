@@ -12,6 +12,7 @@ import { addDismissed, removedAcademyItems, type AcademyBook, type DismissedBook
 import type { AcademyGap } from '../../src/core/academy-gaps.ts';
 import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
 import { mergeLoanHistory, type HistoryEntry } from '../../src/core/history.ts';
+import { EMPTY_READS, type ReadStore } from '../../src/core/read-tags.ts';
 import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
 
 export interface KeyValueStore {
@@ -439,15 +440,24 @@ export class Repo {
     this.store.set('book-events', [...add, ...all].slice(0, 600));
   }
 
+  /** 읽음 체크·읽은 사람 태그 (web/src/read-tags.ts). 이 폰에만, 백업에는 넣음 (진단·서버엔 안 넣음) */
+  reads(): ReadStore {
+    return { marks: this.store.get<ReadStore['marks']>('read-marks') ?? EMPTY_READS.marks, tags: this.store.get<string[]>('read-tags') ?? EMPTY_READS.tags };
+  }
+  saveReads(r: ReadStore) {
+    this.store.set('read-marks', r.marks);
+    this.store.set('read-tags', r.tags);
+  }
+
   /** 백업 파일 (로그인 정보·계정·신청 기록·기기 설정·학생 이름·전화는 넣지 않음) */
   exportAll(): BackupFile {
-    return buildBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch(), history: { academy: this.academyHistory(), events: this.bookEvents(), students: this.students() } });
+    return buildBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch(), history: { academy: this.academyHistory(), events: this.bookEvents(), students: this.students() }, reads: this.reads() });
   }
   /** 백업 파일 가져오기: 합치기(내 설정 유지, 없는 책만 더함) 또는 덮어쓰기 */
   importAll(text: string, mode: 'merge' | 'overwrite'): ImportResult {
     const file = parseBackup(text);
     const mine = { academy: this.academyHistory(), events: this.bookEvents(), students: this.students() };
-    const r = applyBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch(), history: mine.academy.length || mine.events.length ? mine : null }, file, mode);
+    const r = applyBackup({ settings: this.store.get('settings'), reading: this.readingList(), records: this.records(), watch: this.watch(), history: mine.academy.length || mine.events.length ? mine : null, reads: this.reads() }, file, mode);
     if (r.data.history && r.data.history !== mine) {
       this.store.set('academy-history', r.data.history.academy ?? []);
       this.store.set('book-events', r.data.history.events ?? []);
@@ -458,6 +468,7 @@ export class Repo {
     this.store.set('reading', r.data.reading); // 백업으로 바뀐 건 '사람이 지운 책'이 아님
     this.saveRecords(r.data.records);
     this.saveWatch(r.data.watch);
+    if (r.data.reads) this.saveReads(r.data.reads);
     return r;
   }
 }
