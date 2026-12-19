@@ -2,7 +2,7 @@
 // 시간은 한국 시간(Asia/Seoul) 기준: 폰 시간대가 달라도 한국 시간으로 인사한다.
 // 05~11 아침 · 11~17 낮 · 17~21 저녁 · 21~05 늦은 밤
 // 고르는 순서: 앱이 아는 상황(오늘 반납·도착·신청일·수업일) → 명절 → 시간대 + 요일 + 계절 문구에서 랜덤.
-// 늦은 밤엔 요일·계절·명절 문구를 쓰지 않는다(자라는 말이 먼저). 최근에 보여 준 문구는 다시 고르지 않는다.
+// 늦은 밤엔 요일·계절·명절 문구를 쓰지 않는다(자라는 말이 먼저). 최근에 보여 준 문구(20개)는 다시 고르지 않는다.
 export type GreetSlot = 'morning' | 'day' | 'evening' | 'night';
 export type GreetSituation = 'dueToday' | 'dueTomorrow' | 'arrived' | 'applyDay' | 'classDay';
 
@@ -69,8 +69,8 @@ export function pickGreeting(pool: string[], recent: string[] = [], rand: () => 
   return [...pool].sort((a, b) => recent.indexOf(b) - recent.indexOf(a))[0]!;
 }
 
-/** 최근 목록에 넣기 (최신 먼저, keep 개) */
-export const rememberGreeting = (recent: string[], line: string, keep = 6) => [line, ...recent.filter((x) => x !== line)].slice(0, keep);
+/** 최근 목록에 넣기 (최신 먼저, keep 개. 기본 최근 20개는 다시 안 고른다) */
+export const rememberGreeting = (recent: string[], line: string, keep = 20) => [line, ...recent.filter((x) => x !== line)].slice(0, keep);
 
 /** 앱이 아는 상황 (오늘 반납·내일 반납·도착한 책·신청 요일에 이번 주 책·오늘 수업 책) */
 export function greetSituations(o: { today: string; tomorrow: string; dueDates: string[]; arrived: number; weekday: number; applyWeekday: number; booksThisWeek: number; classDates: string[] }): GreetSituation[] {
