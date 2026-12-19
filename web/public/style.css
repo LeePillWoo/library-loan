@@ -384,6 +384,14 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + va
 .sheet.center .sheet-head h2 { font-size: 1.25rem; }
 /* 키보드로 높이가 줄어도 버튼은 늘 보이게 */
 .sheet.center .sheet-actions { position: sticky; bottom: 0; background: var(--surface); padding: 12px 0 20px; margin-top: 12px; }
+/* 가운데 다이얼로그 안 입력 폼(학생 추가·자동 로그인·도서관 로그인): 키보드가 올라온 낮은 높이에서도 칸이 버튼에 안 가리게 */
+.sheet.center:has(form.stack) .sheet-body { padding-top: 14px; }
+.sheet.center form.stack > .field { margin: 0; }
+.sheet.center form.stack .field > span { font-size: 0.875rem; font-weight: 600; color: var(--text-2); }
+.sheet.center form.stack > .sheet-actions { margin-top: 0; padding: 8px 0 14px; }
+.sheet.center form.stack > .sheet-actions .btn { min-height: 48px; }
+.sheet.center form.stack input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-color: transparent; }
+#ask .btn.danger { background: var(--late-weak); border-color: transparent; color: var(--late); }
 #ask .pre { white-space: pre-line; margin: 4px 0 0; }
 #ask .sheet-actions { grid-template-columns: 1fr 1fr; }
 
