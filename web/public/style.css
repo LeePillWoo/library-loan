@@ -378,3 +378,6 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + en
 .notice { margin: 12px 0; padding: 14px 16px; border-radius: 16px; }
 .notice.lemon { background: var(--lemon-weak); color: #4a3800; }
 .notice.lemon b { display: block; margin-bottom: 6px; }
+
+/* 반납예정일 참고 문구 */
+.due-note { margin: 4px 4px 12px; font-size: 13px; line-height: 1.5; color: var(--muted); }

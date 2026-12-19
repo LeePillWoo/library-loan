@@ -511,7 +511,7 @@ function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, se
   const count = h.copies ? (h.state === 'available' ? `${h.availableCopies}/${h.copies}권` : `${h.copies}권`) : '';
   const sub =
     h.state === 'onLoan' && h.earliestDue
-      ? `반납예정 ${md(h.earliestDue)}${h.earliestDue < today() ? ' 연체' : ''}`
+      ? `반납예정 ${md(h.earliestDue)}${h.earliestDue < today() ? ' 연체' : ''}${h.waiting !== undefined ? ` · 예약 ${h.waiting}명` : ''}`
       : selected
         ? callLabel(h.items)
         : '';
@@ -569,6 +569,11 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
         ? `<section class="group"><div class="group-head"><h3>의왕</h3>${a.links.uiwangSearch ? `<a class="link" href="${esc(a.links.uiwangSearch)}" target="_blank" rel="noopener">홈페이지 ${icon('external')}</a>` : ''}</div>
             <ul class="lib-list">${uiwangRows.map(row).join('') || '<li class="lib-row empty">의왕 도서관에도 없어요</li>'}</ul>
             <p class="meta">의왕 책은 안양 상호대차로 못 받아요. 직접 가거나 책바다(유료)로 신청해요.</p></section>`
+        : ''
+    }
+    ${
+      a.holdings.some((h) => h.state === 'onLoan' && h.earliestDue)
+        ? '<p class="due-note">반납예정일은 예정이라 늦어지거나 빨라질 수 있어요. 먼저 예약한 사람이 있으면 그 사람에게 먼저 가요.</p>'
         : ''
     }
     <section class="group">
