@@ -6,6 +6,8 @@
      안드로이드 WebView 의 env() 가 0 으로 오는 경우가 있어 그 값을 먼저 쓰고, 없으면 env() */
   --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
   /* 메인: 상큼한 민트 한 가지(상단 배너), 진한 민트(버튼·링크, 흰 글자 대비 AA). 보조: 레몬, 코랄. 바탕은 거의 흰색 */
   --bg: #f6faf8;
   --surface: #ffffff;
@@ -44,6 +46,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
+/* 위 상태바 자리: 앱 화면이 그 아래로 지나가도 비치지 않게 배너색으로 덮는다 (앱만 값이 있음, 웹은 0) */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--sat); background: var(--main); z-index: 25; pointer-events: none; }
 /* PC 브라우저: 탭마다 내용 길이가 달라 세로 스크롤바가 생겼다 없어지며 화면이 옆으로 밀리지 않게 자리를 늘 비워 둔다 (폰은 겹쳐 그리는 스크롤바라 영향 없음) */
 html { scrollbar-gutter: stable; }
 body { font-size: 1rem; line-height: 1.55; overscroll-behavior-y: none; word-break: keep-all; overflow-wrap: anywhere; }
@@ -331,9 +335,11 @@ details > summary h3 { display: inline; }
 
 /* 신청 확인 시트 */
 .sheet {
-  border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 92vh;
+  border: 0; padding: 0 0 var(--sab); margin: auto auto 0; width: 100%; max-width: 560px;
+  max-height: calc(100dvh - var(--sat) - 12px);
   border-radius: 28px 28px 0 0; background: var(--surface); color: var(--text);
 }
+/* 바텀시트: 아래 시스템 바(3버튼 내비게이션) 자리는 시트 바탕(흰색)으로 칠하고, 스크롤 영역은 그 위에서 끝난다 (내용이 비치지 않게) */
 .sheet::backdrop { background: rgba(12, 35, 29, 0.48); }
 .sheet-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .sheet .sheet-head h2 { margin: 0; font-size: 1.5rem; }
@@ -342,7 +348,7 @@ details > summary h3 { display: inline; }
 .confirm > div:last-child { border-bottom: 0 !important; }
 .sheet[open] { animation: sheet-in 0.22s var(--ease); }
 @keyframes sheet-in { from { transform: translateY(16px); opacity: 0; } }
-.sheet-body { padding: 20px 16px calc(20px + var(--sab)); overflow-y: auto; max-height: calc(92vh - var(--sat)); }
+.sheet-body { padding: 20px 16px 20px; overflow-y: auto; max-height: calc(100dvh - var(--sat) - 12px - var(--sab)); }
 .sheet h2 { margin-bottom: 12px; }
 .confirm { margin: 0 0 8px; border-top: 1px solid var(--line); }
 .confirm > div { display: grid; grid-template-columns: 26% minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
@@ -370,8 +376,8 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + va
 /* 짧은 확인·입력: 가운데 다이얼로그. 키보드가 올라오면 보이는 영역 가운데로(--kb, --vvh 는 dialog.ts) */
 .sheet.center {
   margin: auto; width: calc(100% - 40px); max-width: 420px;
-  top: var(--sat); bottom: var(--kb, 0px);
-  max-height: calc(var(--vvh, 100dvh) - var(--sat) - 32px);
+  top: var(--sat); bottom: max(var(--kb, 0px), var(--sab)); padding-bottom: 0;
+  max-height: calc(var(--vvh, 100dvh) - var(--sat) - var(--sab) - 32px);
   border-radius: 24px; border-top: 6px solid var(--main);
   box-shadow: 0 16px 40px rgba(12, 35, 29, 0.22);
   display: flex; flex-direction: column;
@@ -845,3 +851,39 @@ input, select, textarea { max-width: 100%; }
 .due-chip { flex: none; font-size: 0.75rem; font-weight: 600; padding: 4px 9px; border-radius: 12px; white-space: nowrap; background: var(--mint-weak); color: var(--mint); }
 .due-chip.overdue { background: var(--late); color: #fff; }
 .due-chip.returned { background: #f0f3f2; color: var(--muted); }
+
+/* 모바일 회원증: 목록(도서관 > 계정) + 가운데 팝업(흰 바탕 큰 바코드). 세로 그대로, '가로로 보기'만 가로 */
+.mcard-group { margin: 12px 0 0; border: 1px solid var(--line); border-radius: 18px; padding: 4px 12px 8px; background: var(--surface); }
+.mcard-group summary { gap: 2px 8px; }
+.mcard-group summary .meta { flex-basis: 100%; font-size: 0.8125rem; }
+.mcard-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.mcard-row { width: 100%; min-height: 56px; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; border: 0; border-radius: 14px; background: var(--mint-weak); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mcard-row .meta { justify-self: end; color: var(--mint); font-size: 0.875rem; }
+.mcard-row .i { color: var(--mint); }
+.mcard-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--surface); }
+.sheet.center.mcard { width: calc(100% - 16px); max-width: 560px; border-top-color: var(--main); }
+.mcard .sheet-body { padding: 16px 12px 4px; }
+.mcard-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 4px 12px; }
+.mcard-head h2 { margin: 0; }
+.mcard-code { background: #fff; margin: 0 -4px; padding: 8px 0; }
+.mcard-code svg { display: block; width: 100%; height: 120px; }
+.mcard-no { margin: 8px 0 0; text-align: center; font-size: 1.5rem; font-weight: 700; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; font-family: ui-monospace, 'Roboto Mono', monospace; }
+.mcard-tip { text-align: center; margin: 6px 4px 0; }
+.mcard-loading, .mcard-fail { min-height: 168px; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; }
+.mcard-fail b { font-size: 1.0625rem; }
+.sheet.center.mcard .mcard-actions { position: static; margin: 0; padding: 12px 12px 16px; grid-template-columns: 1fr 2fr; }
+.sheet.center.mcard .mcard-actions.three { grid-template-columns: 1fr 1fr 1fr; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--mint-weak); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+/* 가로로 보기: 앱은 화면이 가로로 돌고(CardScreen), 팝업이 화면을 채운다 */
+.sheet.center.mcard.land { width: 100%; max-width: none; height: calc(100dvh - var(--sat) - var(--sab)); max-height: none; margin: 0; padding: 0 var(--sar) 0 var(--sal); border-radius: 0; border-top: 0; }
+.mcard.land .sheet-body { display: flex; flex-direction: column; justify-content: center; }
+.mcard.land .mcard-code svg { height: max(120px, calc(100dvh - var(--sat) - 210px)); }
+/* 웹(미리보기): 회전 대신 바코드를 90도 돌려 세로 화면을 채운다 */
+.mcard.land.web .mcard-code { position: relative; height: calc(100dvh - var(--sat) - 230px); padding: 0; overflow: hidden; }
+.mcard.land.web .mcard-code svg { position: absolute; left: 50%; top: 50%; width: calc(100dvh - var(--sat) - 246px); height: calc(100vw - 48px); transform: translate(-50%, -50%) rotate(90deg); }
+.hero-tools { display: flex; align-items: center; gap: 8px; }
+.card-btn { background: #ffffffcc; border-color: transparent; color: var(--main-ink); }
+.page-head .sync-line { margin-left: auto; }
+.page-head .card-entry { flex: none; background: #ffffffcc; border-color: transparent; color: var(--main-ink); display: inline-flex; align-items: center; gap: 6px; }

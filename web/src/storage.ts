@@ -96,6 +96,8 @@ export interface Settings {
   lastSyncAt?: string | null;
   /** 신청 요일 기본을 수요일 → 화요일로 옮겼는지 (0.3.30) */
   weekdayV2?: boolean;
+  /** 회원증 바코드 방식 (계정별, 기본 CODE128). 번호는 저장하지 않는다 */
+  cardSymbology?: Record<string, 'code128' | 'code39'>;
 }
 
 /** 학원 커리큘럼에 연결한 학생 (연결 계정만. 이름·전화는 보관함 'msc:<id>' 에만, 화면엔 거기서 꺼낸 이름) */

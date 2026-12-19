@@ -59,6 +59,7 @@ import {
 
 import { matchesBook, parseUiwangSearch, uiwangSearchUrl } from '../../src/sources/uiwang.ts';
 import { libraryBySiteName } from '../../src/core/libraries.ts';
+import { memberCardStructure, parseMemberCard } from '../../src/sources/membercard.ts';
 
 export type Site = 'anyang' | 'uiwang';
 export const siteOf = (a: Pick<LibraryAccount, 'site'> | null | undefined): Site => (a?.site === 'uiwang' ? 'uiwang' : 'anyang');
@@ -206,7 +207,7 @@ function safePath(url: string): string {
     return url.slice(0, 80);
   }
 }
-const STEP_NAMES: Record<string, string> = { 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송', 'action-page': '내서재 버튼 화면', 'action-send': '내서재 버튼 전송' };
+const STEP_NAMES: Record<string, string> = { membercard: '회원증(나의정보)', 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송', 'action-page': '내서재 버튼 화면', 'action-send': '내서재 버튼 전송' };
 const stepName = (s: string) => STEP_NAMES[s] ?? (s.startsWith('mypage:') ? `세션확인·내서재(${s.slice(7).replace(/\.do$/, '')})` : s);
 
 async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
@@ -526,6 +527,31 @@ export async function readMyLibrary(account: LibraryAccount, todayIso: string): 
   await saveSession(account.id, await captureCookies());
   return result;
 }
+
+/**
+ * 모바일 회원증: 열 때마다 '나의정보' 화면에서 회원번호를 읽는다 (저장하지 않음, 돌려준 값은 화면에만).
+ * 세션이 풀렸으면 SessionExpired → withSession 이 자동 로그인으로 다시 해 본다.
+ * 디버그 기록에는 화면 구조(칸 이름·값 모양)만 남긴다. 번호를 못 찾으면 number: null.
+ */
+export async function readMemberCard(account: LibraryAccount): Promise<{ number: string | null }> {
+  const uw = siteOf(account) === 'uiwang';
+  await activate(account);
+  const r = await http(uw ? UW_PAGES.myInfo : ANYANG_MYPAGE.myInfo, { referer: uw ? `${UW_HOST}/jungang/index.do` : `${ANYANG_HOST}/intro/index.do`, step: 'membercard' });
+  const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const, why: '로그인 화면으로 넘어감' } : loginEvidence(r.body);
+  debugDecision(`회원증 로그인 판정: ${ev.state === 'in' ? '됨' : ev.state === 'out' ? '안 됨' : '모름'} (${ev.why})`);
+  if (ev.state === 'out') {
+    lastExpiry = { at: new Date().toISOString(), step: 'membercard', path: new URL(r.url).pathname, why: ev.why };
+    throw new SessionExpired();
+  }
+  keepText(`회원증 구조 ${uw ? '의왕' : '안양'}`, memberCardStructure(r.body, uw ? '의왕' : '안양'));
+  const card = parseMemberCard(r.body);
+  debugDecision(card.number ? `회원증 번호 찾음 (${card.source})` : '회원증 번호를 못 찾음');
+  if (ev.state === 'in') await saveSession(account.id, await captureCookies(siteOf(account)));
+  return { number: card.number };
+}
+
+/** 회원증 번호를 못 찾았을 때: 그 계정으로 홈페이지 '나의정보'를 앱 안에서 연다 */
+export const openMyInfoInApp = (account: LibraryAccount) => openInApp(account, siteOf(account) === 'uiwang' ? UW_PAGES.myInfo : ANYANG_MYPAGE.myInfo);
 
 /**
  * 홈페이지 '대출이력' 화면 첫 쪽 (지난 대출). 가족 대출 이력을 처음 채울 때 계정마다 한 번만 부른다.

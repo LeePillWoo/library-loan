@@ -64,6 +64,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AutoLoginPlugin.class);
         registerPlugin(SharePlugin.class);
         registerPlugin(BackgroundPlugin.class);
+        registerPlugin(CardScreenPlugin.class);
         super.onCreate(savedInstanceState);
         capture(getIntent());
         EdgeToEdge.enable(this);

@@ -19,7 +19,7 @@ import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/a
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { siteOf, prepareUnmanned, prepareUwReserve, submitUw, findUwRef, type UwPlan } from './library.ts';
-import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, readMemberCard, openMyInfoInApp, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
@@ -40,6 +40,7 @@ import { applyInfoAll, closureNotices, todayStatus, type LibInfoDoc } from '../.
 import { libInfoSheetHtml, statusChip, statusLine } from './libinfo-ui.ts';
 import { walkInOptions } from '../../src/core/walkin.ts';
 import { walkInSheetHtml } from './walkin-ui.ts';
+import { cardOpen, closeCard, openMemberCards, type CardCtx, type CardLoad } from './membercard-ui.ts';
 import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
 import type { BookAction } from '../../src/core/bookinfo.ts';
 import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
@@ -102,6 +103,7 @@ const ICONS: Record<string, string> = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   copy: 'M9 9h10v11H9zM5 15V4h10',
   barcode: 'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
+  card: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 9v6M9.5 9v6M12 9v6M15.5 9v6M17.5 9v6',
   pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   chevron: 'M9 6l6 6-6 6',
@@ -321,7 +323,7 @@ function renderSearch(view: HTMLElement) {
   const home = !s.loading && !s.candidates && !s.availability;
   view.innerHTML = `
     <header class="hero ${home ? 'home' : 'compact'}">
-      <div class="hero-top"><span class="brand">콩이의 도서관</span>${sourceBadge()}</div>
+      <div class="hero-top"><span class="brand">콩이의 도서관</span><span class="hero-tools">${sourceBadge()}${nativeUi() ? `<button class="icon-btn card-btn" type="button" data-act="cards" aria-label="모바일 회원증">${icon('card')}</button>` : ''}</span></div>
       ${home ? `<div class="hero-greet"><p class="hero-title">${esc(greeting())}</p><p class="hero-sub">${esc(libName(currentPickupId()))}에서 받아요</p></div>${mascot('read', 112)}` : ''}
       <form id="search-form" class="search-bar" role="search">
         ${icon('search', 'search-i')}
@@ -345,6 +347,7 @@ function renderSearch(view: HTMLElement) {
     if (q) void doSearch(q);
   };
   view.querySelector<HTMLElement>('[data-act="scan"]')?.addEventListener('click', () => void scanAndOpen());
+  view.querySelector<HTMLElement>('[data-act="cards"]')?.addEventListener('click', () => openMemberCards(cardCtx()));
   view.querySelectorAll<HTMLElement>('[data-pick]').forEach((el) => {
     el.onclick = () => void openBookInfo(s.candidates![Number(el.dataset.pick)]!, bookInfoCtx(true));
   });
@@ -1887,6 +1890,46 @@ function loggedInNow(id: string): string | null {
     : '로그인 화면은 지나갔지만 내 서재에서 로그인 표시(로그아웃 버튼)를 찾지 못했어요. 한 번 더 해 보고, 그래도 안 되면 설정의 디버그 기록을 보내 주세요';
 }
 
+// ---------- 모바일 회원증 (번호는 저장하지 않음: 열 때마다 읽고 팝업을 닫으면 버림) ----------
+async function loadCard(acc: LibraryAccount): Promise<CardLoad> {
+  if (!isNative()) {
+    // 스크린샷용 미리보기: 지어낸 번호 (실제 계정 아님). 로그인 풀린 계정은 실패 화면
+    await new Promise((r) => setTimeout(r, 400));
+    const i = accounts().findIndex((a) => a.id === acc.id);
+    return acc.sessionState === 'expired' ? { ok: false, reason: 'login', message: '로그인 화면에서 넘어가지 못했어요' } : { ok: true, number: siteOf(acc) === 'uiwang' ? 'UW00001234' : `110000${1234 + i}` };
+  }
+  if (!navigator.onLine) return { ok: false, reason: 'offline' };
+  // 내 서재 갱신 중이면 끝날 때까지 기다린다 (쿠키 저장소가 하나라 계정을 동시에 못 바꿈)
+  for (let t = 0; refreshing.size && t < 100; t++) await new Promise((r) => setTimeout(r, 300));
+  try {
+    const r = await withSession(acc, () => readMemberCard(acc));
+    return r.number ? { ok: true, number: r.number } : { ok: false, reason: 'notFound' };
+  } catch (e) {
+    if (e instanceof SessionExpired) return { ok: false, reason: 'login', message: e.autoLoginFailed ?? '내 서재에서 다시 로그인해 주세요' };
+    return { ok: false, reason: navigator.onLine ? 'error' : 'offline', message: '도서관 홈페이지가 답하지 않아요. 잠시 뒤 다시 해 주세요.' };
+  }
+}
+
+function cardCtx(): CardCtx {
+  return {
+    accounts,
+    esc,
+    openSheet,
+    native: isNative(),
+    load: loadCard,
+    openSite: async (acc) => {
+      try {
+        await openMyInfoInApp(acc);
+      } catch (e) {
+        toast(e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 필요해요') : '홈페이지를 열지 못했어요');
+      }
+    },
+    symbology: (id) => repo.settings().cardSymbology?.[id] ?? 'code128',
+    setSymbology: (id, k) => repo.saveSettings({ cardSymbology: { ...repo.settings().cardSymbology, [id]: k } }),
+    icon,
+  };
+}
+
 async function refreshAccount(id: string, quiet = false) {
   const acc = accounts().find((a) => a.id === id);
   if (!acc || refreshing.has(id)) return;
@@ -1974,7 +2017,7 @@ function bindPullRefresh() {
 function renderRecords(view: HTMLElement) {
   document.body.classList.remove('has-action');
   const notices = repo.notices();
-  view.innerHTML = `<header class="page-head"><h1>내 서재</h1>${nativeUi() && accounts().length ? `<span class="meta sync-line" aria-live="polite">${esc(syncLabel())}</span>` : ''}</header>
+  view.innerHTML = `<header class="page-head"><h1>내 서재</h1>${nativeUi() && accounts().length ? `<span class="meta sync-line" aria-live="polite">${esc(syncLabel())}</span><button class="btn small card-entry" type="button" data-act="cards">${icon('card')} 회원증</button>` : ''}</header>
     ${missedRunHtml()}
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
@@ -1986,6 +2029,7 @@ function renderRecords(view: HTMLElement) {
   bindManualRecords(view);
   bindNotices(view);
   view.querySelector<HTMLElement>('[data-act="loan-history"]')?.addEventListener('click', () => openHistory(historyCtx()));
+  view.querySelector<HTMLElement>('[data-act="cards"]')?.addEventListener('click', () => openMemberCards(cardCtx()));
   view.querySelectorAll<HTMLElement>('[data-unwatch]').forEach((b) => {
     b.onclick = () => {
       repo.saveWatch(repo.watch().filter((w) => w.isbn13 !== b.dataset.unwatch));
@@ -3215,9 +3259,9 @@ async function onBack() {
   while (openedDetails.length && (!openedDetails[openedDetails.length - 1]!.open || !openedDetails[openedDetails.length - 1]!.isConnected)) openedDetails.pop();
   const now = Date.now();
   const depth = search.chosen ? 2 : search.candidates ? 1 : 0;
-  const step = backStep({ sheetOpen: askOpen() || $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
+  const step = backStep({ sheetOpen: askOpen() || cardOpen() || $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
   // 시트 위에 겹친 확인 다이얼로그가 먼저
-  if (step === 'closeSheet') return askOpen() ? closeAsk() : closeSheet();
+  if (step === 'closeSheet') return askOpen() ? closeAsk() : cardOpen() ? closeCard() : closeSheet();
   if (step === 'closeDetails') {
     openedDetails.pop()!.open = false;
     return;
@@ -3245,6 +3289,23 @@ async function onBack() {
   }
   void App.exitApp();
 }
+/** 시스템 바 여백(--sat/--sab 등)이 실제로 몇 px 로 들어왔는지 디버그 기록에 (0 이면 시트가 시스템 바에 깔릴 수 있음) */
+function recordInsets() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;width:calc(var(--sal) + var(--sar));height:var(--sat);padding-bottom:var(--sab)';
+  document.body.append(probe);
+  const cs = getComputedStyle(probe);
+  const raw = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '없음';
+  debugNote({
+    step: '화면 여백',
+    path: '',
+    status: null,
+    kind: 'insets',
+    length: 0,
+    messages: [`위 ${cs.height} · 아래 ${cs.paddingBottom} · 좌우 합 ${cs.width} · 창 ${innerWidth}x${innerHeight}`, `플러그인 값 위 ${raw('--safe-area-inset-top')} 아래 ${raw('--safe-area-inset-bottom')}`],
+  });
+  probe.remove();
+}
 trackKeyboard();
 if (isNative()) void App.addListener('backButton', () => void onBack());
 ensureDefaults();
@@ -3252,6 +3313,7 @@ setDebug(repo.settings().debug);
 // 첫 화면은 폰에 저장된 마지막 데이터로 바로 그린다. 네트워크는 그린 뒤에 차례로(아래 later)
 render();
 recordStartup();
+if (isNative()) setTimeout(recordInsets, 1500);
 // 가족이 보낸 책 링크(웹: ?isbn=&t=)로 열렸으면 그 책을 바로 찾는다
 if (!isNative() && /[?&](isbn|t)=/.test(location.search)) openBookLink(location.search);
 if (isNative()) {
