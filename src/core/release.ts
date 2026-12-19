@@ -10,7 +10,7 @@ export const LATEST_APK_URL = 'https://github.com/LeePillWoo/library-loan/releas
 export interface LatestRelease {
   /** 예: '0.3.12' */
   version: string;
-  /** 바뀐 점 (첫 몇 줄) */
+  /** 바뀐 점 (한 줄에 하나, 전부) */
   notes: string;
   apkUrl: string;
 }
@@ -47,7 +47,7 @@ function cleanLine(raw: string): string {
  * 릴리스 본문 → 앱에 보일 '바뀐 점'만. '## 바뀐 점' 아래부터 다음 '## ' 제목 전까지
  * (설치 안내·서명 인증서 줄은 GitHub 페이지에만). 제목이 없는 옛 본문은 설치 제목 앞까지. 인증서 줄은 어디 있든 뺀다
  */
-export function changeNotes(body: string, max = 6): string {
+export function changeNotes(body: string, max = 40): string {
   const lines = body.split(/\r?\n/);
   const start = lines.findIndex((l) => /^#+\s*바뀐 점/.test(l.trim()));
   let part = lines;

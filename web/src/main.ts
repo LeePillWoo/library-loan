@@ -280,7 +280,7 @@ function updateCardHtml(): string {
   return `<section class="card update-card${newer ? ' has-new' : ''}" id="update">
       <h2>앱 버전</h2>
       <p class="meta" data-ver>지금 ${esc(upd.current ?? '확인 중')}${status ? ` · ${status}` : ''}</p>
-      ${newer && upd.latest!.notes ? `<p class="upd-notes">${esc(upd.latest!.notes).replace(/\n/g, '<br>')}</p>` : ''}
+      ${newer && upd.latest!.notes ? `<ul class="upd-notes" tabindex="0" aria-label="바뀐 점">${upd.latest!.notes.split('\n').map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
       ${
         upd.needPermission
           ? `<div class="notice lemon"><b>설치 권한을 한 번 켜 주세요</b>
