@@ -1,3 +1,4 @@
+import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
 // 웹앱 진입점. 화면 5개(찾기·읽을 목록·내 서재·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
@@ -54,6 +55,7 @@ import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
 import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
 import { seedLoanHistory } from '../../src/core/history.ts';
 
+bindAvatars();
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
 const nativeUi = () => isNative() || localStorage.getItem('ll:v1:ui-preview') === 'true';
@@ -1169,7 +1171,7 @@ function renderUwSheet() {
   const label = st.kind === 'unmanned' ? `무인예약대출 신청 · ${m?.short ?? name} 기기` : `예약 신청 · ${name}`;
   openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">의왕 ${esc(name)}</p><h2>${kindWord} 신청</h2></div></div>
     <p><b>${esc(book.title)}</b></p>
-    ${accs.length > 1 ? `<div class="chips" role="radiogroup" aria-label="누구 계정으로">${accs.map((x) => `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-uw-acc="${x.id}">${esc(x.nickname)}</button>`).join('')}</div>` : `<p class="meta">계정 ${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`}
+    ${accs.length > 1 ? `<div class="chips" role="radiogroup" aria-label="누구 계정으로">${accs.map((x) => `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-uw-acc="${x.id}">${avatar(x.id,x.nickname)}${esc(x.nickname)}</button>`).join('')}</div>` : `<p class="meta">계정 ${avatar(acc.id,acc.nickname)}${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`}
     ${rows}
     ${block || suspended ? `<p class="warn-line">${esc((block ?? suspended)!)}</p>` : ''}
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="send" ${st.busy || block || suspended ? 'disabled' : ''}>${st.busy ? '신청하는 중' : esc(label)}</button></div>`);
@@ -1274,7 +1276,7 @@ function renderConfirm() {
         ? '<p class="meta">이 계정의 내 서재를 아직 읽지 않아 남은 권수를 몰라요.</p>'
         : '';
   const rows: Array<[string, string]> = [
-    ['계정', `<select id="confirm-account" aria-label="계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
+    ['계정', `${acc?avatar(acc.id,acc.nickname):""}<select id="confirm-account" aria-label="계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
     ['책', `<b>${esc(book.title)}</b><span class="meta num">ISBN ${esc(a.isbn13)}</span>`],
     [c.kind === 'interloan' ? '책 있는 곳' : '예약할 곳', `<b>${esc(libName(c.libraryId))}</b>${copy ? `<span class="meta">${copy.callNo ? `<span class="spine">${esc(copy.callNo)}</span> ` : ''}<span class="num">${esc(copy.regNo)}</span></span>` : '<span class="warn-line">이 도서관 책의 등록번호를 못 찾았어요</span>'}`],
   ];
@@ -2129,7 +2131,7 @@ function autorunResultSheet(week: string) {
   const DONE: Record<string, string> = { failed: '안 됐어요', deferred: '다음 주로', walkIn: '직접 가서 빌리기', notice: '확인 필요', skipped: '건너뜀' };
   openSheet(`<h2>${md(run.week)} 주 자동 신청 결과</h2>
     <p class="meta">${esc(run.summary)}</p>
-    ${ok.length ? `<h3>신청됨 ${ok.length}권</h3><ul class="plain-list">${ok.map((r) => `<li><b>${esc(r.title)}</b><small class="meta">${r.done === 'reserved' ? '예약' : '상호대차'} · ${esc(accName(r.accountId))}${r.libraryName ? ` · ${esc(r.libraryName)}` : ''}</small></li>`).join('')}</ul>` : ''}
+    ${ok.length ? `<h3>신청됨 ${ok.length}권</h3><ul class="plain-list">${ok.map((r) => `<li><b>${esc(r.title)}</b><small class="meta">${r.done === 'reserved' ? '예약' : '상호대차'} · ${avatar(r.accountId,accName(r.accountId))}${esc(accName(r.accountId))}${r.libraryName ? ` · ${esc(r.libraryName)}` : ''}</small></li>`).join('')}</ul>` : ''}
     ${
       rest.length
         ? `<h3>안 된 책 ${rest.length}권</h3><ul class="plain-list result-fail">${rest
@@ -2272,10 +2274,10 @@ function accountsHtml(): string {
   const list = accounts();
   const acc = activeAccount();
   const chips = list
-    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${esc(a.nickname)}${siteOf(a) === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
+    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${avatar(a.id,a.nickname)}${esc(a.nickname)}${siteOf(a) === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
     .join('');
   const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" />
-    <select name="site" aria-label="어느 도서관 회원"><option value="anyang">안양</option><option value="uiwang" ${addSiteDefault === 'uiwang' ? 'selected' : ''}>의왕</option></select><button class="btn">${icon('plus')} 계정</button></form>`;
+    <select name="site" aria-label="어느 도서관 회원"><option value="anyang">안양</option><option value="uiwang" ${addSiteDefault === 'uiwang' ? 'selected' : ''}>의왕</option></select><button class="btn">${icon('plus')} 계정</button>${avatarPicker()}</form>`;
   if (!acc) return `<section class="group"><p class="note">가족이 각자 도서관 계정을 추가해 두면 계정마다 남은 권수를 보고 바로 신청할 수 있어요. 로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
   const st = acc.status;
   const q = st ? accountQuota(st, today(), config.rules) : null;
@@ -2289,7 +2291,8 @@ function accountsHtml(): string {
         : '<span class="meta">아직 로그인 안 함</span>';
   return `<div class="chips" role="group" aria-label="도서관 계정">${chips}</div>
     <section class="card account">
-      <div class="row-between"><h2>${esc(acc.nickname)}</h2>${session}</div>
+      <div class="row-between"><h2>${avatar(acc.id,acc.nickname,48)}${esc(acc.nickname)}</h2>${session}</div>
+      <form id="edit-family" data-family-name="${esc(acc.nickname)}" data-id="${esc(acc.id)}">${avatarPicker(acc.id,acc.nickname)}</form>
       ${
         q && siteOf(acc) === 'uiwang'
           ? uwFiguresHtml(st!)
@@ -2468,6 +2471,12 @@ function bindAccounts(view: HTMLElement) {
       setAutoApply(el.dataset.id!, { [k]: v } as Partial<AutoApplySettings>);
     };
   });
+  const editFamily = view.querySelector<HTMLFormElement>('#edit-family');
+  if (editFamily) editFamily.onsubmit = e => {
+    e.preventDefault();
+    saveAvatar(new FormData(editFamily), editFamily.dataset.id!);
+    render();
+  };
   const f = view.querySelector<HTMLFormElement>('#add-account');
   if (f)
     f.onsubmit = (e) => {
@@ -2479,6 +2488,7 @@ function bindAccounts(view: HTMLElement) {
       const a: LibraryAccount = { id: newId(), nickname, sessionState: 'none', ...(site === 'uiwang' ? { site } : {}) };
       addSiteDefault = 'anyang';
       repo.saveAccounts([...accounts(), a]);
+      saveAvatar(fd,a.id);
       repo.saveSettings({ activeAccountId: a.id });
       render();
       // render가 방금 누른 버튼을 교체하므로 새 버튼을 시트의 복귀 지점으로 둔다.
@@ -2541,6 +2551,7 @@ async function accountAction(act: string, id: string): Promise<void> {
   if (act === 'remove') {
     const a = accounts().find((x) => x.id === id);
     if (!a || !(await ask({ title: `${a.nickname} 계정을 이 폰에서 지울까요?`, body: '도서관 회원 탈퇴가 아니에요. 저장된 로그인 정보도 지워요', ok: '지우기', danger: true }))) return;
+    forgetAvatar(id);
     repo.saveAccounts(accounts().filter((x) => x.id !== id));
     repo.forgetLoanHistory(id);
     if (isNative()) {
@@ -2609,7 +2620,7 @@ function applyLogHtml(): string {
       .map(
         (e) => `<li class="lib-row"><span class="lib-name">${esc(e.title)}</span>
         <span class="lib-state ${e.test ? 'none' : e.ok ? 'ok' : 'late'}">${e.test ? '시험' : e.ok ? '신청됨' : '실패'}</span>
-        <span class="lib-sub">${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : e.kind === 'unmanned' ? `${esc(e.libraryName)} 무인예약` : `${esc(e.libraryName)} 예약`} · ${md(e.at.slice(0, 10))}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
+        <span class="lib-sub">${avatar(e.accountId,e.accountName)}${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : e.kind === 'unmanned' ? `${esc(e.libraryName)} 무인예약` : `${esc(e.libraryName)} 예약`} · ${md(e.at.slice(0, 10))}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
       )
       .join('')}</ul></section>`;
 }
@@ -3044,7 +3055,7 @@ function autoNotifyCardHtml(): string {
     <label class="toggle sw"><span class="sw-text">반납되면 알려줘 (하루 두 번 확인)</span><input type="checkbox" role="switch" class="switch" data-nt="watch" ${n.watch ? 'checked' : ''} /></label>
     <label class="toggle sw"><span class="sw-text">자동 신청이 안 된 책은 다음 신청일에 다시<small class="meta">안 된 이유와 직접 빌릴 곳은 결과 화면에 남아요</small></span><input type="checkbox" role="switch" class="switch" data-st="retryFailed" ${s.retryFailed !== false ? 'checked' : ''} /></label>
     <label class="toggle sw"><span class="sw-text">학원 다음 시즌 커리큘럼 알림<small class="meta">시즌 시작 2주 전, 그 3일 뒤, 1주 전에 확인하라고 알려요</small></span><input type="checkbox" role="switch" class="switch" data-st="seasonNotify" ${s.seasonNotify !== false ? 'checked' : ''} /></label>
-    <p class="meta">자동 신청: ${autoOn.length ? `${autoOn.map((a) => esc(a.nickname)).join(', ')} 켜짐` : '꺼짐'} · <a class="link inline" href="#records">내 서재</a>의 계정에서 켜요</p>
+    <p class="meta">자동 신청: ${autoOn.length ? `${autoOn.map((a) => avatar(a.id,a.nickname)+esc(a.nickname)).join(', ')} 켜짐` : '꺼짐'} · <a class="link inline" href="#records">내 서재</a>의 계정에서 켜요</p>
     ${
       bg.hibernation === 'on'
         ? `<div class="warn-box"><p><b>오래 안 열면 폰이 이 앱을 멈출 수 있어요</b></p><p class="meta">'사용하지 않는 앱 관리'가 켜져 있으면 몇 주 뒤 알림·자동 신청·내 서재 갱신이 멈춰요. 이 앱은 꺼 두세요</p>

@@ -1,3 +1,4 @@
+import { avatar, avatarPicker, forgetAvatar, saveAvatar } from './avatar.ts';
 // 퍼플아카데미 추천도서 (APK 전용). 읽을 목록 > 학원 카드의 [MSC | 퍼플] 중 '퍼플'.
 // 퍼플 책은 상호대차하지 않는다. "그 책이 어느 도서관에 있는지"만 본다 (안양 모든 도서관 + 의왕 글로벌도서관).
 // - 계정: 별명·아이디·비밀번호·로그인 유지(기본 켜짐). 아이디·비밀번호는 보관함에만(purple-client.ts)
@@ -106,7 +107,7 @@ export function purpleHtml(): string {
     .map((a) => {
       const b = busy.has(a.id);
       return `<li class="student">
-        <div><b>${esc(label(a))}</b>${a.autoLogin ? '' : ' <small class="tag">로그인 유지 꺼짐</small>'}
+        <div><b>${avatar(a.id,label(a),32)}${esc(label(a))}</b>${a.autoLogin ? '' : ' <small class="tag">로그인 유지 꺼짐</small>'}
           <small class="meta">가져옴 ${esc(when(a.lastFetchedAt))}${a.lastFetchedAt && a.lastCount != null ? ` · ${a.lastCount}권` : ''}${a.autoLogin ? ' · 매주 월 오전 11시 자동' : ''}</small>
           ${a.lastError ? `<small class="warn-line">${esc(a.lastError)}</small>` : ''}</div>
         <div class="row wrap">
@@ -186,6 +187,7 @@ async function accountSheet(id: string | null) {
   const st = a ? await purpleSecretState(a.id).catch(() => ({ saved: false, password: false })) : null;
   ctx.openSheet(`<h2>${a ? '퍼플 계정 설정' : '퍼플 계정 추가'}</h2>
     <form id="purple-form" class="stack">
+      ${avatarPicker(a?.id,a?.nickname)}
       <label class="field"><span>별명 (화면에만)</span><input name="nickname" maxlength="12" autocomplete="off" placeholder="예: 첫째" value="${esc(a?.nickname ?? '')}" /></label>
       <label class="field"><span>퍼플 아이디 ${a ? '(바꿀 때만)' : ''}</span><input name="loginId" maxlength="40" ${a ? '' : 'required'} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${a && st?.saved ? '저장되어 있어요' : ''}" /></label>
       <label class="field"><span>비밀번호 ${a ? '(바꿀 때만)' : ''}</span><input name="password" type="password" autocomplete="off" /></label>
@@ -212,6 +214,7 @@ async function accountSheet(id: string | null) {
     } catch {
       return ctx.toast('보관함에 저장하지 못했어요');
     }
+    saveAvatar(fd,pid);
     if (a) repo.updatePurpleAccount(pid, { nickname, autoLogin: keep, ...(loginId || password ? { lastError: null } : {}) });
     else repo.savePurpleAccounts([...repo.purpleAccounts(), { id: pid, nickname, autoLogin: keep, lastFetchedAt: null }]);
     ctx.closeSheet();
@@ -222,6 +225,7 @@ async function accountSheet(id: string | null) {
   f.querySelector<HTMLElement>('[data-pf="delete"]')?.addEventListener('click', async () => {
     if (!a || !(await ask({ title: `${label(a)} 퍼플 계정을 지울까요?`, body: '저장된 아이디·비밀번호와 이 계정의 추천 목록을 지워요', ok: '지우기', danger: true }))) return;
     await removePurpleSecret(a.id).catch(() => {});
+    forgetAvatar(a.id);
     repo.savePurpleAccounts(repo.purpleAccounts().filter((x) => x.id !== a.id));
     repo.savePurpleWeeks(repo.purpleWeeks().filter((w) => w.accountId !== a.id));
     hooks.changed();
