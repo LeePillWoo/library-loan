@@ -82,7 +82,7 @@ npx wrangler deploy
 
 **도서관 정보 자동 갱신**: Workers cron(10분마다, `wrangler.toml [triggers]`)이 '할 때가 된 일'만 4개씩 한다(`src/sources/libinfo-refresh.ts`).
 안양 소개 첫 화면·의왕 도서관 지도는 3일마다, 도서관별 휴관 달력(이번 달)과 공지 목록 1쪽은 한국 시각 4시 넘어 하루 한 번(15일부터 다음 달 달력도 3일마다).
-하루 25쪽 안팎이고, 요청은 사이트별 0.8초 간격으로 한 줄로 보낸다. 결과는 KV(`LIBINFO`, 열쇠 `libinfo:v1`) 하나에 두고 `/api/libinfo` 가 오늘부터의 휴관일만 줄여 gzip 으로 보낸다(10분 캐시).
+하루 25쪽 안팎이고, 요청은 사이트별 0.8초 간격으로 한 줄로 보낸다. 결과는 KV(`LIBINFO`, 열쇠 `libinfo:v1`) 하나에 두고 `/api/libinfo` 가 오늘부터의 휴관일만 줄여 보낸다(10분 캐시. 압축은 Workers 에선 Cloudflare 가 손님에 맞춰, 내 PC 에선 hono compress).
 앱은 저장된 값으로 먼저 그리고 3시간에 한 번 뒤에서 새로 받는다. 내 PC 에서는 `LIBINFO_REFRESH=1 npm run dev` 일 때만 갱신한다(`.cache/libinfo.json`).
 
 `npm install` 이 workerd 설치 스크립트를 막았다면 `npm install-scripts approve workerd` 후 다시 설치.

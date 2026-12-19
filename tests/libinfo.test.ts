@@ -225,6 +225,10 @@ describe('/api/libinfo', () => {
     const body = (await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).json()) as LibInfoDoc;
     expect(body.libs['anyang-seoksu']).toEqual({ days: ['월'], months: ['2099-01'], off: [['2099-01-05', '정기휴관일']] });
   });
+  it('Workers 는 직접 줄이지 않는다 (Cloudflare 가 손님에 맞춰 줄임)', async () => {
+    const res = await createApp({ gzip: false }).request('/api/config', { headers: { 'Accept-Encoding': 'gzip' } }, { MOCK: '1' } as never);
+    expect(res.headers.get('content-encoding')).toBeNull();
+  });
   it('저장된 값이 없으면 빈 문서', async () => {
     const res = await createApp().request('/api/libinfo', {}, {} as never);
     expect(await res.json()).toEqual({ at: null, libs: {}, notices: [] });

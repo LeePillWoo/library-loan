@@ -3,7 +3,7 @@ import type { Env } from '../sources/index.ts';
 import { refreshLibInfo } from '../sources/libinfo-refresh.ts';
 import { createApp } from './app.ts';
 
-const app = createApp();
+const app = createApp({ gzip: false });
 
 export default {
   fetch: app.fetch,
