@@ -6,6 +6,7 @@ import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { AutoApplySettings } from '../../src/core/autoapply.ts';
 import type { AcademyBook, SeasonAlert } from '../../src/core/academy.ts';
 import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
+import { mergeLoanHistory, type HistoryEntry } from '../../src/core/history.ts';
 import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
 
 export interface KeyValueStore {
@@ -245,7 +246,21 @@ export class Repo {
     if (!a) return null;
     Object.assign(a, patch);
     this.saveAccounts(list);
+    // 내 서재를 새로 읽었으면 대출 이력에 쌓는다 (반납 = 목록에서 빠짐)
+    if (patch.status) this.saveLoanHistory(mergeLoanHistory(this.loanHistory(), a, patch.status, localToday()));
     return a;
+  }
+
+  /** 가족 전 계정 대출 이력 (이 폰에만. 백업·디버그·서버에 넣지 않음) */
+  loanHistory(): HistoryEntry[] {
+    return this.store.get<HistoryEntry[]>('loan-history') ?? [];
+  }
+  saveLoanHistory(list: HistoryEntry[]) {
+    this.store.set('loan-history', list);
+  }
+  /** 지운 계정의 이력도 지운다 */
+  forgetLoanHistory(accountId: string) {
+    this.saveLoanHistory(this.loanHistory().filter((e) => e.accountId !== accountId));
   }
 
   applyLog(): ApplyLog[] {
@@ -383,6 +398,11 @@ export class Repo {
     this.saveWatch(r.data.watch);
     return r;
   }
+}
+
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function newId(): string {

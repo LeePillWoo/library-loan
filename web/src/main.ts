@@ -42,6 +42,8 @@ import { walkInOptions } from '../../src/core/walkin.ts';
 import { walkInSheetHtml } from './walkin-ui.ts';
 import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
 import type { BookAction } from '../../src/core/bookinfo.ts';
+import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
+import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
 
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
@@ -1485,6 +1487,12 @@ function searchFor(item: { title: string; isbn13?: string | null; authors?: stri
 let editingId: string | null = null;
 
 const batchCtx = (): BatchCtx => ({ repo, api, esc, icon, openSheet, closeSheet, toast, render, today, routineWeekday, pickupId: currentPickupId });
+const scheduleCtx = (): ScheduleCtx => ({ repo, esc, icon, today, routineWeekday, openBook: (i) => timelineSheet(i), findBook: (i) => searchFor(i) });
+const historyCtx = (): HistoryCtx => ({ repo, esc, today, openSheet });
+/** 읽을 목록 탭: 목록 / 스케줄 (#reading?view=schedule) */
+const readingView = () => (location.hash.includes('view=schedule') ? 'schedule' : 'list');
+const readingSwitch = (on: 'list' | 'schedule') =>
+  `<div class="seg" role="tablist" aria-label="보기"><a role="tab" href="#reading" class="${on === 'list' ? 'on' : ''}" aria-selected="${on === 'list'}">목록</a><a role="tab" href="#reading?view=schedule" class="${on === 'schedule' ? 'on' : ''}" aria-selected="${on === 'schedule'}">스케줄</a></div>`;
 
 function renderReading(view: HTMLElement) {
   document.body.classList.remove('has-action');
@@ -1492,10 +1500,15 @@ function renderReading(view: HTMLElement) {
   document.body.classList.remove('has-batch');
   academyCtxReady(batchCtx());
   const items = repo.readingList();
+  if (readingView() === 'schedule') {
+    view.innerHTML = `<header class="page-head"><h1>읽을 목록</h1><span class="meta num">${items.filter((i) => !i.done).length}권</span></header>${readingSwitch('schedule')}${scheduleHtml(scheduleCtx())}`;
+    return bindSchedule(view, scheduleCtx(), render);
+  }
   const groups = groupByWeek(items);
   const thisWeek = weekStart(today());
   view.innerHTML = `
     <header class="page-head"><h1>읽을 목록</h1><span class="meta num">${items.filter((i) => !i.done).length}권</span></header>
+    ${readingSwitch('list')}
     <div class="row wrap batch-entry">
       <button class="btn small" data-act="batch-paste">${icon('plus')} 여러 권 붙여넣기</button>
       ${nativeUi() ? `<label class="btn small ghost">커리큘럼 사진<input type="file" accept="image/*" hidden id="batch-photo" /></label>` : ''}
@@ -1947,11 +1960,13 @@ function renderRecords(view: HTMLElement) {
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
     ${waitingHtml()}
+    ${nativeUi() || repo.loanHistory().length ? historyEntryHtml(historyCtx()) : ''}
     ${applyLogHtml()}
     ${manualRecordsHtml()}`;
   bindAccounts(view);
   bindManualRecords(view);
   bindNotices(view);
+  view.querySelector<HTMLElement>('[data-act="loan-history"]')?.addEventListener('click', () => openHistory(historyCtx()));
   view.querySelectorAll<HTMLElement>('[data-unwatch]').forEach((b) => {
     b.onclick = () => {
       repo.saveWatch(repo.watch().filter((w) => w.isbn13 !== b.dataset.unwatch));
@@ -2411,6 +2426,7 @@ async function accountAction(act: string, id: string): Promise<void> {
     const a = accounts().find((x) => x.id === id);
     if (!a || !(await ask({ title: `${a.nickname} 계정을 이 폰에서 지울까요?`, body: '도서관 회원 탈퇴가 아니에요. 저장된 로그인 정보도 지워요', ok: '지우기', danger: true }))) return;
     repo.saveAccounts(accounts().filter((x) => x.id !== id));
+    repo.forgetLoanHistory(id);
     if (isNative()) {
       void forgetSession(id);
       void removeAutoLogin(id);
