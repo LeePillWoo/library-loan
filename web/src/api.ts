@@ -41,8 +41,9 @@ export class Api {
   libinfo() {
     return this.get<LibInfoDoc>('/api/libinfo');
   }
-  search(q: string) {
-    return this.get<{ source: string; candidates: BookCandidate[] }>('/api/search', { q });
+  /** src 'uiwang': 의왕 도서관에서 찾기 (안양에 없는 퍼플 책) */
+  search(q: string, src?: 'uiwang') {
+    return this.get<{ source: string; candidates: BookCandidate[] }>('/api/search', src ? { q, src } : { q });
   }
   availability(q: { isbn: string; title?: string | null; authors?: string[]; pickup?: string | null; savedPickup?: string | null; uiwang?: boolean }) {
     return this.get<Availability>('/api/availability', {

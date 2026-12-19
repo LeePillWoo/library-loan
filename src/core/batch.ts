@@ -220,6 +220,9 @@ export function scoreCandidate(entry: Pick<ListEntry, 'title' | 'author' | 'publ
   // 시리즈명이 앞에 붙은 제목: '시리즈: 제목' 의 뒤쪽
   const tail = c.title.split(/\s?:\s/).slice(1).join(' ');
   if (tail) forms.push(normTitle(tail), normTitle(mainPart(tail)));
+  // 시리즈 권호 뒤가 책 제목: 'Katie Kazoo, switcheroo. 17, Write on!' · '마법의 시간여행. 1, 공룡 시대로 간 잭과 애니'
+  const afterVol = c.title.match(/^(.+?)[.\s#]\s*\d{1,3}\s*[,:]\s*(.+)$/)?.[2];
+  if (afterVol) forms.push(normTitle(afterVol), normTitle(mainPart(afterVol)));
   let score = 0;
   if (forms.some((f) => f === qFull)) (score = 100), why.push('제목 같음');
   else if (forms.some((f) => f === qMain) && qMain.length >= 2) (score = 92), why.push('본제목 같음');

@@ -9,19 +9,21 @@ import { normTitle } from '../sources/html.ts';
 import { data4libraryHoldings, isMock, kakaoSearch, type Env, type HoldingLookup } from '../sources/index.ts';
 import { mockHoldings, mockSearch } from '../sources/mock.ts';
 import { TtlCache } from '../sources/polite.ts';
-import { matchesBook, uiwangClient, uiwangSearchUrl } from '../sources/uiwang.ts';
+import { matchesBook, uiwangCandidates, uiwangClient, uiwangSearchUrl } from '../sources/uiwang.ts';
 
 // 도서관 사이트 요청을 줄이기 위한 캐시. 검색 결과는 길게, 대출상태는 짧게.
 const searchCache = new TtlCache<{ total: number; items: AnyangBook[] }>(60 * 60 * 1000);
 const holdingsCache = new TtlCache<{ holdings: LibraryHolding[]; title: string | null; authors: string[] }>(10 * 60 * 1000);
 const uiwangCache = new TtlCache<LibraryHolding[]>(10 * 60 * 1000);
 const introCache = new TtlCache<BookIntro>(24 * 60 * 60 * 1000);
+const uiwangSearchCache = new TtlCache<BookCandidate[]>(60 * 60 * 1000);
 
 const anyang = anyangClient();
 const uiwang = uiwangClient();
 
 // ---------- 책 검색 ----------
-export async function searchBooks(env: Env, query: string): Promise<{ source: string; candidates: BookCandidate[] }> {
+export async function searchBooks(env: Env, query: string, o: { src?: 'uiwang' } = {}): Promise<{ source: string; candidates: BookCandidate[] }> {
+  if (o.src === 'uiwang') return { source: isMock(env) ? 'mock' : 'uiwang', candidates: isMock(env) ? [] : await uiwangSearchCache.wrap(`q:${query}`, async () => uiwangCandidates((await uiwang.search(query)).items)) };
   if (isMock(env)) return { source: 'mock', candidates: await mockSearch.search(query) };
   if (env.KAKAO_REST_API_KEY) return { source: 'kakao', candidates: await kakaoSearch(env.KAKAO_REST_API_KEY).search(query) };
   const r = await searchCache.wrap(`q:${query}`, () => anyang.search(query));
@@ -135,13 +137,17 @@ async function siteAvailability(isbn13: string, hint: { title: string | null; au
   try {
     const hit = await holdingsCache.wrap(`a:${isbn13}`, async () => {
       const r = await searchCache.wrap(`q:${isbn13}`, () => anyang.search(isbn13));
-      let book = r.items.find((i) => i.isbn13 === isbn13) ?? r.items[0];
+      // 같은 ISBN 이 여러 서지로 나뉜 책(옛 10자리 ISBN 자료와 새 자료 등)은 소장을 합친다 (3개까지)
+      const same = r.items.filter((i) => i.isbn13 === isbn13).slice(0, 3);
+      let book = same[0] ?? r.items[0];
       if (!book && hint.title) {
         // 같은 책 다른 판: 제목으로 다시 찾는다
         const r2 = await searchCache.wrap(`q:${hint.title}`, () => anyang.search(hint.title!.split(/\s:\s/)[0]!));
         book = r2.items.find((i) => normTitle(i.title) === normTitle(hint.title!) && (!hint.authors[0] || i.authors.join(' ').includes(hint.authors[0])));
       }
-      const copies = book ? await anyang.holdings(book) : [];
+      const books = same.length ? same : book ? [book] : [];
+      const copies: Awaited<ReturnType<typeof anyang.holdings>> = [];
+      for (const b of books) copies.push(...(await anyang.holdings(b)));
       return { holdings: aggregateCopies(copies, 'anyang'), title: book?.title ?? null, authors: book?.authors ?? [] };
     });
     anyangHoldings = hit.holdings;

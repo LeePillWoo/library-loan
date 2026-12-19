@@ -14,6 +14,7 @@ import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
 import { mascot } from './mascot.ts';
 import { purpleSecretState, removePurpleSecret, savePurpleSecret, setPurplePassword } from './purple-client.ts';
+import { openSimilar } from './purple-similar.ts';
 import { refreshPurple } from './purple-sync.ts';
 import { newId, type PurpleAccount } from './storage.ts';
 
@@ -67,8 +68,17 @@ function bookHtml(e: PurpleEntry, key: string): string {
         .join('')}</ul>`
           : `<span class="bchip ${badge.tone}">${esc(badge.text)}</span>${e.status === 'error' && e.note ? `<small class="meta">${esc(e.note)}</small>` : ''}`
       }
+      ${similarHtml(e)}
     </div>
   </li>`;
+}
+
+/** 못 찾았거나 찾은 책이 범위 안 도서관에 없을 때: '비슷한 책 찾기' (purple-similar.ts). 직접 고른 책은 '고른 책 바꾸기' */
+function similarHtml(e: PurpleEntry): string {
+  const k = ctx.esc(e.book.kplbn);
+  if (e.match?.picked) return `<small class="meta">직접 고른 책 · <button type="button" class="link inline psim" data-psim="${k}">바꾸기</button></small>`;
+  if (e.status === 'none' || (e.status === 'found' && !e.holdings.length)) return `<button type="button" class="link inline psim" data-psim="${k}">비슷한 책 찾기</button>`;
+  return '';
 }
 
 function weekHtml(w: PurpleWeek, multi: boolean, prefix: string, head = true): string {
@@ -142,6 +152,9 @@ export function bindPurple(view: HTMLElement) {
       if (a === 'fetch') void fetchBooks(id);
       if (a === 'copy') void copyThisWeek();
     };
+  });
+  view.querySelectorAll<HTMLElement>('[data-psim]').forEach((b) => {
+    b.onclick = () => openSimilar(ctx, b.dataset.psim ?? '');
   });
   // 배지 → 도서관별 펼치기 (다시 그리지 않고 그 자리에서)
   view.querySelectorAll<HTMLButtonElement>('[data-pb]').forEach((b) => {

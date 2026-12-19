@@ -17,6 +17,13 @@ describe('안양 검색 결과', () => {
     expect(r.items[0]).toMatchObject({ title: '소년이 온다 : 한강 장편소설', authors: ['한강'], publisher: '창비', isbn13: '9788936434120', pubFormCode: 'MO' });
     expect(r.items[0]!.speciesKey.split(',').length).toBeGreaterThan(10);
   });
+  it('검색어 강조 태그는 낱말을 쪼개지 않고, 10자리 ISBN 은 13자리로', () => {
+    const h = parseAnyangSearch(fx('anyang-search-highlight.html'));
+    expect(h.total).toBe(11);
+    expect(h.items.map((i) => i.title)).toEqual(['Write on!', 'Katie Kazoo, switcheroo. 17, Write on!']);
+    expect(h.items[0]).toMatchObject({ isbn13: '9780448437422', authors: ['by Nancy Krulik;, illustrated by John ＆ Wendy'], year: '2005' });
+    expect(h.items[1]!.isbn13).toBe('9780448437422');
+  });
 });
 
 describe('안양 소장정보', () => {

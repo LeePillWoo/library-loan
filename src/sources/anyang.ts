@@ -1,6 +1,6 @@
 // 안양시 도서관 홈페이지 (lib.anyang.go.kr) — 로그인 없이 읽히는 검색 결과·소장정보 (docs/VERIFY.md)
 // 파서는 순수 함수(테스트: tests/fixtures), 네트워크는 politeFetch 로 느리게.
-import { anyangSearchUrl } from '../core/urls.ts';
+import { anyangSearchUrl, normalizeIsbn, toIsbn13 } from '../core/urls.ts';
 import { cleanPublisher, dotDate, text } from './html.ts';
 import { politeFetch, type FetchFn } from './polite.ts';
 
@@ -24,9 +24,10 @@ export function parseAnyangSearch(html: string): { total: number; items: AnyangB
     if (!detail) continue;
     const field = (label: string) => {
       const m = li.match(new RegExp(`<li(?: class="kor on")?><span>${label}</span>\\s*:\\s*([\\s\\S]*?)</li>`));
-      return m ? text(m[1]!) || null : null;
+      return m ? text(unhighlight(m[1]!)) || null : null;
     };
-    const name = text(li.match(/class="book_name kor on">([\s\S]*?)<\/a>/)?.[1] ?? '');
+    // 검색어와 같은 글자는 <span class='highlight word'> 로 감싸 오므로 태그만 지운다 (띄어쓰기를 넣으면 'li ON sick' 처럼 낱말이 쪼개진다)
+    const name = text(unhighlight(li.match(/class="book_name kor on">([\s\S]*?)<\/a>/)?.[1] ?? ''));
     const img = li.match(/<img[^>]*src="([^"]+)"/)?.[1] ?? null;
     const author = field('저자');
     items.push({
@@ -34,13 +35,23 @@ export function parseAnyangSearch(html: string): { total: number; items: AnyangB
       authors: author ? [author.replace(/\s*(지음|저|글|著)$/, '')] : [],
       publisher: cleanPublisher(field('발행처')),
       year: field('발행년도'),
-      isbn13: (field('ISBN') ?? detail[2] ?? '').match(/\d{13}/)?.[0] ?? null,
+      isbn13: isbnOf(field('ISBN')) ?? isbnOf(detail[2]),
       thumbnail: img && img.startsWith('http') ? img : null,
       speciesKey: detail[1]!,
       pubFormCode: detail[3]!,
     });
   }
   return { total, items };
+}
+
+/** 검색어 강조 태그만 지운다 */
+const unhighlight = (html: string) => html.replace(/<span class=['"]highlight[^'"]*['"]>([\s\S]*?)<\/span>/g, '$1');
+
+/** ISBN 칸 → ISBN-13. 옛 자료는 10자리(0448437422)로만 적혀 있어서 13자리로 바꾼다 */
+function isbnOf(raw: string | null | undefined): string | null {
+  const m = (raw ?? '').match(/97[89]\d{10}|\d{9}[\dX]/i);
+  const n = m ? normalizeIsbn(m[0]) : null;
+  return n ? toIsbn13(n) : null;
 }
 
 export type CopyState = 'available' | 'onLoan' | 'unavailable';

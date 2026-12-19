@@ -10,11 +10,21 @@ const fake = JSON.parse(readFileSync('tests/fixtures/purple/recommend-books.json
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await ctx.newPage();
-// 도서관 검색: 'Magic' 은 없음, 나머지는 같은 제목의 가짜 책 하나
+// 도서관 검색: 'Magic' 은 같은 시리즈 다른 권만 있어서 못 찾음('비슷한 책 찾기'), 나머지는 같은 제목·저자의 가짜 책 하나
 let isbn = 0;
+const fakeList = fake.data.list as Array<{ title: string; author: string }>;
+const authorOf = (q: string) => fakeList.find((b) => b.title && b.title.replace(/\s+/g, ' ').toLowerCase().startsWith(q.toLowerCase().slice(0, 10)))?.author ?? 'Fake Author';
 await page.route('**/api/search?**', async (route) => {
-  const q = new URL(route.request().url()).searchParams.get('q') ?? '';
-  const candidates = /Magic/.test(q) ? [] : [{ title: q, authors: ['Fake Author'], publisher: '예시출판', isbn13: `97900000000${String(++isbn).padStart(2, '0')}`, isbn10: null, thumbnail: null, year: '2020' }];
+  const u = new URL(route.request().url()).searchParams;
+  const q = u.get('q') ?? '';
+  const candidates = /magic/i.test(q)
+    ? u.get('src') === 'uiwang'
+      ? []
+      : [
+          { title: 'Magic tree house. 2, (The)knight at dawn', authors: ['by Mary Pope Osborne'], publisher: 'Random House', isbn13: '9790000000090', isbn10: null, thumbnail: null, year: '2001' },
+          { title: 'Magic tree house : the graphic novel. 1', authors: ['by Mary Pope Osborne'], publisher: 'Random House', isbn13: '9790000000091', isbn10: null, thumbnail: null, year: '2021' },
+        ]
+    : [{ title: q, authors: [`by ${authorOf(q)}`], publisher: '예시출판', isbn13: `97900000000${String(++isbn).padStart(2, '0')}`, isbn10: null, thumbnail: null, year: '2020' }];
   await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ source: 'site', candidates }) });
 });
 // 소장: 책마다 다르게 (가짜 청구기호)
@@ -26,6 +36,7 @@ const HOLD: Record<string, unknown[]> = {
   ],
   '9790000000002': [{ libraryId: 'anyang-children', state: 'onLoan', earliestDue: '2027-01-02', callNos: ['813-L798f'] }, { libraryId: 'uiwang-global', state: 'available', callNos: ['E 813 L798f'] }],
   '9790000000003': [],
+  '9790000000091': [{ libraryId: 'anyang-manan', state: 'available', callNos: ['E 813 O81m 1'] }],
 };
 await page.route('**/api/availability?**', async (route) => {
   const isbn13 = new URL(route.request().url()).searchParams.get('isbn') ?? '';
@@ -69,6 +80,19 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(200);
 await page.screenshot({ path: `${OUT}/412x915-p6-purple-past.png` });
+// 비슷한 책 찾기 → 고르기
+await page.evaluate(() => {
+  const d = document.querySelector<HTMLDetailsElement>('.ppast');
+  if (d) d.open = false;
+});
+await page.locator('.pbook', { hasText: 'Magic Tree House' }).locator('[data-psim]').click();
+await page.waitForTimeout(400);
+await page.screenshot({ path: `${OUT}/412x915-p9-purple-similar.png` });
+await page.click('[data-ps="pick"]');
+await page.waitForTimeout(800);
+await page.locator('.pbook', { hasText: 'Magic Tree House' }).scrollIntoViewIfNeeded();
+await page.waitForTimeout(200);
+await page.screenshot({ path: `${OUT}/412x915-p10-purple-picked.png` });
 // 복사
 await page.evaluate(() => window.scrollTo(0, 0));
 await page.click('[data-pp="copy"]');

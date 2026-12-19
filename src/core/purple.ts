@@ -21,12 +21,32 @@ export interface PurpleHolding {
 export interface PurpleEntry {
   book: PurpleBook;
   /** 도서관 검색에서 고른 책 (없으면 null) */
-  match: { isbn13: string | null; title: string; authors: string[] } | null;
+  match: PurpleMatch | null;
   /** found 소장 확인함(없을 수도) · none 도서관 검색에 없음 · error 확인 실패 · pending 아직 */
   status: 'found' | 'none' | 'error' | 'pending';
   /** 가진 도서관만 (미소장·조회 실패 빼고) */
   holdings: PurpleHolding[];
   note?: string | null;
+  /** 못 찾았을 때 '비슷한 책 찾기'에 먼저 보여 줄 후보 (ISBN 있는 것만, 몇 권) */
+  suggestions?: PurpleSuggestion[];
+}
+
+export interface PurpleMatch {
+  isbn13: string | null;
+  title: string;
+  authors: string[];
+  /** 같은 책의 다른 ISBN (첫 ISBN 에 대출가능이 없으면 이것도 본다) */
+  alt?: string[];
+  /** 사람이 '비슷한 책 찾기'에서 고름 */
+  picked?: boolean;
+}
+
+export interface PurpleSuggestion {
+  isbn13: string;
+  title: string;
+  authors: string[];
+  publisher: string | null;
+  year: string | null;
 }
 
 export interface PurpleWeek {
