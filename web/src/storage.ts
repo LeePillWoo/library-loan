@@ -334,6 +334,14 @@ export class Repo {
     for (const x of all) if ((count[x.studentId] = (count[x.studentId] ?? 0) + 1) <= 20) keep.push(x);
     this.store.set('academy-history', keep);
   }
+  /** 찾아갈 책을 처음 도착으로 본 날 (기한 계산용, 이 폰에만) */
+  arrivals(): Record<string, string> {
+    return this.store.get<Record<string, string>>('arrivals') ?? {};
+  }
+  saveArrivals(a: Record<string, string>) {
+    this.store.set('arrivals', a);
+  }
+
   bookEvents(key?: string): BookEvent[] {
     const all = this.store.get<BookEvent[]>('book-events') ?? [];
     return key ? all.filter((e) => e.key === key) : all;

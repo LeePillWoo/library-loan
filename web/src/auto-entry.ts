@@ -9,10 +9,16 @@ import { booksForWeek, routinePhase } from '../../src/core/routine.ts';
 import { weekStart } from '../../src/core/schedule.ts';
 import { toIsoDate } from '../../src/core/libraries.ts';
 import {
+  appliedNotice,
   arrivalNotice,
   arrivedInterloans,
   dedupe,
   dueNotices,
+  lateNotice,
+  pickupDeadlineNotice,
+  pickupWatch,
+  readyNotice,
+  readyNowNotice,
   nextWeeklyAt,
   watchHit,
   watchNotice,
@@ -21,7 +27,11 @@ import {
 } from '../../src/core/notify.ts';
 import { seasonAlertDue } from '../../src/core/academy.ts';
 import { Api, type AppConfig } from './api.ts';
-import { runWeekly, saveAutoRun, weeklyInputFrom, type AutoRunResult } from './autorun.ts';
+import { appliedBooks, markRecheck, runWeekly, saveAutoRun, weeklyInputFrom, type AutoRunResult } from './autorun.ts';
+import { anyangSummary, loanRule, needsRecheck, recheckDue } from '../../src/core/loanrule.ts';
+import { titleKey, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
+import { libraryById } from '../../src/core/libraries.ts';
+import type { ReadingItem } from '../../src/core/schedule.ts';
 import { SessionExpired, readMyLibrary, useHost, withSession } from './library.ts';
 import { LocalStorageStore, Repo } from './storage.ts';
 
@@ -109,9 +119,13 @@ async function main() {
     const week = weekStart(day);
     const ran = repo.autoRuns<AutoRunResult>().some((r) => r.week === week && !r.test);
     if (anyAuto && books.length && !ran) {
-      const result = await runWeekly(weeklyInputFrom(repo, day, apiBase), (q) => api.availability(q));
-      saveAutoRun(repo, result);
-      const notes: Notice[] = [{ key: `auto:${week}:${result.test ? 't' : 'r'}`, at: day, title: '이번 주 자동 신청', text: result.summary, target: `autorun:${week}` }];
+      const input = weeklyInputFrom(repo, day, apiBase);
+      const result = await runWeekly(input, (q) => api.availability(q));
+      saveAutoRun(repo, result, { holdings: result.holdings });
+      // 신청된 책은 '신청됐어요' 한 건(제목·누구·어디서→받는 곳·도착 예상), 나머지가 있으면 요약 한 건
+      const ok = appliedNotice(appliedBooks(result, accounts, input.pickupId, day), day, result.ranAt.slice(0, 16));
+      const rest = result.rows.some((r) => r.done !== 'applied' && r.done !== 'unmanned');
+      const notes: Notice[] = [...(ok ? [ok] : []), ...(rest || !ok ? [{ key: `auto:${week}:${result.test ? 't' : 'r'}`, at: day, title: '이번 주 자동 신청', text: result.summary, target: `autorun:${week}` }] : [])];
       for (const n of result.needLogin)
         notes.push({ key: `login:${n.accountId}:${day}`, at: day, title: `${accounts.find((a) => a.id === n.accountId)?.nickname ?? ''} · 앱 열어 로그인해 주세요`, text: n.reason, target: `login:${n.accountId}` });
       const choices = result.rows.filter((r) => /판 고르기/.test(r.note));
@@ -127,6 +141,21 @@ async function main() {
 
   // daily
   const notes: Notice[] = [];
+  let arrivals = repo.arrivals();
+  /** 찾아가야 할 책: 새로 도착(무인예약 기기·예약) 알림, 찾아갈 기한 하루 전 알림 */
+  const pickupNotes = (a: LibraryAccount, st: MyLibraryStatus, fresh: boolean) => {
+    const pw = pickupWatch(a.id, st, arrivals, day);
+    // 이 계정 것만 바꿔 끼운다
+    arrivals = { ...Object.fromEntries(Object.entries(arrivals).filter(([k]) => !k.startsWith(`${a.id}|`))), ...pw.arrivals };
+    if (fresh && s.notify.arrival) {
+      const n = readyNotice(a.nickname, pw.newly.filter((w) => w.kind !== 'interloan'), day);
+      if (n) notes.push(n);
+    }
+    if (s.notify.due) {
+      const n = pickupDeadlineNotice(a.nickname, pw.waiting, day);
+      if (n) notes.push(n);
+    }
+  };
   const lastSync = s.lastSyncAt ? Date.parse(s.lastSyncAt) : 0;
   const syncDue = Date.now() - lastSync > 20 * 3600_000;
   let synced = false;
@@ -135,6 +164,7 @@ async function main() {
     if (!syncDue) {
       // 오늘 이미 읽었으면 저장된 내용으로 반납 알림만
       if (s.notify.due && a.status) notes.push(...dueNotices(a.nickname, a.status.loans, day));
+      if (a.status) pickupNotes(a, a.status, false);
       continue;
     }
     {
@@ -148,6 +178,7 @@ async function main() {
           const n = arrivalNotice(a.nickname, arrivedInterloans(prev, r.status.interloans), day);
           if (n) notes.push(n);
         }
+        pickupNotes(a, r.status, true);
       } catch (e) {
         if (e instanceof SessionExpired) {
           repo.updateAccount(a.id, { sessionState: 'expired' });
@@ -157,7 +188,15 @@ async function main() {
     }
   }
   if (synced) repo.saveSettings({ ...repo.settings(), lastSyncAt: new Date().toISOString() });
+  repo.saveArrivals(arrivals);
   report.synced = synced;
+
+  // 읽을 목록 다시 확인: 신청일이 지났는데 안양에 대출가능이 없던 책. 반납예정일 다음 날부터(없으면 매일), 한 번에 최대 5권
+  try {
+    report.recheck = await recheckReading(notes, apiBase, api, pickupId, day);
+  } catch (e) {
+    report.recheckError = String((e as Error)?.message ?? e);
+  }
 
   // 학원 커리큘럼 시즌 알림: 다음 시즌 시작 14일 전·11일 전·7일 전 (새 커리큘럼을 가져오면 끝)
   if (s.seasonNotify !== false) {
@@ -198,6 +237,77 @@ async function main() {
   post(notes);
   report.notices = notes.length;
 
+}
+
+/** 신청이 됐는지: 이 폰의 신청 기록(성공) 또는 가족 계정 내 서재의 진행 중 상호대차·대출·무인예약 */
+function appliedFor(item: ReadingItem, accounts: LibraryAccount[]): boolean {
+  const k = titleKey(item.title);
+  const log = repo.applyLog().some((l) => l.ok && !l.test && ((item.isbn13 && l.isbn13 === item.isbn13) || titleKey(l.title) === k) && (!item.week || l.at.slice(0, 10) >= item.week));
+  if (log) return true;
+  return accounts.some((a) => !!a.status && (a.status.interloans.some((i) => i.active && titleKey(i.title) === k) || a.status.loans.some((l) => titleKey(l.title) === k) || a.status.reservations.some((r) => r.active && r.unmanned && titleKey(r.title) === k)));
+}
+
+async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickupId: string, day: string): Promise<number> {
+  const s = repo.settings();
+  const weekday = s.routineWeekday ?? 2;
+  const accounts = repo.accounts();
+  const applyDateOf = (week: string) => {
+    const [y, m, d] = week.split('-').map(Number);
+    return new Date(Date.UTC(y!, m! - 1, d! + ((weekday + 6) % 7))).toISOString().slice(0, 10);
+  };
+  const now = new Date();
+  const reading = repo.readingList();
+  const due = reading.filter((i) => needsRecheck(i, day, applyDateOf, appliedFor(i, accounts)) && recheckDue(i.recheck, now)).slice(0, 5);
+  // 신청된 책은 다시 확인 끝
+  for (const i of reading) if (i.recheck && appliedFor(i, accounts)) i.recheck = null;
+  const ready: ReadingItem[] = [];
+  const holdings: Record<string, Awaited<ReturnType<Api['availability']>>['holdings']> = {};
+  for (const item of due) {
+    try {
+      const av = await api.availability({ isbn: item.isbn13!, title: item.title, pickup: pickupId, savedPickup: s.defaultPickupId, uiwang: true });
+      holdings[item.id] = av.holdings;
+      markRecheck(item, av.holdings, day, now.toISOString());
+      const rule = loanRule({ holdings: av.holdings, reading: true, needBy: item.needBy, today: day, pickupId });
+      const sent = item.recheck!.sent ?? [];
+      if (anyangSummary(av.holdings, day).state === 'available') ready.push(item);
+      if (item.needBy && (rule.deadline === 'tight' || rule.deadline === 'late') && !sent.includes(`late:${item.needBy}`)) {
+        notes.push(lateNotice(item.title, item.needBy, rule.alternatives, day));
+        item.recheck!.sent = [...sent, `late:${item.needBy}`];
+      }
+    } catch {
+      /* 다음에 */
+    }
+  }
+  // 대출가능해진 책: 자동 신청 켠 계정이 있으면 바로 상호대차, 아니면(또는 못 했으면) '지금 신청하세요'
+  if (ready.length) {
+    const anyAuto = accounts.some((a) => s.autoApply[a.id]?.enabled);
+    let done = new Set<string>();
+    if (anyAuto) {
+      const input = weeklyInputFrom(repo, day, apiBase);
+      input.reading = reading;
+      const result = await runWeekly(input, (q) => api.availability(q), ready);
+      saveAutoRun(repo, { ...result, week: `${result.week}:recheck` }, { moveItems: false, holdings: result.holdings });
+      const n = appliedNotice(appliedBooks(result, repo.accounts(), input.pickupId, day), day, result.ranAt.slice(0, 16));
+      if (n) notes.push(n);
+      done = new Set(result.rows.filter((r) => r.done === 'applied' || r.done === 'unmanned').map((r) => r.itemId));
+    }
+    for (const item of ready) {
+      if (done.has(item.id)) {
+        item.recheck = null;
+        continue;
+      }
+      const libs = (holdings[item.id] ?? []).filter((h) => h.state === 'available' && libraryById(h.libraryId)?.city === 'anyang').map((h) => libraryById(h.libraryId)?.name ?? h.libraryId);
+      notes.push(readyNowNotice(item.title, libs, day));
+    }
+  }
+  // saveAutoRun 이 읽을 목록을 다시 저장했을 수 있으니 다시 확인 표시만 합쳐 저장
+  const latest = repo.readingList();
+  for (const i of latest) {
+    const mine = reading.find((x) => x.id === i.id);
+    if (mine && mine.recheck !== undefined) i.recheck = mine.recheck;
+  }
+  repo.saveReadingList(latest);
+  return due.length;
 }
 
 main().then(

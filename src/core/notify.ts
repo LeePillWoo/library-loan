@@ -4,7 +4,8 @@
 // - 상호대차 도착 (내 서재의 상태가 '도착·대출대기' 쪽으로 바뀌었을 때)
 // - 반납되면 알려줘 (감시 목록의 책이 어디선가 대출가능이 됐을 때)
 import type { InterloanItem, LoanItem } from '../sources/anyang-mypage.ts';
-import { daysBetween } from './account.ts';
+import { unmannedPickupUntil, unmannedState } from '../sources/uiwang-loan.ts';
+import { daysBetween, type MyLibraryStatus } from './account.ts';
 import { libraryById } from './libraries.ts';
 import type { LibraryHolding } from './types.ts';
 
@@ -230,4 +231,35 @@ export function lateNotice(title: string, needBy: string, alternatives: string[]
     text: `${title} · 계속 확인해요${alternatives.length ? `\n${alternatives.slice(0, 2).join('\n')}` : ''}`,
     target: bookTarget([title]),
   };
+}
+
+/**
+ * 내 서재 → 찾아가야 할 책들 (상호대차 도착, 무인예약 기기에 들어감, 예약 도착).
+ * 처음 본 날을 arrivals 에 기억해 기한을 모를 때 계산에 쓴다. newly = 이번에 처음 도착으로 본 것.
+ */
+export function pickupWatch(
+  accountId: string,
+  st: MyLibraryStatus,
+  arrivals: Record<string, string>,
+  todayIso: string,
+): { waiting: WaitingPickup[]; newly: WaitingPickup[]; arrivals: Record<string, string> } {
+  const next: Record<string, string> = {};
+  const waiting: WaitingPickup[] = [];
+  const newly: WaitingPickup[] = [];
+  const add = (key: string, w: Omit<WaitingPickup, 'until'>, pickupBy: string | null | undefined, until: (on: string) => string) => {
+    const k = `${accountId}|${key}`;
+    const on = arrivals[k] ?? todayIso;
+    next[k] = on;
+    const item = { ...w, until: pickupBy ?? until(on) };
+    waiting.push(item);
+    if (!arrivals[k]) newly.push(item);
+  };
+  for (const i of st.interloans) if (i.active && i.status && ARRIVED.test(i.status)) add(`i|${i.title}|${i.requestedAt ?? ''}`, { title: i.title, where: i.to, kind: 'interloan' }, i.pickupBy, (on) => holdUntil(on));
+  for (const r of st.reservations) {
+    if (!r.active) continue;
+    if (r.unmanned) {
+      if (unmannedState(r.status) === 'loaded') add(`u|${r.title}|${r.reservedAt ?? ''}`, { title: r.title, where: r.library, kind: 'unmanned' }, r.pickupBy, unmannedPickupUntil);
+    } else if (r.status && ARRIVED.test(r.status)) add(`r|${r.title}|${r.reservedAt ?? ''}`, { title: r.title, where: r.library, kind: 'reservation' }, r.pickupBy, (on) => holdUntil(on));
+  }
+  return { waiting, newly, arrivals: next };
 }

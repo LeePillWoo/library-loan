@@ -50,3 +50,31 @@ describe('다시 확인 알림', () => {
     expect(bookTarget(['a|b'])).toBe('book:a b');
   });
 });
+
+import { pickupWatch } from '../src/core/notify.ts';
+describe('찾아가야 할 책 (내 서재)', () => {
+  const st = {
+    fetchedAt: '',
+    loans: [],
+    interloans: [{ title: '가', from: '석수', to: '귀인동', requestedAt: '2026-12-15', status: '도착', active: true, pickupBy: null }],
+    reservations: [
+      { title: '나', library: '글로벌', reservedAt: '2026-12-20', status: '투입완료', active: true, unmanned: true },
+      { title: '다', library: '내손', reservedAt: '2026-12-10', status: '예약중', active: true },
+      { title: '라', library: '내손', reservedAt: '2026-12-10', status: '대출대기', active: true, pickupBy: '2026-12-23' },
+    ],
+    suspendedUntil: null,
+    notes: [],
+  };
+  it('처음 본 날 기준 기한, 두 번째엔 새로 아님', () => {
+    const a = pickupWatch('acc', st, {}, '2026-12-21');
+    expect(a.waiting.map((w) => [w.title, w.kind, w.until])).toEqual([
+      ['가', 'interloan', '2026-12-24'],
+      ['나', 'unmanned', '2026-12-22'],
+      ['라', 'reservation', '2026-12-23'],
+    ]);
+    expect(a.newly).toHaveLength(3);
+    const b = pickupWatch('acc', st, a.arrivals, '2026-12-22');
+    expect(b.newly).toHaveLength(0);
+    expect(b.waiting[0]!.until).toBe('2026-12-24');
+  });
+});

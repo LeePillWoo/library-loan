@@ -14,7 +14,7 @@ import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } fro
 import { appliedNotice, dedupe, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
 import { loanRule, recheckLine } from '../../src/core/loanrule.ts';
 import { noticeId } from './background.ts';
-import { runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
+import { appliedBooks, runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
@@ -1927,8 +1927,10 @@ async function runWeeklyNow() {
   render();
   try {
     const base = repo.settings().apiBase || ((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '');
-    const result = await runWeekly(weeklyInputFrom(repo, today(), base), (q) => api.availability(q));
-    saveAutoRun(repo, result);
+    const input = weeklyInputFrom(repo, today(), base);
+    const result = await runWeekly(input, (q) => api.availability(q));
+    saveAutoRun(repo, result, { holdings: result.holdings });
+    notifyApplied(appliedBooks(result, accounts(), input.pickupId, today()));
     repo.addNotices([{ key: `auto:${result.week}:${result.test ? 't' : 'r'}:app`, at: today(), title: '이번 주 자동 신청', text: result.summary, target: `autorun:${result.week}`, read: true }]);
     weeklyRunning = false;
     render();
@@ -1951,6 +1953,16 @@ function openTarget(target: string) {
     autorunResultSheet(arg);
   }
   else if (kind === 'library') location.hash = '#records';
+  else if (kind === 'book') {
+    // 알림의 책 이력: 한 권이면 바로, 여러 권이면 고르기
+    const titles = arg.split('|').filter(Boolean);
+    const itemOf = (t: string) => repo.readingList().find((i) => titleKey(i.title) === titleKey(t)) ?? ({ id: '', title: t, order: 0 } as ReadingItem);
+    if (titles.length === 1) timelineSheet(itemOf(titles[0]!));
+    else if (titles.length) {
+      openSheet(`<h2>어느 책 이력을 볼까요</h2><div class="stack">${titles.map((t, i) => `<button class="btn" data-bt="${i}">${esc(t)}</button>`).join('')}</div><div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+      $('#sheet').querySelectorAll<HTMLElement>('[data-bt]').forEach((b) => (b.onclick = () => timelineSheet(itemOf(titles[Number(b.dataset.bt)]!))));
+    }
+  }
   else if (kind === 'login') {
     location.hash = '#records';
     if (accounts().some((a) => a.id === arg)) void loginAccount(arg);
@@ -2627,7 +2639,7 @@ function resyncSchedule() {
   if (!isNative()) return;
   const s = repo.settings();
   const anyAuto = accounts().some((a) => s.autoApply[a.id]?.enabled);
-  void syncSchedule({ weekday: routineWeekday(), notify: s.notify, anyAuto, anyAccount: accounts().length > 0, season: s.seasonNotify !== false && repo.students().length > 0 })
+  void syncSchedule({ weekday: routineWeekday(), notify: s.notify, anyAuto, anyAccount: accounts().length > 0, season: s.seasonNotify !== false && repo.students().length > 0, reading: repo.readingList().some((i) => !i.done && i.isbn13) })
     .then(() => Background.status())
     .then((st) => (bg.weeklyAt = st.weeklyAt || null))
     .catch(() => {});
