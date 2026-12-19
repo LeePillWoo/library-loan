@@ -248,7 +248,7 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
   });
   const { rows, hiddenNotOwned } = statusRows(a.holdings, ctx.myLibraryIds(), ctx.today());
   const btn = (x: BookAction, i: number) =>
-    `<div class="bi-act"><button class="btn ${x.primary ? 'primary wide' : ''}" data-bi-act="${i}">${x.kind === 'addReading' ? icon('plus') : ''}${esc(actionLabel(x, ctx.libName))}${x.kind === 'walkIn' ? ` ${icon('pin')}` : ''}</button>${x.note && !x.primary ? `<small class="meta">${esc(x.note)}</small>` : ''}</div>`;
+    `<div class="bi-act"><button class="btn ${x.primary ? 'primary wide' : 'small ghost'}" data-bi-act="${i}">${x.kind === 'addReading' ? icon('plus') : ''}${esc(actionLabel(x, ctx.libName))}${x.kind === 'walkIn' ? ` ${icon('pin')}` : ''}</button>${x.note && !x.primary ? `<small class="meta">${esc(x.note)}</small>` : ''}</div>`;
   // 읽을 목록 책: 큰 버튼(상호대차) 아래 '다른 방법' 한 줄(작은 링크, 좁으면 줄바꿈). 없으면 줄 자체를 안 그림
   const indexed = actions.map((x, i) => ({ x, i }));
   const big = indexed.filter(({ x }) => !x.minor);

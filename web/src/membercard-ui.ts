@@ -261,7 +261,7 @@ export async function openCard(ctx: CardCtx, acc: LibraryAccount) {
       <p class="mcard-no" aria-label="회원번호">${esc(groupNumber(number))}</p>
       <p class="meta mcard-tip">대출대 스캐너에 바코드를 대 주세요</p>
       ${canAlt ? `<p class="mcard-tip"><button class="link inline" type="button" data-mc="kind">안 읽히면 ${alt === 'code39' ? 'CODE39' : 'CODE128'} 방식으로 바꾸기</button></p>` : ''}`,
-      `${closeBtn}<button class="btn primary" type="button" data-mc="land" aria-pressed="${d.classList.contains('land')}">${d.classList.contains('land') ? '세로로 보기' : '가로로 보기'}</button>`,
+      `${closeBtn}<button class="btn small" type="button" data-mc="land" aria-pressed="${d.classList.contains('land')}">${d.classList.contains('land') ? '세로로 보기' : '가로로 보기'}</button>`,
     );
     wire();
     d.querySelector<HTMLElement>('[data-mc="kind"]')?.addEventListener('click', () => {
