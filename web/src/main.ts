@@ -1412,7 +1412,7 @@ function renderLibraries(view: HTMLElement) {
     <details class="group"><summary><h3>안양 작은도서관 (받는 곳으로만)</h3><span class="meta num">${smallOpen.length}</span></summary>
       <p class="meta">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
       <ul class="rows">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
-    <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관 정보는 config/libraries.json 에서 고쳐요.</p>`;
+    <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.</p>`;
   $<HTMLInputElement>('#only-mine', view).onchange = (e) => {
     repo.saveSettings({ onlyMyLibraries: (e.target as HTMLInputElement).checked });
   };
@@ -1493,7 +1493,7 @@ function renderSettings(view: HTMLElement) {
     <section class="card">
       <h2>앱 정보</h2>
       <p class="meta">서버 ${serverOk === false ? '<span class="late">연결 안 됨</span>' : serverOk ? '연결됨' : '확인 중'} · ${config.source === 'mock' ? '샘플 데이터(MOCK)' : config.source === 'data4library' ? '정보나루' : '도서관 홈페이지 실시간 (안양·의왕)'}</p>
-      <p class="meta">${nativeUi() ? '앱 안 신청은 확인 화면에서 신청을 누를 때만 보내요. 비밀번호는 저장하지 않고, 로그인 세션만 이 폰에 둬요.' : '웹에서는 신청 화면(홈페이지)을 열어 드려요. 앱 안 신청은 안드로이드 앱에서 돼요.'}</p>
+      <p class="meta">${nativeUi() ? '앱 안 신청은 확인 화면에서 신청을 누를 때만 보내요. 로그인 세션은 이 폰에 암호화해 두고, 비밀번호는 자동 로그인을 켠 계정만 이 폰에 암호화해 둬요.' : '웹에서는 신청 화면(홈페이지)을 열어 드려요. 앱 안 신청은 안드로이드 앱에서 돼요.'}</p>
     </section>`;
   view.querySelector<HTMLElement>('[data-upd="check"]')?.addEventListener('click', () => void checkUpdate(false));
   view.querySelector<HTMLElement>('[data-upd="install"]')?.addEventListener('click', () => void installUpdate());

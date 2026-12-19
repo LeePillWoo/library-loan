@@ -86,8 +86,8 @@ for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.e
 
   await page.fill('input[name=q]', '소년이 온다');
   await page.click('button[type=submit]');
-  await page.waitForSelector('[data-pick]', { timeout: 30000 });
-  await page.screenshot({ path: `${OUT}/${size.name}-2-candidates.png` });
+  // 샘플(MOCK) 모드에선 제목 검색 후보가 없을 수 있다
+  if (await page.waitForSelector('[data-pick]', { timeout: 15000 }).catch(() => null)) await page.screenshot({ path: `${OUT}/${size.name}-2-candidates.png` });
 
   await page.fill('input[name=q]', '9788936434120');
   await page.click('button[type=submit]');
@@ -110,6 +110,22 @@ for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.e
     await page.click(`a[href="#${tab}"]`);
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${OUT}/${size.name}-${n}-${tab}.png`, fullPage: true });
+    if (tab === 'records') {
+      // 로그인 안내·자동 로그인 시트 (가짜 계정 '아빠', 로그인 필요 상태)
+      await page.click('[data-acc="pick"][data-id="a3"]');
+      await page.waitForTimeout(200);
+      await page.click('[data-acc="login"]');
+      await page.waitForSelector('#sheet[open]');
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${OUT}/${size.name}-5b-login.png` });
+      await page.keyboard.press('Escape');
+      await page.click('[data-acc="auto-on"]');
+      await page.waitForSelector('#sheet[open]');
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${OUT}/${size.name}-5c-auto-login.png` });
+      await page.keyboard.press('Escape');
+      await page.click('[data-acc="pick"][data-id="a1"]');
+    }
   }
   await ctx.close();
 }

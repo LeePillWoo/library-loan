@@ -5,7 +5,7 @@
 ## 절대 원칙
 
 - **신청은 사용자가 확인 화면에서 "신청"을 한 번 눌렀을 때만 보낸다.** 예약 실행·반복 자동 신청은 만들지 않는다. 시험 모드(기본 켬)는 보내기 직전에 멈춘다.
-- **비밀번호는 다루지 않는다.** 로그인은 앱 안 브라우저의 도서관 로그인 화면에서 사용자가 직접 하고, 앱은 세션 쿠키만 그 폰에 계정별로 둔다. 세션·계정은 우리 서버로 보내지 않고, 내보내기에도 넣지 않는다.
+- **로그인 정보는 폰 밖으로 안 나간다.** 기본은 앱 안 브라우저의 도서관 로그인 화면에서 사용자가 직접 로그인하고, 앱은 세션 쿠키만 계정별로 암호화 보관함(`Vault.java`, 안드로이드 키스토어 AES-GCM)에 둔다. 자동 로그인은 사용자가 계정별로 켰을 때만 아이디·비밀번호를 같은 보관함에 두고(`AutoLoginPlugin.java`, JS 로 다시 꺼낼 수 없음), 끄거나 계정을 지우면 지운다. 세션·계정·비밀번호는 우리 서버·로그·내보내기·문제 내용 복사에 넣지 않는다. 설계는 `docs/SECURITY-REVIEW.md`.
 - 웹 브라우저 버전은 안양시 도서관 검색 화면(`anyangSearchUrl`)을 열어 주는 방식 그대로.
 - **퍼블릭 저장소.** API 키·집 주소·비밀번호·실제 계정 화면 HTML 등 개인 정보를 커밋하지 않는다. 내 서재 fixture 는 이름·번호를 지어낸 가짜다. 키는 `.env` / `.dev.vars` / Workers secret, 개인 설정은 폰 localStorage. 저장소엔 예시값만.
 - **도서관 사이트에 요청을 적게.** 안양 홈페이지를 코드로 읽을 땐 요청 사이에 쉬고, 반복 조회·크롤링을 만들지 않는다.
@@ -41,7 +41,7 @@ npx cap sync android   # 웹 빌드 후 안드로이드 프로젝트에 복사 (
 ## 화면 기준
 
 갤럭시 세로 360~412px. 하단 탭, 터치 영역 최소 44px, 한 손 조작. 가로·데스크톱은 깨지지만 않으면 된다.
-프런트는 정적 빌드(`web/dist`)이고 Capacitor 가 APK 로 감싼다(`android/`, `capacitor.config.json`). APK 는 `.github/workflows/android.yml` 이 만든다(시크릿 없이 공개 debug 키로 서명, main 머지 때 Release). 서버 주소 기본값은 `web/public/config.js`(Workers).
+프런트는 정적 빌드(`web/dist`)이고 Capacitor 가 APK 로 감싼다(`android/`, `capacitor.config.json`). APK 는 `.github/workflows/android.yml` 이 만든다. 고정 배포 키(Actions secret `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`, 저장소엔 없음)로 서명하고, main 머지 때 태그 `v0.3.<실행번호>`, 파일 `library-loan.apk` 로 Release 한다. 앱 안 업데이트(`web/src/update.ts`, `AppUpdatePlugin.java`)가 이 태그·파일 이름 규칙과 같은 서명에 기댄다. 직전 릴리스와 인증서가 다르면 CI 가 멈춘다. 서버 주소 기본값은 `web/public/config.js`(Workers).
 화면 방향(가족 요청 '이쁘게, 소녀감성'): 상큼한 파스텔, 메인은 민트 한 가지(상단 배너, 버튼은 진한 민트 #0d7a63), 보조 레몬·코랄, 큼직한 둥근 카드, 마스코트 토끼 '콩이'(`web/src/mascot.ts`, 직접 그린 SVG), 제목만 Jua 글꼴. 상태는 칩(대출가능 민트, 대출중 피치). 이모지·무의미한 그라데이션·글로우 금지. 신청 버튼은 화면 하단 고정(탭바 위). UX 점검 기록 `docs/UX-REVIEW.md`.
 
 ## 2차 (아직 만들지 않음, 자리만)
