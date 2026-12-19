@@ -52,5 +52,8 @@ describe('release', () => {
     expect(changeNotes('업데이트 버튼 추가 (#3)\n\n## 설치\n처음 한 번만 받기\n서명 인증서 SHA-256: AA')).toBe('업데이트 버튼 추가');
     expect(changeNotes('고침\n서명 인증서 SHA-256: AA')).toBe('고침');
     expect(changeNotes('a\nb\nc\nd', 2)).toBe('a\nb');
+    // 기본은 전부 (긴 릴리스도 앱에서 다 보임)
+    const ten = Array.from({ length: 10 }, (_, i) => `- 바뀐 것 ${i + 1}`).join('\n');
+    expect(changeNotes(`## 바뀐 점\n${ten}\n\n## 설치\n처음 한 번만`).split('\n')).toHaveLength(10);
   });
 });

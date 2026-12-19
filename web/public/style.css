@@ -415,7 +415,8 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + va
 /* 앱 업데이트 */
 .update-card.has-new { border: 1.5px solid var(--accent); }
 .upd-new { color: var(--accent); font-weight: 600; }
-.upd-notes { margin: 8px 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--accent-weak); font-size: 0.875rem; line-height: 1.55; }
+.upd-notes { margin: 8px 0 12px; padding: 12px 14px 12px 30px; border-radius: 14px; background: var(--accent-weak); font-size: 0.875rem; line-height: 1.55; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
+.upd-notes li + li { margin-top: 4px; }
 .notice { margin: 12px 0; padding: 14px 16px; border-radius: 16px; }
 .notice.lemon { background: var(--lemon-weak); color: #4a3800; }
 .notice.lemon b { display: block; margin-bottom: 6px; }
