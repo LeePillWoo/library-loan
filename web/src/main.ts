@@ -33,6 +33,7 @@ import { backupFileName, parseBackup } from '../../src/core/backup.ts';
 import { DEFAULT_AUTO_APPLY, canEnableAutoApply, type AutoApplySettings } from '../../src/core/autoapply.ts';
 import { ACTION_NAMES, type ActionKind } from '../../src/sources/anyang-actions.ts';
 import { Share } from './share.ts';
+import { ask, askOpen, closeAsk, showDialog, trackKeyboard } from './dialog.ts';
 import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 
@@ -722,7 +723,7 @@ function openOnSite(kind: 'interloan' | 'reservation') {
   else window.open(a.links.anyangSearch, '_blank', 'noopener');
   openSheet(`<h2>홈페이지에서 신청했나요?</h2>
     <p class="note">웹에서는 안양시 도서관 홈페이지를 열어 드려요. 로그인하고 ${kind === 'interloan' ? '상호대차' : '예약'} 버튼을 누른 뒤 여기서 기록해 두면 남은 권수를 챙겨 드려요. 앱(APK)에서는 앱 안에서 바로 신청돼요.</p>
-    <div class="sheet-actions"><button class="btn" data-sheet="close">아직</button><button class="btn primary" data-sheet="record">신청함으로 기록</button></div>`);
+    <div class="sheet-actions"><button class="btn" data-sheet="close">아직</button><button class="btn primary" data-sheet="record">신청함으로 기록</button></div>`, { center: true });
   $('[data-sheet="record"]', $('#sheet')).onclick = () => {
     closeSheet();
     recordFromAvailability(kind);
@@ -811,8 +812,10 @@ function recordFromAvailability(kind: RecordKind) {
 }
 
 // ---------- 신청 확인 화면 (APK) ----------
-function openSheet(html: string) {
+/** center: 짧은 확인·입력은 가운데 다이얼로그, 기본은 바텀시트(긴 목록·선택) */
+function openSheet(html: string, opts: { center?: boolean } = {}) {
   const d = $<HTMLDialogElement>('#sheet');
+  d.classList.toggle('center', !!opts.center);
   const previous = d.open && d.contains(document.activeElement) ? document.activeElement?.id : '';
   const scroll = d.querySelector('.sheet-body')?.scrollTop ?? 0;
   d.innerHTML = `<div class="sheet-body">${html}</div>`;
@@ -823,8 +826,8 @@ function openSheet(html: string) {
   d.setAttribute('aria-labelledby', title.id);
   d.querySelectorAll<HTMLElement>('[data-sheet="close"]').forEach((b) => (b.onclick = closeSheet));
   if (!d.open) {
-    // showModal은 배경을 비활성화하고 닫을 때 호출한 버튼으로 포커스를 돌려준다.
-    d.showModal();
+    // 배경을 막고, 가운데 다이얼로그면 첫 입력칸으로. 닫으면 연 버튼으로 포커스를 돌려준다.
+    showDialog(d);
   } else {
     // 계정 변경으로 시트를 다시 그려도 조작하던 곳을 유지한다.
     const control = previous && d.querySelector<HTMLElement>(`#${CSS.escape(previous)}`);
@@ -965,7 +968,7 @@ function renderUwSheet() {
     openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(name)} · ${kindWord}</p><h2>의왕 계정이 필요해요</h2></div></div>
       <p class="note">${kindWord}은 의왕시 도서관 회원으로 신청해요. 의왕 계정을 추가하고 로그인하면 이 화면으로 돌아와요.</p>
       <p class="meta">안양 회원증만 있으면 의왕 도서관에서 책이음 회원 등록을 한 번 해야 빌릴 수 있어요</p>
-      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="add">의왕 계정 추가</button></div>`);
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="add">의왕 계정 추가</button></div>`, { center: true });
     $('#sheet').querySelector<HTMLElement>('[data-uw-act="add"]')!.onclick = () => {
       closeSheet();
       addSiteDefault = 'uiwang';
@@ -1115,7 +1118,7 @@ function renderConfirm() {
   if (!list.length) {
     openSheet(`<h2>도서관 계정이 필요해요</h2>
       <p class="note">앱 안에서 신청하려면 먼저 안양시 도서관 계정으로 로그인해 두세요. 비밀번호는 도서관 화면에 직접 넣고, 앱은 저장하지 않아요.</p>
-      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><a class="btn primary" href="#records" data-sheet="close">계정 추가하러 가기</a></div>`);
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><a class="btn primary" href="#records" data-sheet="close">계정 추가하러 가기</a></div>`, { center: true });
     return;
   }
   const q = acc?.status ? accountQuota(acc.status, today(), config.rules) : null;
@@ -1359,7 +1362,7 @@ async function scanAndOpen() {
   if (r.reason === 'denied') {
     openSheet(`<h2>카메라를 쓸 수 없어요</h2>
       <p class="note">바코드를 읽으려면 카메라 권한이 필요해요. 폰 설정 &gt; 애플리케이션 &gt; 콩이의 도서관 &gt; 권한에서 카메라를 허용하거나, 책 뒤의 ISBN 숫자 13자리를 검색칸에 직접 넣어 주세요.</p>
-      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-sheet="close" data-act="focus-q">직접 넣기</button></div>`);
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-sheet="close" data-act="focus-q">직접 넣기</button></div>`, { center: true });
     $('#sheet').querySelector<HTMLElement>('[data-act="focus-q"]')?.addEventListener('click', () => document.querySelector<HTMLInputElement>('input[name=q]')?.focus());
     return;
   }
@@ -1460,7 +1463,7 @@ function readingItemHtml(i: ReadingItem) {
     </span></li>`;
 }
 
-function readingAction(act: string, id: string, el: HTMLElement) {
+async function readingAction(act: string, id: string, el: HTMLElement) {
   let items = repo.readingList();
   const item = items.find((i) => i.id === id);
   if (!item) return;
@@ -1469,7 +1472,7 @@ function readingAction(act: string, id: string, el: HTMLElement) {
   if (act === 'edit') editingId = id;
   if (act === 'cancel') editingId = null;
   if (act === 'delete') {
-    if (!confirm(`"${item.title}"을(를) 목록에서 지울까요?`)) return;
+    if (!(await ask({ title: `'${item.title || '제목 없는 항목'}'을(를) 읽을 목록에서 지울까요?`, ok: '지우기', danger: true }))) return;
     items = renumber(items.filter((i) => i.id !== id));
     editingId = null;
   }
@@ -1575,12 +1578,12 @@ function editionChoiceSheet(id: string) {
     </div>
     <div class="sheet-actions"><button class="btn danger" data-ec="delete">지우기</button><button class="btn" data-ec="edit">고치기</button><button class="btn" data-sheet="close">닫기</button></div>`);
   $('#sheet').querySelectorAll<HTMLElement>('[data-ec]').forEach((el) => {
-    el.onclick = () => {
+    el.onclick = async () => {
       const items = repo.readingList();
       const it = items.find((i) => i.id === id)!;
       const act = el.dataset.ec;
       if (act === 'delete') {
-        if (!confirm(`"${it.title || '제목 없는 항목'}"을(를) 목록에서 지울까요?`)) return;
+        if (!(await ask({ title: `'${it.title || '제목 없는 항목'}'을(를) 읽을 목록에서 지울까요?`, ok: '지우기', danger: true }))) return;
         repo.saveReadingList(renumber(items.filter((i) => i.id !== id)));
         closeSheet();
         return render();
@@ -1639,7 +1642,7 @@ function autoLoginSheet(id: string) {
       <label class="field"><span>${siteOf(acc) === 'uiwang' ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디'}</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" required /></label>
       <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" required /></label>
       <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">취소</button><button class="btn primary">저장하고 로그인</button></div>
-    </form>`);
+    </form>`, { center: true });
   const f = $<HTMLFormElement>('#auto-form', $('#sheet'));
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -1658,7 +1661,7 @@ function autoLoginSheet(id: string) {
         repo.updateAccount(id, { sessionState: 'expired' });
         openSheet(`<div class="sheet-head">${mascot('sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인이 안 됐어요</h2></div></div>
           <p class="note">${esc(fail)}. 아이디·비밀번호를 확인하고 다시 켜거나, 직접 로그인해 주세요. 저장한 정보는 그대로 있어요.</p>
-          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-login="manual">직접 로그인</button></div>`);
+          <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-login="manual">직접 로그인</button></div>`, { center: true });
         $('#sheet').querySelector<HTMLElement>('[data-login="manual"]')?.addEventListener('click', () => void loginAccount(id));
       } else {
         repo.updateAccount(id, { sessionState: 'ok' });
@@ -1678,7 +1681,7 @@ function loginResultSheet(id: string, nickname: string, failReason: string | nul
   const ok = !failReason && now?.sessionState === 'ok' && !!now.status;
   openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
     <p class="note">${ok ? `내 서재(대출·상호대차·예약)를 읽어 왔어요.${now?.autoLogin ? ' 로그인이 풀려도 앱이 알아서 다시 로그인해요.' : ''}` : esc(failReason ?? '로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.')}</p>
-    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`);
+    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`, { center: true });
   $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
 }
 
@@ -1696,7 +1699,7 @@ function loginAccount(id: string): Promise<void> {
         <label class="toggle sw"><span class="sw-text">로그인 유지 (자동 로그인)<small class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</small></span><input type="checkbox" role="switch" class="switch" name="keep" checked /></label>
         <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">나중에</button><button class="btn primary">로그인</button></div>
         <button type="button" class="link inline" data-login="manual">도서관 로그인 화면에서 직접 하기 (비밀번호 저장 안 함)</button>
-      </form>`);
+      </form>`, { center: true });
     let going = false;
     $('#sheet').addEventListener('close', () => !going && resolve(), { once: true });
     const f = $<HTMLFormElement>('#login-form', $('#sheet'));
@@ -1932,7 +1935,7 @@ function missedRunHtml(): string {
 /** 놓친 주간 자동 신청을 앱 화면에서 바로 (켠 계정만) */
 async function runWeeklyNow() {
   if (weeklyRunning) return;
-  if (!confirm('이번 주 책을 자동 신청 켠 계정으로 지금 신청할까요?')) return;
+  if (!(await ask({ title: '이번 주 책을 지금 신청할까요?', body: '자동 신청을 켠 계정으로 보내요', ok: '지금 신청' }))) return;
   weeklyRunning = true;
   render();
   try {
@@ -2250,7 +2253,7 @@ function bindAccounts(view: HTMLElement) {
   });
 }
 
-function accountAction(act: string, id: string): void {
+async function accountAction(act: string, id: string): Promise<void> {
   if (act === 'pick') {
     repo.saveSettings({ activeAccountId: id });
     render();
@@ -2274,8 +2277,8 @@ function accountAction(act: string, id: string): void {
     const a = accounts().find((x) => x.id === id);
     const block = a ? canEnableAutoApply(a, repo.applyLog()) : '계정이 없어요';
     if (block) return void toast(block);
-    const ask = siteOf(a) === 'uiwang' ? `${a!.nickname}: 안양에서 못 받는 이번 주 읽을 목록 책을 의왕 내손·글로벌 무인예약으로 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요` : `${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`;
-    if (!confirm(ask)) return;
+    const question = siteOf(a) === 'uiwang' ? `${a!.nickname}: 안양에서 못 받는 이번 주 읽을 목록 책을 의왕 내손·글로벌 무인예약으로 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요` : `${a!.nickname}: 매주 ${weekdayName(routineWeekday())}요일 아침에 이번 주 책을 앱이 대신 신청할까요? 결과는 알림으로 알려 드려요`;
+    if (!(await ask({ title: `${a!.nickname} 자동 신청을 켤까요?`, body: question, ok: '켜기' }))) return;
     setAutoApply(id, { enabled: true });
     void askNotifications();
   }
@@ -2288,7 +2291,7 @@ function accountAction(act: string, id: string): void {
   }
   if (act === 'remove') {
     const a = accounts().find((x) => x.id === id);
-    if (!a || !confirm(`${a.nickname} 계정을 이 폰에서 지울까요? (도서관 회원 탈퇴가 아니에요)`)) return;
+    if (!a || !(await ask({ title: `${a.nickname} 계정을 이 폰에서 지울까요?`, body: '도서관 회원 탈퇴가 아니에요. 저장된 로그인 정보도 지워요', ok: '지우기', danger: true }))) return;
     repo.saveAccounts(accounts().filter((x) => x.id !== id));
     if (isNative()) {
       void forgetSession(id);
@@ -2309,7 +2312,7 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
     const prep = await withSession(acc, () => prepareAction(acc, kind, title));
     if (!prep.ok) {
       // 앱이 홈페이지 버튼을 그대로 따라 하지 못함 → 그 화면을 앱 안에서 열어 직접 누르게
-      if (confirm(`앱에서 바로 ${name}를 못 했어요 (${prep.reason}). 홈페이지 화면을 열어 직접 할까요?`)) {
+      if (await ask({ title: `앱에서 바로 ${name}를 못 했어요`, body: `${prep.reason}\n홈페이지 화면을 앱 안에서 열어 직접 할 수 있어요`, ok: '홈페이지 열기', cancel: '닫기' })) {
         await openPopupAndWait(acc, prep.pageUrl);
         await refreshAccount(id, true);
       }
@@ -2317,7 +2320,7 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
     }
     const req = prep.request;
     const siteAsk = req.confirmText ? `\n홈페이지 안내: ${req.confirmText}` : '';
-    if (!confirm(`'${title}' ${name}할까요?${siteAsk}`)) return;
+    if (!(await ask({ title: `'${title}' ${name}할까요?`, body: siteAsk.trim() || undefined, ok: name }))) return;
     button.textContent = '보내는 중';
     const res = await withSession(acc, () => runAction(acc, req));
     toast(res.ok ? `${name} 했어요${res.message ? `: ${res.message}` : ''}` : `${name} 못 했어요: ${res.message || '도서관 안내를 확인해 주세요'}`);
@@ -2458,7 +2461,7 @@ function recordHtml(r: LoanRecord) {
   </li>`;
 }
 
-function recordAction(el: HTMLElement) {
+async function recordAction(el: HTMLElement) {
   let list = repo.records();
   const r = list.find((x) => x.id === el.dataset.id);
   if (!r) return;
@@ -2474,7 +2477,7 @@ function recordAction(el: HTMLElement) {
   if (act === 'pickupDeadline') r.pickupDeadline = val || null;
   if (act === 'borrowedAt') r.borrowedAt = val || null;
   if (act === 'delete') {
-    if (!confirm('이 기록을 지울까요?')) return;
+    if (!(await ask({ title: '이 기록을 지울까요?', ok: '지우기', danger: true }))) return;
     list = list.filter((x) => x.id !== r.id);
   }
   repo.saveRecords(list);
@@ -2782,11 +2785,11 @@ function importSheet(text: string) {
   openSheet(`<h2>백업 가져오기</h2><p>${esc(summary)}</p>
     <ul class="steps-list plain"><li><b>합치기</b>: 내 설정은 그대로, 없는 책·기록만 더해요 (가족 목록 받기)</li><li><b>덮어쓰기</b>: 이 파일 내용으로 바꿔요 (새 폰으로 옮기기)</li></ul>
     <p class="meta">도서관 계정·로그인 정보는 파일에 없어요. 새 폰이면 내 서재에서 다시 로그인해 주세요</p>
-    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn" data-imp="overwrite">덮어쓰기</button><button class="btn primary" data-imp="merge">합치기</button></div>`);
+    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn" data-imp="overwrite">덮어쓰기</button><button class="btn primary" data-imp="merge">합치기</button></div>`, { center: true });
   $('#sheet').querySelectorAll<HTMLElement>('[data-imp]').forEach((el) => {
-    el.onclick = () => {
+    el.onclick = async () => {
       const mode = el.dataset.imp as 'merge' | 'overwrite';
-      if (mode === 'overwrite' && !confirm('지금 읽을 목록과 기록을 파일 내용으로 바꿀까요?')) return;
+      if (mode === 'overwrite' && !(await ask({ title: '지금 읽을 목록과 기록을 바꿀까요?', body: '파일 내용으로 덮어써요. 지금 내용은 사라져요', ok: '덮어쓰기', danger: true }))) return;
       try {
         const r = repo.importAll(text, mode);
         closeSheet();
@@ -2990,18 +2993,19 @@ document.addEventListener(
   true,
 );
 let lastBackAt = 0;
-function onBack() {
+async function onBack() {
   while (openedDetails.length && (!openedDetails[openedDetails.length - 1]!.open || !openedDetails[openedDetails.length - 1]!.isConnected)) openedDetails.pop();
   const now = Date.now();
   const depth = search.chosen ? 2 : search.candidates ? 1 : 0;
-  const step = backStep({ sheetOpen: $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
-  if (step === 'closeSheet') return closeSheet();
+  const step = backStep({ sheetOpen: askOpen() || $<HTMLDialogElement>('#sheet').open, openDetails: openedDetails.length, batch: batchActive(), tab: currentTab(), searchDepth: depth, lastBackAt, now });
+  // 시트 위에 겹친 확인 다이얼로그가 먼저
+  if (step === 'closeSheet') return askOpen() ? closeAsk() : closeSheet();
   if (step === 'closeDetails') {
     openedDetails.pop()!.open = false;
     return;
   }
   if (step === 'leaveBatch') {
-    if (!confirm('찾은 책을 담지 않고 닫을까요?')) return;
+    if (!(await ask({ title: '찾은 책을 담지 않고 닫을까요?', ok: '담지 않고 닫기', cancel: '계속 고르기' }))) return;
     cancelBatch();
     document.body.classList.remove('has-batch');
     return render();
@@ -3023,7 +3027,8 @@ function onBack() {
   }
   void App.exitApp();
 }
-if (isNative()) void App.addListener('backButton', () => onBack());
+trackKeyboard();
+if (isNative()) void App.addListener('backButton', () => void onBack());
 ensureDefaults();
 setDebug(repo.settings().debug);
 // 첫 화면은 폰에 저장된 마지막 데이터로 바로 그린다. 네트워크는 그린 뒤에 차례로(아래 later)

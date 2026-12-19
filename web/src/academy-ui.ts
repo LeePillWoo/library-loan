@@ -21,6 +21,7 @@ import { titleKey } from '../../src/core/account.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import { fetchCurriculum, forgetStudentName, loadStudentNames, phoneDigits, rememberStudentName, removeStudentSecret, renameStudentSecret, saveStudentSecret, studentName } from './academy-client.ts';
 import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
+import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
 import { newId, type Student } from './storage.ts';
 
@@ -102,7 +103,7 @@ function studentSheet(id: string | null) {
       ${accs.length ? `<label class="field"><span>누구 도서관 계정으로 신청할까요</span><select name="account"><option value="">정하지 않음</option>${accs.map((a) => `<option value="${a.id}" ${s?.accountId === a.id ? 'selected' : ''}>${esc(a.nickname)}</option>`).join('')}</select></label>` : ''}
       <p class="meta">이름과 번호는 이 폰 보관함(암호화)에만 두고, 확인할 때 이 폰에서 학원 사이트로만 보내요. 백업·문제 내용 복사에는 안 들어가요</p>
       <div class="sheet-actions">${s ? '<button type="button" class="btn danger" data-st="delete">학생 지우기</button>' : '<button type="button" class="btn" data-sheet="close">닫기</button>'}<button class="btn primary">${s ? '저장' : '추가하고 확인하기'}</button></div>
-    </form>`);
+    </form>`, { center: true });
   const f = document.getElementById('student-form') as HTMLFormElement;
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -129,7 +130,7 @@ function studentSheet(id: string | null) {
     if (!s || changed) void check(sid);
   };
   f.querySelector<HTMLElement>('[data-st="delete"]')?.addEventListener('click', async () => {
-    if (!s || !confirm(`${displayName(s)} 학생을 지울까요? 읽을 목록의 책은 그대로 둬요`)) return;
+    if (!s || !(await ask({ title: `${displayName(s)} 학생을 지울까요?`, body: '읽을 목록의 책은 그대로 둬요', ok: '지우기', danger: true }))) return;
     await removeStudentSecret(s.id).catch(() => {});
     forgetStudentName(s.id);
     repo.saveStudents(repo.students().filter((x) => x.id !== s.id));
