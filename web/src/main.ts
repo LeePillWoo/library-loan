@@ -3289,6 +3289,23 @@ async function onBack() {
   }
   void App.exitApp();
 }
+/** 시스템 바 여백(--sat/--sab 등)이 실제로 몇 px 로 들어왔는지 디버그 기록에 (0 이면 시트가 시스템 바에 깔릴 수 있음) */
+function recordInsets() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;top:0;left:0;width:calc(var(--sal) + var(--sar));height:var(--sat);padding-bottom:var(--sab)';
+  document.body.append(probe);
+  const cs = getComputedStyle(probe);
+  const raw = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '없음';
+  debugNote({
+    step: '화면 여백',
+    path: '',
+    status: null,
+    kind: 'insets',
+    length: 0,
+    messages: [`위 ${cs.height} · 아래 ${cs.paddingBottom} · 좌우 합 ${cs.width} · 창 ${innerWidth}x${innerHeight}`, `플러그인 값 위 ${raw('--safe-area-inset-top')} 아래 ${raw('--safe-area-inset-bottom')}`],
+  });
+  probe.remove();
+}
 trackKeyboard();
 if (isNative()) void App.addListener('backButton', () => void onBack());
 ensureDefaults();
@@ -3296,6 +3313,7 @@ setDebug(repo.settings().debug);
 // 첫 화면은 폰에 저장된 마지막 데이터로 바로 그린다. 네트워크는 그린 뒤에 차례로(아래 later)
 render();
 recordStartup();
+if (isNative()) setTimeout(recordInsets, 1500);
 // 가족이 보낸 책 링크(웹: ?isbn=&t=)로 열렸으면 그 책을 바로 찾는다
 if (!isNative() && /[?&](isbn|t)=/.test(location.search)) openBookLink(location.search);
 if (isNative()) {
