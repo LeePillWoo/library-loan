@@ -980,6 +980,7 @@ input, select, textarea { max-width: 100%; }
 .pbooks { list-style: none; margin: 0; padding: 0; }
 .pbook { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .pbook-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; flex: 1; }
+.pbook-text > .psim { justify-self: start; }
 .pbook .btitle { overflow-wrap: anywhere; }
 .pbadge { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; border: 0; font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
 .pbadge .pchev { width: 16px; height: 16px; transition: transform 0.15s; }

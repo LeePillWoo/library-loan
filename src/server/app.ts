@@ -53,7 +53,8 @@ export function createApp(opts: { gzip?: boolean } = {}) {
     if (!raw) return c.json({ error: '검색어를 넣어 주세요' }, 400);
     if (raw.length > LIMITS.q) return c.json({ error: `검색어는 ${LIMITS.q}자까지예요` }, 400);
     const q = raw;
-    return c.json(await searchBooks(c.env, q));
+    // src=uiwang: 안양에 없는 책을 의왕에서 찾을 때 (퍼플 소장 찾기)
+    return c.json(await searchBooks(c.env, q, c.req.query('src') === 'uiwang' ? { src: 'uiwang' } : {}));
   });
 
   app.get('/api/availability', async (c) => {

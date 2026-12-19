@@ -102,3 +102,17 @@ export function uiwangClient(fetchFn: FetchFn = politeFetch) {
     },
   };
 }
+
+/** 의왕 검색 결과 → 책 후보 (안양에 없는 책을 찾을 때). 종이책만, 같은 ISBN 은 한 번 */
+export function uiwangCandidates(items: UiwangCopy[]): Array<{ title: string; authors: string[]; publisher: string | null; isbn13: string | null; isbn10: null; thumbnail: null; year: string | null }> {
+  const seen = new Set<string>();
+  const out: ReturnType<typeof uiwangCandidates> = [];
+  for (const c of items) {
+    if (c.kind && c.kind !== '도서') continue;
+    const key = c.isbn13 ?? `${normTitle(c.title)}|${c.publisher ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title: c.title.replace(/\s*\[[^\]]*\]\s*$/, ''), authors: c.authors ? [c.authors] : [], publisher: c.publisher, isbn13: c.isbn13, isbn10: null, thumbnail: null, year: c.year });
+  }
+  return out;
+}

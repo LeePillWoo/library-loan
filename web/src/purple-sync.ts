@@ -2,27 +2,65 @@
 // - 퍼플 목록은 폰에서 퍼플 서버로 직접(purple-client.ts). 도서관 소장은 우리 서버에 책 제목·ISBN 만 묻는다(학생 정보 없음)
 // - 소장: 안양 모든 도서관 + 의왕 글로벌도서관 (uiwang=1 로 의왕도 같이)
 // - 한 번 찾은 책(같은 kplbn)은 지난 결과의 ISBN 을 다시 써서 검색을 건너뛴다 (도서관 사이트 요청을 적게)
-import { identifyBook, searchQuery } from '../../src/core/batch.ts';
-import { mergePurpleWeek, purpleHoldings, type PurpleEntry, type PurpleWeek } from '../../src/core/purple.ts';
+import { searchQuery } from '../../src/core/batch.ts';
+import { mergePurpleHoldings, pickPurple, purpleQueries, toSuggestion, uiwangQuery } from '../../src/core/purple-match.ts';
+import { mergePurpleWeek, purpleHoldings, sortHoldings, type PurpleEntry, type PurpleMatch, type PurpleWeek } from '../../src/core/purple.ts';
 import { weekStart } from '../../src/core/schedule.ts';
+import type { BookCandidate } from '../../src/core/types.ts';
 import type { Api } from './api.ts';
 import { fetchPurpleBooks } from './purple-client.ts';
 import type { Repo } from './storage.ts';
 import type { PurpleBook } from '../../src/sources/purple.ts';
 
-async function lookup(api: Api, e: PurpleEntry, known: PurpleEntry['match'] | undefined, pickup: string, myIds: string[]): Promise<PurpleEntry> {
+/**
+ * 퍼플 책 → 도서관 책. 안양 검색어를 많아야 3번(찾으면 멈춤), 그래도 없으면 의왕에서 한 번 (src/core/purple-match.ts).
+ * 못 찾으면 '비슷한 책 찾기'에 보여 줄 후보를 같이 돌려준다.
+ */
+export async function findPurpleMatch(api: Api, book: Pick<PurpleBook, 'title' | 'surname'>): Promise<{ match: PurpleMatch | null; suggestions: BookCandidate[] }> {
+  const q = { title: book.title, surname: book.surname };
+  const all: BookCandidate[] = [];
+  for (const query of purpleQueries(book.title, searchQuery(book.title))) {
+    all.push(...(await api.search(query)).candidates);
+    const p = pickPurple(q, all);
+    if (p.pick) return { match: { isbn13: p.pick.isbn13, title: p.pick.title, authors: p.pick.authors, ...(p.alt.length ? { alt: p.alt } : {}) }, suggestions: [] };
+  }
+  // 안양에 없으면 의왕 (글로벌도서관에만 있는 원서가 있다)
+  try {
+    all.push(...(await api.search(uiwangQuery(book.title), 'uiwang')).candidates);
+  } catch {
+    /* 의왕 검색 실패는 '없음'으로 */
+  }
+  const p = pickPurple(q, all);
+  if (p.pick) return { match: { isbn13: p.pick.isbn13, title: p.pick.title, authors: p.pick.authors, ...(p.alt.length ? { alt: p.alt } : {}) }, suggestions: [] };
+  return { match: null, suggestions: p.suggestions };
+}
+
+/** 고른 책의 소장 (안양 전체 + 의왕 글로벌). 첫 ISBN 에 안양 대출가능이 없으면 같은 책 다른 ISBN 하나를 더 본다 */
+export async function purpleAvailability(api: Api, match: PurpleMatch, pickup: string, myIds: string[]) {
+  const av = await api.availability({ isbn: match.isbn13!, title: match.title, authors: match.authors, pickup, uiwang: true });
+  let holdings = purpleHoldings(av.holdings, myIds);
+  const alt = match.alt?.[0];
+  if (alt && !holdings.some((h) => h.state === 'available' && !h.libraryId.startsWith('uiwang'))) {
+    try {
+      const av2 = await api.availability({ isbn: alt, title: match.title, authors: match.authors, pickup });
+      holdings = sortHoldings(mergePurpleHoldings(holdings, purpleHoldings(av2.holdings)), myIds);
+    } catch {
+      /* 두 번째는 실패해도 첫 결과로 */
+    }
+  }
+  return holdings;
+}
+
+async function lookup(api: Api, e: PurpleEntry, known: PurpleMatch | undefined, pickup: string, myIds: string[]): Promise<PurpleEntry> {
   try {
     let match = known ?? null;
     if (!match) {
-      const r = await api.search(searchQuery(e.book.title));
-      const id = identifyBook({ title: e.book.title, author: e.book.surname, publisher: null, isbn13: null }, r.candidates);
-      const pick = id.kind === 'auto' ? id.book : id.kind === 'confirm' && id.ranked[0] && id.ranked[0].score >= 70 ? id.ranked[0].book : null;
-      if (!pick?.isbn13) return { ...e, status: 'none', holdings: [], match: null };
-      match = { isbn13: pick.isbn13, title: pick.title, authors: pick.authors };
+      const r = await findPurpleMatch(api, e.book);
+      if (!r.match) return { ...e, status: 'none', holdings: [], match: null, suggestions: r.suggestions.map(toSuggestion) };
+      match = r.match;
     }
     if (!match.isbn13) return { ...e, status: 'none', holdings: [], match };
-    const av = await api.availability({ isbn: match.isbn13, title: match.title, authors: match.authors, pickup, uiwang: true });
-    return { ...e, status: 'found', match, holdings: purpleHoldings(av.holdings, myIds), note: null };
+    return { ...e, status: 'found', match, holdings: await purpleAvailability(api, match, pickup, myIds), note: null, suggestions: undefined };
   } catch (err) {
     return { ...e, status: 'error', holdings: [], note: (err as Error).message };
   }
@@ -39,7 +77,8 @@ export async function refreshPurple(
   o: { today: string; pickup: string; passwordOnce?: string; onUpdate?: (w: PurpleWeek) => void; /** 미리보기용 가짜 목록 */ books?: PurpleBook[] },
 ): Promise<PurpleWeek> {
   const books = o.books ?? (await fetchPurpleBooks(accountId, o.passwordOnce));
-  const known = new Map<string, PurpleEntry['match']>();
+  // 사람이 고른 책이 먼저, 그다음 지난 주에 찾은 책
+  const known = new Map<string, PurpleMatch>(Object.entries(repo.purplePicks()));
   for (const w of repo.purpleWeeks()) for (const e of w.entries) if (e.match && !known.has(e.book.kplbn)) known.set(e.book.kplbn, e.match);
   const week: PurpleWeek = { accountId, week: weekStart(o.today), fetchedAt: new Date().toISOString(), entries: books.map((book) => ({ book, match: null, status: 'pending', holdings: [] })) };
   const save = () => {

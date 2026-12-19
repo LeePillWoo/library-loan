@@ -1,4 +1,4 @@
-import type { PurpleWeek } from '../../src/core/purple.ts';
+import type { PurpleMatch, PurpleWeek } from '../../src/core/purple.ts';
 import { markReadingVia } from '../../src/core/loanrule.ts';
 // 업데이트 보존 원칙: 저장 열쇠(accounts·settings 등)·모양은 바꾸지 않고 칸만 더한다. 옛 값을 지우는 마이그레이션 금지
 // (바꿔야 하면 읽을 때 옮기고 tests/upgrade.test.ts 에 그 판 fixture 를 더한다).
@@ -399,6 +399,13 @@ export class Repo {
   }
   savePurpleWeeks(list: PurpleWeek[]) {
     this.store.set('purple-weeks', list);
+  }
+  /** '비슷한 책 찾기'에서 사람이 고른 퍼플 책 → 도서관 책 (퍼플 책 번호 kplbn 별). 다음 주에 같은 책이 와도 이걸 쓴다 */
+  purplePicks(): Record<string, PurpleMatch> {
+    return this.store.get<Record<string, PurpleMatch>>('purple-picks') ?? {};
+  }
+  savePurplePick(kplbn: string, m: PurpleMatch) {
+    this.store.set('purple-picks', { ...this.purplePicks(), [kplbn]: m });
   }
   academyHistory(studentId?: string): AcademyVersion[] {
     const all = this.store.get<AcademyVersion[]>('academy-history') ?? [];
