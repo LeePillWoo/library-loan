@@ -100,5 +100,33 @@ for (const width of [360, 412]) {
     await ctx.close();
   }
 }
+
+// 도서관 목록: '오늘' 배지가 한 세로줄 (별 있는 목록 전체), 이름이 길면 줄바꿈(잘림·넘침 없음). 360·412, 글자 1·1.3·1.6배
+for (const width of [360, 412]) {
+  for (const zoom of [1, 1.3, 1.6]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+    const page = await ctx.newPage();
+    await page.goto(BASE);
+    await page.evaluate(`localStorage.clear(); localStorage.setItem('ll:v1:settings', JSON.stringify({ myLibraryIds: ['anyang-bisan', 'anyang-keunsaem', 'uiwang-naeson', 'uiwang-global', 'anyang-station-smart', 'uiwang-jungang'] }))`);
+    await page.goto(`${BASE}/#libraries`);
+    await page.waitForTimeout(800);
+    if (zoom !== 1) {
+      await page.evaluate(`(() => { const els = [...document.querySelectorAll('#view, #view *')]; const fs = els.map((e) => parseFloat(getComputedStyle(e).fontSize)); els.forEach((e, i) => (e.style.fontSize = fs[i] * ${zoom} + 'px')); dispatchEvent(new Event('resize')); })()`);
+      await page.waitForTimeout(100);
+    }
+    const r = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.lib-open')].filter((e) => !e.closest('details'));
+      const lefts = rows.map((e) => Math.round(e.querySelector('.lib-badges')!.getBoundingClientRect().left));
+      const chips = rows.filter((e) => e.querySelector('.open-chip')).length;
+      const vw = document.documentElement.clientWidth;
+      const over = [...document.querySelectorAll('.lib-open *')].filter((e) => e.getBoundingClientRect().right > vw + 0.5).length;
+      return { spread: Math.max(...lefts) - Math.min(...lefts), rows: rows.length, chips, over, doc: document.documentElement.scrollWidth, vw };
+    });
+    const ok = r.spread <= 1 && !r.over && r.doc <= r.vw;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${width} 글자x${zoom} 도서관 배지 줄 ${r.rows}개 배지 ${r.chips}개 세로 어긋남 ${r.spread}px 넘침 ${r.over}`);
+    await ctx.close();
+  }
+}
 await browser.close();
 process.exit(failed ? 1 : 0);

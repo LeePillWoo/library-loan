@@ -1,5 +1,5 @@
 // 도서관 목록의 '오늘 열었는지' 배지와 도서관 정보 시트(운영 시간·휴관일·주소·전화·공지·길찾기).
-// 값은 config 도서관 + 서버 자동 갱신(/api/libinfo, src/core/libinfo.ts). 화면 규칙: 긴 내용이라 바텀시트.
+// 값은 config 도서관 + 서버 자동 갱신(/api/libinfo, src/core/libinfo.ts). 화면 규칙: 짧은 정보라 가운데 다이얼로그(길면 안에서 스크롤, 닫기 고정).
 import { closuresAhead, dayLabel, mapLink, noticesFor, todayStatus, type LibInfo, type LibInfoDoc, type TodayStatus } from '../../src/core/libinfo.ts';
 import { toIsoDate } from '../../src/core/libraries.ts';
 import type { Library } from '../../src/core/types.ts';
@@ -13,11 +13,30 @@ export function statusChip(st: TodayStatus | null, esc: Esc): string {
   return `<span class="open-chip ${st.state}">${esc(st.label)}</span>`;
 }
 
+/** 임시 휴관 글에서 '임시 휴관' 말을 뺀 이유·기간 ("임시휴관(임시자료실 운영 종료), 2027년 재개관 예정" → "임시자료실 운영 종료, 2027년 재개관 예정"). 없으면 '' */
+export function closureReason(note: string | null | undefined): string {
+  return (note ?? '')
+    .replace(/임시\s*휴관(일)?/g, '')
+    .replace(/^\s*\(([^)]*)\)/, '$1')
+    .replace(/^[\s,·:()\-]+|[\s,·:()\-]+$/g, '')
+    .trim();
+}
+
+/** 배지 옆·목록에 붙일 설명: 배지와 같은 말이면 빼고, 임시 휴관이면 이유만 */
+export function statusDetail(st: TodayStatus | null, lib: Library): string {
+  if (!st) return '';
+  if (st.state === 'closed' && st.label === '임시 휴관') {
+    const why = closureReason(lib.temporaryClosure?.note ?? st.detail);
+    return [why, lib.temporaryClosure?.until && !why.includes(lib.temporaryClosure.until.slice(0, 4)) ? `~${lib.temporaryClosure.until}` : ''].filter(Boolean).join(' ');
+  }
+  return st.detail.replace(/\s+/g, '') === st.label.replace(/\s+/g, '') ? '' : st.detail;
+}
+
 /** 목록 한 줄 아래 작은 글: "21:00까지 · 다음 휴관 12/21(월)" */
 export function statusLine(lib: Library, info: LibInfo | undefined, st: TodayStatus | null, now: Date): string {
   const parts: string[] = [];
-  if (st && st.state !== 'closed') parts.push(st.detail);
-  if (st?.state === 'closed') parts.push(st.detail);
+  const detail = statusDetail(st, lib);
+  if (detail) parts.push(detail);
   else {
     const next = closuresAhead(lib, info, toIsoDate(now), 8).find((c) => c.date !== toIsoDate(now));
     if (next) parts.push(`다음 휴관 ${dayLabel(next.date)}`);
@@ -57,7 +76,7 @@ export function libInfoSheetHtml(lib: Library, doc: LibInfoDoc | null, o: InfoSh
   const row = (label: string, v: string) => `<div><dt>${label}</dt><dd>${v}</dd></div>`;
   const unknown = '<span class="meta">확인 전</span>';
   return `<h2>${esc(lib.name)}</h2>
-    <p class="open-line">${statusChip(st, esc) || '<span class="open-chip after">운영 시간 모름</span>'}${st ? ` <span class="meta">${esc(st.detail)}</span>` : ''}</p>
+    <p class="open-line">${statusChip(st, esc) || '<span class="open-chip after">운영 시간 모름</span>'}${statusDetail(st, lib) ? ` <span class="meta">${esc(statusDetail(st, lib))}</span>` : ''}</p>
     <div class="lib-actions">
       ${map ? `<a class="btn primary" href="${esc(map)}" data-map="1">${icon('pin')}길찾기</a>` : ''}
       ${lib.tel ? `<a class="btn" href="${esc(telHref(lib.tel))}">${icon('phone')}전화</a>` : ''}
@@ -66,7 +85,7 @@ export function libInfoSheetHtml(lib: Library, doc: LibInfoDoc | null, o: InfoSh
     <dl class="info">
       ${row('운영 시간', lib.hours ? hoursLines(lib.hours).map((l) => `<span class="hline">${esc(l)}</span>`).join('') : unknown)}
       ${row('휴관일', lib.closedText ? esc(lib.closedText) : lib.closedDays?.length ? `매주 ${esc(lib.closedDays.join('·'))}요일` : unknown)}
-      ${lib.temporaryClosure ? row('임시 휴관', esc(lib.temporaryClosure.note + (lib.temporaryClosure.until ? ` (~${lib.temporaryClosure.until})` : ''))) : ''}
+      ${lib.temporaryClosure && st?.label !== '임시 휴관' && closureReason(lib.temporaryClosure.note) ? row('임시 휴관', esc(closureReason(lib.temporaryClosure.note) + (lib.temporaryClosure.until ? ` (~${lib.temporaryClosure.until})` : ''))) : ''}
       ${row('주소', lib.address ? esc(lib.address) : unknown)}
       ${row('전화', lib.tel ? `<a href="${esc(telHref(lib.tel))}">${esc(lib.tel)}</a>` : unknown)}
       ${row('받는 곳', o.pickupHtml)}

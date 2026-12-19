@@ -659,7 +659,8 @@ input.switch:disabled { opacity: .45; cursor: not-allowed; }
 /* ---------- 여러 권 넣기: 책 카드 (0.3.30) ---------- */
 body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + var(--sab)); }
 .bsummary { margin: 0 0 8px; font-weight: 600; }
-.bper { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--text-2); }
+.bper { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.875rem; color: var(--text-2); }
+.bper-row { list-style: none; padding: 4px 4px 0; }
 .bper input { width: 56px; min-height: 44px; text-align: center; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
 .bcards { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; }
 .bcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px; display: grid; gap: 10px; min-width: 0; box-shadow: var(--shadow); }
@@ -746,8 +747,11 @@ input, select, textarea { max-width: 100%; }
 .lib .star + .lib-open { padding-left: 0; }
 .lib-open:active { background: #f0faf6; }
 .lib-open:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
-.lib-open .lib-title { min-width: 0; overflow-wrap: anywhere; }
-.lib-open .lib-title b { font-weight: 600; margin-right: 2px; }
+.lib-open .lib-title { min-width: 0; overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(0, min(var(--lib-name-w, 50%), 62%)) minmax(0, 1fr); column-gap: 8px; align-items: center; }
+.lib-open .lib-title b { font-weight: 600; }
+/* 배지는 이름 열 오른쪽 한 세로줄 (이름 폭은 main.ts alignLibNames 가 목록에서 가장 긴 이름으로 잼). 배지가 없어도 자리는 그대로 */
+.lib-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.lib-badges .open-chip { margin-left: 0; }
 .lib-open .meta { grid-column: 1; font-size: 0.8125rem; }
 .lib-open .go { grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; color: var(--muted); }
 .open-chip { display: inline-block; font-size: 0.75rem; font-weight: 600; line-height: 1.5; padding: 2px 9px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; background: #eef3f1; color: var(--text-2); }

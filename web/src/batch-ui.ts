@@ -4,7 +4,7 @@
 // - 확실하면 '자동 선택', 애매하면 '확인 필요'(후보 펼쳐 고르기), 없으면 '못 찾았어요'(다시 찾기)
 // - 날짜: 수업일이 있으면 수업일 기준 신청일(설정: 신청 요일·몇 주 전), 없으면 한 주에 n권씩 순서대로
 import { ask } from './dialog.ts';
-import { identifyBook, searchQuery, volumeNumbers, assignWeeks, type ListEntry, type ScoredCandidate } from '../../src/core/batch.ts';
+import { identifyBook, searchQuery, volumeNumbers, assignWeeks, undatedCount, type ListEntry, type ScoredCandidate } from '../../src/core/batch.ts';
 import { mondayOf, needPlan } from '../../src/core/needby.ts';
 import { weekStart, nextOrder, type ReadingItem } from '../../src/core/schedule.ts';
 import { libraryById, weekdayName } from '../../src/core/libraries.ts';
@@ -348,8 +348,12 @@ function counts() {
 function headHtml(): string {
   const n = counts();
   return `<p class="bsummary num">총 ${n.total}권 · 확정 ${n.ok} · 확인 필요 ${n.ask} · 못 찾음 ${n.none}${n.searching ? ` · 찾는 중 ${n.searching}` : ''}</p>
-    <div class="row wrap"><button class="chip ${state.filter ? 'on' : ''}" data-b="filter" aria-pressed="${state.filter}">확인 필요만 보기</button>
-    <label class="bper">한 주에 <input id="batch-per" type="number" min="1" max="10" value="${state.perWeek}" inputmode="numeric" aria-label="한 주에 몇 권씩" /> 권씩</label></div>`;
+    <div class="row wrap"><button class="chip ${state.filter ? 'on' : ''}" data-b="filter" aria-pressed="${state.filter}">확인 필요만 보기</button></div>`;
+}
+
+/** 수업일 없는 책이 있을 때만, 그 첫 카드 위에: "수업일 없는 책 N권: 한 주에 [2]권씩 신청일 정하기" */
+function perWeekRowHtml(n: number): string {
+  return `<li class="bper-row"><label class="bper"><span>수업일 없는 책 <b class="num">${n}</b>권: 한 주에</span> <input id="batch-per" type="number" min="1" max="10" value="${state.perWeek}" inputmode="numeric" aria-label="수업일 없는 책을 한 주에 몇 권씩" /> <span>권씩 신청일 정하기</span></label></li>`;
 }
 
 export function renderBatch(view: HTMLElement, c: BatchCtx) {
@@ -358,11 +362,13 @@ export function renderBatch(view: HTMLElement, c: BatchCtx) {
   const weeks = weeksFor(state.cards);
   const visible = state.cards.filter((x) => !state.filter || x.removed || x.status === 'confirm' || x.status === 'none');
   const n = counts();
+  const undated = undatedCount(state.cards);
+  const firstUndated = visible.find((x) => !x.removed && !x.needBy && !x.week);
   view.innerHTML = `
     <header class="page-head"><h1>${esc(state.src?.title ?? '여러 권 넣기')}</h1><button class="icon-btn" data-b="back" aria-label="닫기">${icon('close')}</button></header>
     <div id="batch-head">${headHtml()}</div>
     <p class="meta">${esc(weekdayName(c.routineWeekday()))}요일 신청 · 수업 ${c.repo.settings().leadWeeks || 2}주 전 (설정에서 바꿔요)</p>
-    <ul class="bcards">${visible.map((x) => cardHtml(x, weeks.get(x.key), state.cards.indexOf(x))).join('')}</ul>
+    <ul class="bcards">${visible.map((x) => `${x === firstUndated ? perWeekRowHtml(undated) : ''}${cardHtml(x, weeks.get(x.key), state.cards.indexOf(x))}`).join('')}</ul>
     <div class="batch-bar"><button class="btn primary wide" data-b="save" ${n.total ? '' : 'disabled'}>${n.total}권 읽을 목록에 담기</button></div>`;
   document.body.classList.add('has-batch');
   bind(view);
@@ -435,6 +441,11 @@ function refreshHead() {
   if (!h) return;
   h.innerHTML = headHtml();
   bind(h);
+  // 카드 하나만 바뀌었을 때 '수업일 없는 책 N권' 수도 맞춘다 (0이 되면 칸을 뺀다)
+  const row = document.querySelector('.bper-row');
+  const u = undatedCount(state.cards);
+  if (row && !u) row.remove();
+  else if (row) row.querySelector('b.num')!.textContent = String(u);
   const n = counts();
   const btn = document.querySelector<HTMLButtonElement>('.batch-bar [data-b="save"]');
   if (btn) {

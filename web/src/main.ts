@@ -54,7 +54,22 @@ const nativeUi = () => isNative() || localStorage.getItem('ll:v1:ui-preview') ==
 const api = new Api(() => repo.settings().apiBase || (isNative() ? ((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '') : ''));
 
 const FALLBACK_CONFIG: AppConfig = { libraries: LIBRARIES, pickup: PICKUP_CONFIG, rules: RULES, links: LINKS, source: 'site' };
-let config: AppConfig = repo.cachedConfig<AppConfig>() ?? FALLBACK_CONFIG;
+/** 서버(또는 예전 캐시)가 준 도서관에 운영 시간·휴관 요일이 비어 있으면 앱에 든 값으로 채운다 (의왕 '오늘' 배지가 빠지지 않게) */
+function withBundledInfo(c: AppConfig): AppConfig {
+  const byId = new Map(LIBRARIES.map((l) => [l.id, l]));
+  const keys = ['hours', 'closedDays', 'closedText', 'address', 'tel'] as const;
+  return {
+    ...c,
+    libraries: c.libraries.map((l) => {
+      const b = byId.get(l.id);
+      if (!b) return l;
+      const out = { ...l } as Record<string, unknown>;
+      for (const k of keys) if ((out[k] === null || out[k] === undefined) && b[k] != null) out[k] = b[k];
+      return out as unknown as Library;
+    }),
+  };
+}
+let config: AppConfig = withBundledInfo(repo.cachedConfig<AppConfig>() ?? FALLBACK_CONFIG);
 let serverOk: boolean | null = null;
 
 // ---------- 작은 도우미 ----------
@@ -1107,7 +1122,7 @@ function renderUwSheet() {
       <p><b>${esc(book.title)}</b></p>
       <p class="${r.ok ? 'note' : 'warn-line'}">${esc(r.message)}</p>
       ${r.ok ? `<p class="note">${esc(guide)}</p><p class="meta">내 서재의 ${esc(acc.nickname)} 계정에서 진행 상황을 볼 수 있어요</p>` : '<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>'}
-      <div class="sheet-actions">${r.ok ? '' : '<button class="btn" data-uw-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`);
+      <div class="sheet-actions">${r.ok ? '' : '<button class="btn" data-uw-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`, { center: true });
     $('#sheet').querySelector<HTMLElement>('[data-uw-act="site"]')?.addEventListener('click', () => {
       closeSheet();
       void openInApp(acc, r.popupUrl ?? a.links.uiwangSearch ?? UW_PAGES.search).catch((e) => toast(`화면을 열지 못했어요: ${(e as Error).message}`));
@@ -1686,13 +1701,13 @@ async function batchFromPhoto(input: HTMLInputElement | null, shared = false) {
     }
     const keep = r.lines.map((l) => l.trim()).filter((l) => l.length >= 2);
     if (!keep.length) {
-      openSheet(`<h2>커리큘럼 사진</h2>${kongi('sleepy', '글자를 못 찾았어요. 표가 크게 나오게 다시 찍어 주세요')}<div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+      openSheet(`<h2>커리큘럼 사진</h2>${kongi('sleepy', '글자를 못 찾았어요. 표가 크게 나오게 다시 찍어 주세요')}<div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`, { center: true });
       return;
     }
     batchInputSheet(keep.join('\n'));
     toast('표 모양을 못 찾아서 읽은 줄만 넣었어요. 필요 없는 줄은 지워 주세요');
   } catch (e) {
-    openSheet(`<h2>커리큘럼 사진</h2><p class="block-line">${esc((e as Error).message)}</p><div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+    openSheet(`<h2>커리큘럼 사진</h2><p class="block-line">${esc((e as Error).message)}</p><div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`, { center: true });
   }
 }
 
@@ -2716,6 +2731,7 @@ function renderLibraries(view: HTMLElement, ordering = false) {
       <p class="meta">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
       <ul class="rows">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
     <p class="meta">${libInfoUpdated() ? `운영 시간·휴관일은 ${libInfoUpdated()}에 도서관 홈페이지에서 확인했어요 (매일 새로 확인).` : '각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.'} 도서관을 누르면 자세히 보여요.</p>`;
+  alignLibNames(view);
   view.querySelector('#order-toggle')?.addEventListener('click', () => {
     renderLibraries(view, !ordering);
     $('#order-toggle', view).focus({ preventScroll: true });
@@ -2764,11 +2780,42 @@ function libraryHtml(l: Library, mine: string[], pickupId: string, starable = tr
   return `<li class="lib ${starred ? 'mine' : ''}">
     ${starable ? `<button class="star ${starred ? 'on' : ''}" data-lib="star" data-id="${l.id}" aria-pressed="${starred}" aria-label="${esc(l.name)} 내 도서관">${icon('star')}</button>` : ''}
     <button class="lib-open" data-lib="info" data-id="${l.id}" aria-haspopup="dialog">
-      <span class="lib-title"><b>${esc(l.name)}</b>${statusChip(st, esc)}${l.id === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</span>
+      <span class="lib-title"><b>${esc(l.name)}</b><span class="lib-badges">${statusChip(st, esc)}${l.id === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</span></span>
       <span class="meta">${l.city === 'uiwang' ? '의왕' : '안양'}${l.kind === 'small' ? ' 작은도서관' : l.kind === 'smart' ? ' 스마트' : ''}${line ? ` · ${esc(line)}` : ''}</span>
       ${icon('chevron', 'go')}
     </button>
   </li>`;
+}
+
+/**
+ * 도서관 목록의 '오늘' 배지를 한 세로줄로: 목록에서 가장 긴 이름 폭을 재서 이름 열 폭(--lib-name-w)으로 쓴다.
+ * 별 있는 목록(내 도서관·안양·의왕)은 같이, 작은도서관 목록은 따로. 너무 길면 CSS 가 62% 로 막고 이름은 줄바꿈.
+ */
+let alignBound = false;
+function alignLibNames(view: HTMLElement) {
+  if (!alignBound) {
+    alignBound = true;
+    // 화면 회전·글자 크기 바뀜
+    addEventListener('resize', () => {
+      const v = document.getElementById('view');
+      if (v?.querySelector('.lib-open')) alignLibNames(v);
+    });
+  }
+  const measure = (els: HTMLElement[]) => {
+    if (!els.length) return 0;
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return 0;
+    ctx.font = getComputedStyle(els[0]!).font;
+    return Math.ceil(Math.max(...els.map((b) => ctx.measureText(b.textContent ?? '').width))) + 2;
+  };
+  const all = [...view.querySelectorAll<HTMLElement>('.lib-open .lib-title > b')];
+  const small = all.filter((b) => b.closest('details'));
+  const starred = all.filter((b) => !b.closest('details'));
+  const w = measure(starred);
+  if (w) view.style.setProperty('--lib-name-w', `${w}px`);
+  const sw = measure(small);
+  const smallList = small[0]?.closest<HTMLElement>('ul');
+  if (sw && smallList) smallList.style.setProperty('--lib-name-w', `${sw}px`);
 }
 
 function libInfoUpdated(): string | null {
@@ -2786,9 +2833,10 @@ function libInfoSheet(id: string) {
   const problem = pickupProblem(l);
   const fav = repo.settings().favoritePickupIds.includes(l.id);
   const pickupHtml = problem
-    ? esc(problem)
+    ? // 임시 휴관 이유는 위 배지 옆에 이미 있으니 여기선 짧게
+      esc(l.temporaryClosure ? '휴관 중이라 지금은 받을 수 없어요' : problem)
     : `${l.id === pickupId ? '기본 받는 곳 ' : `<button class="btn small" data-li="pickup">기본으로</button> `}<button class="btn small ghost" data-li="fav">${fav ? '자주 쓰는 곳 빼기' : '자주 쓰는 곳'}</button>`;
-  openSheet(libInfoSheetHtml(l, libInfo, { esc, icon, native: isNative(), now: new Date(), pickupHtml, updatedLabel: libInfoUpdated() }));
+  openSheet(libInfoSheetHtml(l, libInfo, { esc, icon, native: isNative(), now: new Date(), pickupHtml, updatedLabel: libInfoUpdated() }), { center: true });
   $('#sheet').querySelectorAll<HTMLElement>('[data-li]').forEach((b) => {
     b.onclick = () => {
       if (b.dataset.li === 'pickup') {
@@ -3225,7 +3273,7 @@ async function loadConfig(force = true) {
     return;
   }
   try {
-    config = await api.config();
+    config = withBundledInfo(await api.config());
     repo.cacheConfig(config);
     repo.setDayCache('config', today(), 1);
     serverOk = true;

@@ -78,3 +78,11 @@ describe('주차 배정', () => {
     expect(assignWeeks(2, 2, '2026-12-19', 3, { '2026-12-21': 1 })).toEqual(['2026-12-21', '2026-12-28']);
   });
 });
+
+describe('한 주에 n권씩 칸 (수업일 없는 책에만)', () => {
+  it('뺀 카드·수업일·주가 있는 카드는 안 셈', async () => {
+    const { undatedCount } = await import('../src/core/batch.ts');
+    expect(undatedCount([{ needBy: '2027-01-09' }, { needBy: '2027-01-16' }])).toBe(0);
+    expect(undatedCount([{ needBy: null }, { needBy: null, removed: true }, { week: '2026-12-21' }, {}])).toBe(2);
+  });
+});
