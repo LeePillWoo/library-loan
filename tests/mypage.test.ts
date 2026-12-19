@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { accountQuota, duplicateWarnings, titleKey, type LibraryAccount, type MyLibraryStatus } from '../src/core/account.ts';
+import {
+  alerts,
+  isLoginRequired,
+  matchPickupOption,
+  parseApplyForm,
+  parseApplyResult,
+  parseInterloans,
+  parseLoans,
+  parseMemberState,
+  parseReservations,
+} from '../src/sources/anyang-mypage.ts';
+import { cleanPublisher } from '../src/sources/html.ts';
+import { parseAnyangHoldings, parseCopyKeys } from '../src/sources/anyang.ts';
+
+const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
+const TODAY = '2026-12-19';
+
+describe('세션 확인', () => {
+  it('로그인 없이 내 서재를 열면 오는 실제 응답을 알아본다', () => {
+    const html = fx('anyang-login-required.html');
+    expect(isLoginRequired(html)).toBe(true);
+    expect(alerts(html)).toEqual(['로그인 후 이용이 가능합니다.']);
+  });
+  it('신청 팝업의 로그인 요구 문구도', () => {
+    expect(isLoginRequired('<script>alert("로그인 후 이용가능합니다.");self.close();</script>')).toBe(true);
+  });
+  it('로그인된 화면은 통과', () => {
+    expect(isLoginRequired(fx('mypage-loans.html'))).toBe(false);
+  });
+});
+
+describe('내 서재 파서 (가짜 화면)', () => {
+  it('대출현황: 연체 일수와 반납예정일', () => {
+    const loans = parseLoans(fx('mypage-loans.html'), TODAY);
+    expect(loans).toHaveLength(2);
+    expect(loans[0]).toMatchObject({ title: '소년이 온다 : 한강 장편소설', library: '석수도서관', dueDate: '2026-12-24', overdueDays: 0 });
+    expect(loans[1]).toMatchObject({ title: '늑대', dueDate: '2026-12-15', overdueDays: 4 });
+  });
+  it('빈 목록 행은 버린다', () => {
+    expect(parseLoans(fx('mypage-empty.html'), TODAY)).toEqual([]);
+  });
+  it('상호대차 조회: 진행 중 / 끝남', () => {
+    const items = parseInterloans(fx('mypage-interloans.html'));
+    expect(items.map((i) => [i.title.split(' :')[0], i.from, i.active])).toEqual([
+      ['혼모노', '만안도서관', true],
+      ['작별하지 않는다', '삼덕도서관', true],
+      ['채식주의자', '박달도서관', false],
+    ]);
+    expect(items[0]!.to).toBe('귀인동(꿈드림)작은도서관');
+  });
+  it('예약현황 (목록형)', () => {
+    const r = parseReservations(fx('mypage-reservations.html'));
+    expect(r).toEqual([
+      expect.objectContaining({ title: '급류', library: '호계도서관', reservedAt: '2026-12-16', active: true }),
+      expect.objectContaining({ title: '불편한 편의점', active: false }),
+    ]);
+  });
+  it('대출 정지', () => {
+    expect(parseMemberState(fx('mypage-myinfo-suspended.html')).suspendedUntil).toBe('2027-01-05');
+    expect(parseMemberState(fx('mypage-myinfo-ok.html')).suspendedUntil).toBeNull();
+  });
+});
+
+describe('신청 팝업·결과', () => {
+  const form = parseApplyForm(fx('apply-popup.html'));
+  it('스크립트의 ajax 주소와 숨은 값, 수령처 보기를 읽는다 (비밀번호 칸은 버림)', () => {
+    expect(form.submitUrl).toBe('https://lib.anyang.go.kr/mutual/mutualLoanApplyProc.do');
+    expect(form.fields).toMatchObject({ bookKey: '85012187', regNo: 'EM0000156205', manageCode: 'MA', smsYn: 'Y', agree: 'Y' });
+    expect(form.fields).not.toHaveProperty('pw');
+    expect(form.pickupField).toBe('receiptLibCode');
+    expect(form.pickupOptions).toHaveLength(3);
+  });
+  it('수령처 이름 맞추기: 괄호·공백 무시', () => {
+    expect(matchPickupOption(form.pickupOptions, '귀인동(꿈드림)작은도서관')?.value).toBe('SL56');
+    expect(matchPickupOption(form.pickupOptions, '평촌도서관')).toBeNull();
+  });
+  it('결과 문구 판단', () => {
+    expect(parseApplyResult('{"msg":"상호대차 신청이 완료되었습니다."}')).toMatchObject({ ok: true, message: '상호대차 신청이 완료되었습니다.' });
+    expect(parseApplyResult('{"msg":"상호대차 신청 가능 권수를 초과하였습니다."}').ok).toBe(false);
+    expect(parseApplyResult('<script>alert("이미 신청한 자료입니다.");</script>')).toMatchObject({ ok: false, message: '이미 신청한 자료입니다.' });
+    expect(parseApplyResult('{"result":"Y","msg":"예약되었습니다."}').ok).toBe(true);
+    expect(parseApplyResult('{"result":"N","msg":"예약할 수 없는 자료입니다."}').ok).toBe(false);
+    expect(parseApplyResult(fx('anyang-login-required.html'))).toMatchObject({ ok: false, loginRequired: true });
+  });
+});
+
+describe('소장정보 권 식별자', () => {
+  it('상호대차 버튼에서 bookKey, regNo', () => {
+    expect(parseCopyKeys(`onclick="javascript:fnLibraryOneApplyPop('85012187' ,'EM0000156205')"`)).toEqual({ bookKey: '85012187', regNo: 'EM0000156205', via: 'interloan' });
+    expect(parseCopyKeys(`reservationApplyProc('122611429','EM0000180123')`)).toMatchObject({ via: 'reservation' });
+    const copies = parseAnyangHoldings(fx('anyang-holdings.html'));
+    expect(copies[0]).toMatchObject({ bookKey: '85012187', regNo: 'EM0000156205' });
+  });
+  it('발행처 끝 구두점 정리 ("Riri:")', () => {
+    expect(cleanPublisher('Riri:')).toBe('Riri');
+    expect(cleanPublisher(' : ')).toBeNull();
+    expect(cleanPublisher('창비')).toBe('창비');
+  });
+});
+
+const status = (p: Partial<MyLibraryStatus>): MyLibraryStatus => ({ fetchedAt: TODAY, loans: [], interloans: [], reservations: [], suspendedUntil: null, notes: [], ...p });
+const loan = (title: string, dueDate = '2026-12-30') => ({ title, library: null, loanDate: null, dueDate, overdueDays: 0, status: null });
+const il = (title: string, active = true) => ({ title, from: null, to: null, requestedAt: null, status: null, active });
+
+describe('계정별 남은 권수·막기', () => {
+  it('상호대차 3권, 대출 5권에 포함', () => {
+    expect(accountQuota(status({}), TODAY)).toMatchObject({ interloanLeft: 3, reservationLeft: 2, interloanBlocks: [] });
+    const q = accountQuota(status({ loans: [loan('a'), loan('b'), loan('c')], interloans: [il('d')] }), TODAY);
+    expect(q.interloanLeft).toBe(1);
+    const full = accountQuota(status({ loans: [loan('a'), loan('b'), loan('c'), loan('e')], interloans: [il('d')] }), TODAY);
+    expect(full.interloanLeft).toBe(0);
+    expect(full.interloanBlocks[0]).toMatch(/대출 한도 5권/);
+    expect(accountQuota(status({ interloans: [il('a'), il('b'), il('c'), il('x', false)] }), TODAY).interloanBlocks[0]).toMatch(/3권까지/);
+  });
+  it('연체·정지면 막고 이유를 보여준다', () => {
+    const q = accountQuota(status({ loans: [loan('늑대', '2026-12-15')] }), TODAY);
+    expect(q.interloanBlocks).toEqual(['연체 중인 책이 1권 있어요 (늑대)']);
+    expect(q.reservationBlocks).toHaveLength(1);
+    expect(accountQuota(status({ suspendedUntil: '2027-01-05' }), TODAY).interloanBlocks[0]).toMatch(/2027-01-05까지/);
+    expect(accountQuota(status({ suspendedUntil: '2026-12-01' }), TODAY).interloanBlocks).toEqual([]);
+  });
+  it('예약 2권', () => {
+    const r = (t: string) => ({ title: t, library: null, reservedAt: null, status: null, active: true });
+    expect(accountQuota(status({ reservations: [r('a'), r('b')] }), TODAY).reservationBlocks[0]).toMatch(/2권까지/);
+  });
+});
+
+describe('가족 중복 신청 경고', () => {
+  const accounts: LibraryAccount[] = [
+    { id: 'mom', nickname: '엄마', status: status({ interloans: [il('혼모노 : 성해나 소설')] }) },
+    { id: 'kid', nickname: '첫째', status: status({}) },
+  ];
+  it('다른 계정이 진행 중인 상호대차', () => {
+    expect(duplicateWarnings({ title: '혼모노' }, 'kid', accounts)).toEqual(['엄마: 이미 상호대차 신청한 책이에요']);
+    expect(duplicateWarnings({ title: '급류' }, 'kid', accounts)).toEqual([]);
+  });
+  it('이 앱의 신청 기록도 본다', () => {
+    const log = [{ accountId: 'kid', title: '급류', isbn13: '9791', at: TODAY, ok: true, kind: 'interloan' as const }];
+    expect(duplicateWarnings({ title: '급류', isbn13: '9791' }, 'mom', accounts, log)).toEqual(['첫째: 이 앱으로 신청한 기록이 있어요']);
+  });
+  it('제목 비교는 부제·공백 무시', () => {
+    expect(titleKey('소년이 온다 : 한강 장편소설')).toBe(titleKey('소년이온다'));
+  });
+});

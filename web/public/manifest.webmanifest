@@ -1,14 +1,14 @@
 {
   "name": "도서관 상호대차",
   "short_name": "상호대차",
-  "description": "안양·의왕 도서관 책 찾기와 상호대차 신청 화면 바로가기",
+  "description": "안양·의왕 도서관 책 찾기와 상호대차 신청",
   "lang": "ko",
   "start_url": "./#search",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f6f2ea",
-  "theme_color": "#1f4d3a",
+  "background_color": "#f7f8f7",
+  "theme_color": "#f7f8f7",
   "icons": [
     { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },

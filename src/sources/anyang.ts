@@ -1,7 +1,7 @@
 // 안양시 도서관 홈페이지 (lib.anyang.go.kr) — 로그인 없이 읽히는 검색 결과·소장정보 (docs/VERIFY.md)
 // 파서는 순수 함수(테스트: tests/fixtures), 네트워크는 politeFetch 로 느리게.
 import { anyangSearchUrl } from '../core/urls.ts';
-import { dotDate, text } from './html.ts';
+import { cleanPublisher, dotDate, text } from './html.ts';
 import { politeFetch, type FetchFn } from './polite.ts';
 
 export interface AnyangBook {
@@ -32,7 +32,7 @@ export function parseAnyangSearch(html: string): { total: number; items: AnyangB
     items.push({
       title: name.replace(/\s+/g, ' '),
       authors: author ? [author.replace(/\s*(지음|저|글|著)$/, '')] : [],
-      publisher: field('발행처'),
+      publisher: cleanPublisher(field('발행처')),
       year: field('발행년도'),
       isbn13: (field('ISBN') ?? detail[2] ?? '').match(/\d{13}/)?.[0] ?? null,
       thumbnail: img && img.startsWith('http') ? img : null,
@@ -54,6 +54,18 @@ export interface AnyangCopy {
   /** 홈페이지에 상호대차 버튼이 있는지 */
   interloanButton: boolean;
   callNo: string | null;
+  /** 권 식별자. 상호대차 버튼 fnLibraryOneApplyPop(bookKey, regNo) / 예약 버튼 reservationApplyProc(bookKey, regNo) 에서 읽음 */
+  bookKey: string | null;
+  regNo: string | null;
+  /** 홈페이지에 예약 버튼이 있는지 */
+  reserveButton: boolean;
+}
+
+/** onclick="fnLibraryOneApplyPop('85012187' ,'EM0000156205')" → { bookKey, regNo } */
+export function parseCopyKeys(html: string): { bookKey: string; regNo: string; via: 'interloan' | 'reservation' } | null {
+  const m = html.match(/(fnLibraryOneApplyPop|reservationApplyProc)\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/);
+  if (!m) return null;
+  return { bookKey: m[2]!, regNo: m[3]!, via: m[1] === 'fnLibraryOneApplyPop' ? 'interloan' : 'reservation' };
 }
 
 /** 소장정보 표 → 권별 상태. 상태 칸 예: "대출가능 비치중", "대출중 (예약가능) (예약:0명)", "대출불가 (상호대차) 상호대차중" */
@@ -64,6 +76,7 @@ export function parseAnyangHoldings(html: string): AnyangCopy[] {
     if (tds.length < 4) continue;
     const library = text(tds[0]!);
     const statusText = text(tds[1]!);
+    const keys = parseCopyKeys(row);
     const state: CopyState = /^대출가능/.test(statusText) ? 'available' : /대출중|상호대차중/.test(statusText) ? 'onLoan' : 'unavailable';
     copies.push({
       library,
@@ -71,7 +84,10 @@ export function parseAnyangHoldings(html: string): AnyangCopy[] {
       statusText,
       dueDate: dotDate(tds[2]),
       reservations: Number(statusText.match(/예약\s*:\s*(\d+)명/)?.[1] ?? NaN) || (statusText.includes('예약:0명') ? 0 : null),
-      interloanButton: /fnLibraryOneApplyPop/.test(tds[4] ?? ''),
+      interloanButton: /fnLibraryOneApplyPop/.test(row),
+      reserveButton: /reservationApplyProc/.test(row),
+      bookKey: keys?.bookKey ?? null,
+      regNo: keys?.regNo ?? (text(tds[3] ?? '').match(/[A-Z]{2}\d{10}/)?.[0] ?? null),
       callNo: text(tds[3]!).replace(/청구기호 출력/, '').trim() || null,
     });
   }

@@ -25,3 +25,9 @@ export function normTitle(s: string): string {
     .replace(/[\s·.,:;!?'"()\-]/g, '')
     .toLowerCase();
 }
+
+/** 목록 데이터의 발행처는 끝에 구두점이 붙어 오기도 한다: "Riri:" → "Riri", ":" → null */
+export function cleanPublisher(s: string | null | undefined): string | null {
+  const v = (s ?? '').replace(/^[\s:;,/=.]+|[\s:;,/=.]+$/g, '').trim();
+  return v || null;
+}

@@ -1,5 +1,6 @@
 // 폰 저장 계층. 지금은 localStorage 하나지만, 나중에 서버 동기화(또는 IndexedDB)를 붙일 때
 // KeyValueStore 구현만 바꾸면 되도록 화면 코드는 Repo 만 쓴다.
+import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
 import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 
@@ -68,6 +69,10 @@ export interface Settings {
   homeMemo: string;
   /** 주간 신청 요일 (0=일 … 3=수). null 이면 설정 파일 기본값 */
   routineWeekday: number | null;
+  /** 지금 고른 도서관 계정 (APK) */
+  activeAccountId: string | null;
+  /** 시험 모드: 신청 직전까지만 하고 보낼 내용을 보여준다. 처음엔 켜져 있음 */
+  testMode: boolean;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -79,7 +84,19 @@ const DEFAULT_SETTINGS: Settings = {
   loansNow: 0,
   homeMemo: '',
   routineWeekday: null,
+  activeAccountId: null,
+  testMode: true,
 };
+
+/** 신청 기록 한 건 (앱 안에서 신청했을 때의 결과, 시험 모드 포함) */
+export interface ApplyLog extends ApplyLogEntry {
+  id: string;
+  accountName: string;
+  libraryName: string;
+  pickupName: string | null;
+  message: string;
+  test: boolean;
+}
 
 export class Repo {
   constructor(private store: KeyValueStore) {}
@@ -110,6 +127,29 @@ export class Repo {
   }
   saveRecords(items: LoanRecord[]) {
     this.store.set('records', items);
+  }
+
+  /** 도서관 계정 (세션 쿠키 포함, 비밀번호 없음). 내보내기에는 넣지 않는다 */
+  accounts(): LibraryAccount[] {
+    return this.store.get<LibraryAccount[]>('accounts') ?? [];
+  }
+  saveAccounts(items: LibraryAccount[]) {
+    this.store.set('accounts', items);
+  }
+  updateAccount(id: string, patch: Partial<LibraryAccount>): LibraryAccount | null {
+    const list = this.accounts();
+    const a = list.find((x) => x.id === id);
+    if (!a) return null;
+    Object.assign(a, patch);
+    this.saveAccounts(list);
+    return a;
+  }
+
+  applyLog(): ApplyLog[] {
+    return this.store.get<ApplyLog[]>('apply-log') ?? [];
+  }
+  addApplyLog(e: ApplyLog) {
+    this.store.set('apply-log', [e, ...this.applyLog()].slice(0, 200));
   }
 
   /** 날짜별 캐시 (예: 주간 신청 카드 결과). 하루 지나면 무시 */

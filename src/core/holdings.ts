@@ -1,10 +1,16 @@
 import { LIBRARIES, libraryBySiteName, toIsoDate } from './libraries.ts';
-import type { City, Library, LibraryHolding } from './types.ts';
+import type { City, CopyRef, Library, LibraryHolding } from './types.ts';
 
 export interface Copy {
   library: string;
   state: 'available' | 'onLoan' | 'unavailable';
   dueDate: string | null;
+  /** 안양: 권 식별자·버튼 (앱 안 신청에 씀) */
+  bookKey?: string | null;
+  regNo?: string | null;
+  callNo?: string | null;
+  interloanButton?: boolean;
+  reserveButton?: boolean;
 }
 
 /** 설정에 없는 도서관 이름이 나오면 이 접두어로 id 를 만든다 (화면엔 이름만) */
@@ -34,5 +40,23 @@ function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHol
   const state = available ? 'available' : cs.some((c) => c.state === 'onLoan') ? 'onLoan' : 'unavailable';
   // 이미 지난(연체) 반납예정일보다 앞으로 올 날짜를 먼저 보여준다. 모두 지났으면 가장 이른 날짜(연체)
   const upcoming = dues.find((d) => d >= todayIso);
-  return { libraryId, state, copies: cs.length, availableCopies: available, earliestDue: upcoming ?? dues[0] ?? null };
+  const items: CopyRef[] = cs
+    .filter((c) => c.bookKey && c.regNo)
+    .map((c) => ({
+      bookKey: c.bookKey!,
+      regNo: c.regNo!,
+      state: c.state,
+      dueDate: c.dueDate,
+      callNo: c.callNo ?? null,
+      interloan: !!c.interloanButton,
+      reserve: !!c.reserveButton,
+    }));
+  return {
+    libraryId,
+    state,
+    copies: cs.length,
+    availableCopies: available,
+    earliestDue: upcoming ?? dues[0] ?? null,
+    ...(items.length ? { items } : {}),
+  };
 }

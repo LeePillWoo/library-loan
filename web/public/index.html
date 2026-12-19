@@ -3,19 +3,21 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#1f4d3a" />
-  <meta name="description" content="안양·의왕 도서관에서 책을 찾고 상호대차 신청 화면을 바로 열어 주는 도우미" />
+  <meta name="theme-color" content="#f7f8f7" />
+  <meta name="description" content="안양·의왕 도서관에서 책을 찾고 가족 계정으로 상호대차를 신청하는 도우미" />
   <title>도서관 상호대차</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="stylesheet" href="./style.css" />
-  <!-- APK 로 감쌀 때 서버 주소 기본값: config.js 에서 window.LIBRARY_LOAN_API 를 채운다 (앱 설정값이 우선) -->
+  <!-- APK 의 서버 주소 기본값: config.js (앱 설정값이 우선). 웹은 같은 주소를 쓴다 -->
   <script src="./config.js"></script>
 </head>
 <body>
   <main id="view" class="view"></main>
+  <div id="action" class="action-bar" hidden></div>
   <nav id="tabs" class="tabs" aria-label="화면"></nav>
+  <dialog id="sheet" class="sheet" aria-label="신청 확인"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="./app.js"></script>
 </body>

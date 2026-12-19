@@ -49,6 +49,24 @@ async function seed(page: Page) {
       { id: 'k2', kind: 'reservation', title: '소년이 온다', libraryId: 'anyang-manan', status: 'requested', requestedAt: iso(now) },
       { id: 'k3', kind: 'interloan', title: '불편한 편의점', libraryId: 'anyang-hogye', pickupId: 'anyang-small-56', status: 'borrowed', requestedAt: iso(new Date(now.getTime() - 10 * 864e5)), borrowedAt: iso(new Date(now.getTime() - 5 * 864e5)) },
     ]);
+    // 앱(APK) 화면 미리보기: 가짜 가족 계정 (이름·책은 예시, 실제 계정 아님)
+    if (${JSON.stringify(process.env.PREVIEW_NATIVE !== '0')}) {
+      localStorage.setItem('ll:v1:ui-preview', 'true');
+      const t = (n) => iso(new Date(now.getTime() + n * 864e5));
+      set('accounts', [
+        { id: 'a1', nickname: '엄마', sessionState: 'ok', status: { fetchedAt: now.toISOString(), suspendedUntil: null, notes: [],
+          loans: [{ title: '불편한 편의점', library: '호계도서관', loanDate: t(-5), dueDate: t(9), overdueDays: 0, status: '대출중' }],
+          interloans: [{ title: '채식주의자', from: '석수도서관', to: '귀인동(꿈드림)작은도서관', requestedAt: t(-1), status: '신청중', active: true }],
+          reservations: [] } },
+        { id: 'a2', nickname: '첫째', sessionState: 'ok', status: { fetchedAt: now.toISOString(), suspendedUntil: null, notes: [],
+          loans: [], interloans: [{ title: '혼모노', from: '만안도서관', to: '귀인동(꿈드림)작은도서관', requestedAt: t(-2), status: '발송', active: true }], reservations: [] } },
+        { id: 'a3', nickname: '아빠', sessionState: 'expired' },
+      ]);
+      const s = JSON.parse(localStorage.getItem('ll:v1:settings'));
+      s.activeAccountId = 'a1';
+      s.testMode = true;
+      set('settings', s);
+    }
   })()`);
 }
 
@@ -61,7 +79,7 @@ for (const size of SIZES) {
   await page.waitForTimeout(800);
   // 주간 신청 카드: 이번 주 책 확인 (실제 도서관 조회)
   await page.click('[data-act="routine-check"]');
-  await page.waitForSelector('.rline:not(.muted)', { timeout: 60000 });
+  await page.waitForSelector('.rline.go, .rline.wait, .rline.none, .rline.error', { timeout: 60000 });
   await page.waitForFunction('!document.querySelector(\'[data-act="routine-check"][disabled]\')', null, { timeout: 60000 });
   await page.screenshot({ path: `${OUT}/${size.name}-1-home.png`, fullPage: true });
 
@@ -72,8 +90,20 @@ for (const size of SIZES) {
 
   await page.fill('input[name=q]', '9788936434120');
   await page.click('button[type=submit]');
-  await page.waitForSelector('.advice', { timeout: 30000 });
-  await page.screenshot({ path: `${OUT}/${size.name}-3-status.png`, fullPage: true });
+  await page.waitForSelector('.lib-list', { timeout: 30000 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/${size.name}-3-status.png` });
+  // 다른 도서관을 고르면 하단 버튼이 바뀐다
+  const picks = await page.$$('[data-select]');
+  if (picks.length > 1) await picks[1]!.click();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/${size.name}-3b-status-full.png`, fullPage: true });
+  // 신청 확인 시트 (시험 모드, 실제로 보내지 않음. 미리보기라 누르지도 않음)
+  await page.click('[data-act="apply"]');
+  await page.waitForSelector('#sheet[open]');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/${size.name}-3c-confirm.png` });
+  await page.keyboard.press('Escape');
 
   for (const [tab, n] of [['reading', 4], ['records', 5], ['libraries', 6], ['settings', 7]] as const) {
     await page.click(`a[href="#${tab}"]`);

@@ -43,6 +43,18 @@ export interface BookCandidate {
   year: string | null;
 }
 
+/** 안양 도서관의 한 권 (앱 안 상호대차·예약 신청에 쓰는 식별자) */
+export interface CopyRef {
+  bookKey: string;
+  regNo: string;
+  state: 'available' | 'onLoan' | 'unavailable';
+  dueDate: string | null;
+  callNo: string | null;
+  /** 홈페이지에 상호대차 / 예약 버튼이 있었는지 */
+  interloan: boolean;
+  reserve: boolean;
+}
+
 /** 도서관 한 곳의 소장 상태 */
 export type HoldingState =
   | 'available' // 대출가능한 권이 있음
@@ -60,6 +72,8 @@ export interface LibraryHolding {
   /** 대출중인 권 중 가장 빠른 반납예정일 (YYYY-MM-DD) */
   earliestDue?: string | null;
   note?: string;
+  /** 안양: 권별 식별자 */
+  items?: CopyRef[];
 }
 
 export type Advice =
