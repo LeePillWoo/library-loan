@@ -18,12 +18,14 @@
   - `quota.ts` 남은 권수·날짜 / `schedule.ts` 읽을 목록 주차 / `sort.ts` 내 도서관 정렬 / `libraries.ts` 휴관 판정
 - `src/sources/` 기본 데이터 소스 = 도서관 홈페이지 (`anyang.ts`, `uiwang.ts`, 파서는 순수 함수 + `tests/fixtures`). 요청은 반드시 `polite.ts` 의 `politeFetch`(사이트별 0.8초 간격)와 캐시를 거친다. 카카오·정보나루는 키 있을 때만, `mock.ts` 는 `MOCK=1` 테스트용
   - 사이트 화면이 바뀌어 파서가 깨지면: 실제 페이지를 한 번 받아 fixture 를 갱신하고 테스트부터 고친다
-- `src/core/holdings.ts` 권별 상태 → 도서관별 상태(반납예정일, 권 식별자 bookKey/regNo), `routine.ts` 주간 신청(기본 수요일), `account.ts` 계정별 남은 권수·신청 막기·가족 중복 경고
+- `src/core/holdings.ts` 권별 상태 → 도서관별 상태(반납예정일, 권 식별자 bookKey/regNo), `routine.ts` 주간 신청(기본 화요일), `needby.ts` 수업일 → 신청일(수업 주 토요일의 N주 전 신청 요일, 기본 2주), `account.ts` 계정별 남은 권수·신청 막기·가족 중복 경고
+- `src/core/batch.ts` 여러 권 식별(점수: 제목·권차·부제·저자·출판사), `curriculum.ts` 커리큘럼 사진 표 복원(OCR 줄 위치), `academy.ts` 학원 커리큘럼 사이트 응답·차이·시즌 알림 날짜, `walkin.ts` 자동 신청 실패 시 직접 빌릴 곳
+- 학원 커리큘럼(`web/src/academy-*.ts`, APK 전용): '확인하기'를 눌렀을 때만 폰에서 사이트로 묻는다(매일 자동 조회 없음). 학생 이름·전화는 보관함 `msc:<id>` 에만, 백업·디버그·서버에 넣지 않는다
 - `src/sources/anyang-mypage.ts` 로그인 후 화면 파서(내 서재·신청 팝업·신청 결과). 실제 구조를 모르는 부분이라 머리글 이름으로 일반적으로 읽는다. 실제 화면과 다르면 fixture(가짜 값)를 실제 구조로 바꾸고 테스트부터 고친다
 - `web/src/library.ts` 앱(APK)에서만: 앱 안 로그인(InAppBrowser), 세션 쿠키 저장·교체(`android/.../SessionCookiesPlugin.java`), 네이티브 HTTP(CapacitorHttp, 0.8초 간격)로 내 서재 읽기·신청
 - `src/server/app.ts` Hono 라우트 (`/api/search`, `/api/availability`, `/api/config`). `worker.ts`(Workers), `node.ts`(내 PC)
 - `web/src/` 웹앱. `storage.ts` 의 `KeyValueStore`/`Repo` 를 거쳐서만 저장한다 (나중에 서버 동기화·IndexedDB 로 교체할 자리)
-- `config/*.json` 도서관·운영시간·휴관(출처 URL 포함)·작은도서관·처음 설정값(`pickup.json`: 수령처 귀인동(꿈드림), 수요일, 안양만)·규정. 규정이 바뀌면 `rules.json` 만 고친다. 처음 설정값은 기본값일 뿐 사용자가 앱에서 바꾼다
+- `config/*.json` 도서관·운영시간·휴관(출처 URL 포함)·작은도서관·처음 설정값(`pickup.json`: 수령처 귀인동(꿈드림), 화요일, 안양만)·규정. 규정이 바뀌면 `rules.json` 만 고친다. 처음 설정값은 기본값일 뿐 사용자가 앱에서 바꾼다
 
 ## 실행·테스트
 

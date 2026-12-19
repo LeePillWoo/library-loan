@@ -245,8 +245,13 @@ function dateHtml(card: Card, week: string | undefined): string {
 
 const LABEL: Record<Status, string> = { searching: '찾는 중', auto: '자동 선택', confirm: '확인 필요', none: '못 찾았어요' };
 
-function titleHtml(title: string): string {
+/** 사이트 제목의 띄어쓰기 다듬기: '( 생각학교 ) 초등 경제 교과서 . 1 , 시장 경제' → '(생각학교) 초등 경제 교과서. 1, 시장 경제' */
+export const tidyTitle = (t: string) =>
+  t.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\s+([.,:;])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+
+function titleHtml(raw: string): string {
   const { esc } = ctx;
+  const title = tidyTitle(raw);
   const vols = volumeNumbers(title);
   if (!vols.length) return esc(title);
   // 권차 숫자를 굵게 (제목 끝쪽의 숫자)
@@ -284,7 +289,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
   const chip = card.avail ? `<span class="bchip ${card.avail.tone}">${esc(card.avail.text)}</span>` : b?.isbn13 ? '<span class="bchip wait">안양 확인 중</span>' : '';
   const cands =
     card.ranked.length && (card.status === 'confirm' || card.expanded)
-      ? `<button class="link inline" data-b="toggle" data-k="${card.key}" aria-expanded="${card.expanded}">${card.expanded ? '후보 접기' : `후보 ${card.ranked.length}권 보기`}</button>
+      ? `<button class="link inline bcand-toggle" data-b="toggle" data-k="${card.key}" aria-expanded="${card.expanded}">${card.expanded ? '후보 접기' : `후보 ${card.ranked.length}권 보기`}</button>
         ${
           card.expanded
             ? `<ul class="bcands">${card.ranked
@@ -296,17 +301,17 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
             : ''
         }`
       : card.ranked.length > 1 && card.status === 'auto'
-        ? `<button class="link inline" data-b="toggle" data-k="${card.key}" aria-expanded="false">다른 책 고르기</button>`
+        ? `<button class="link inline bcand-toggle" data-b="toggle" data-k="${card.key}" aria-expanded="false">다른 책 고르기</button>`
         : '';
   const research =
     card.status === 'none' || (card.status === 'confirm' && card.expanded)
       ? `<form class="bresearch" data-b="research" data-k="${card.key}"><input name="q" value="${esc(e.title ?? e.raw)}" aria-label="다시 찾을 제목" /><button class="btn small">다시 찾기</button></form>`
       : '';
-  return `<li class="bcard ${card.status}${card.picked ? ' picked' : ''}" data-card="${card.key}">
+  return `<li class="bcard is-${card.status}${card.picked ? ' picked' : ''}" data-card="${card.key}">
     <div class="bcard-main">
       ${coverHtml(b?.thumbnail ?? card.cover, card.status)}
       <div class="bcard-text">
-        <span class="bstate ${card.status}">${card.picked ? '골랐어요' : LABEL[card.status]}</span>
+        <span class="bstate is-${card.status}">${card.picked ? '골랐어요' : LABEL[card.status]}</span>
         ${head}
         ${chip}
         ${card.reason && card.status !== 'auto' && !card.picked ? `<small class="meta">${esc(card.reason)}</small>` : ''}
@@ -319,7 +324,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
     <div class="bcard-tools">
       <button class="icon-btn" data-b="up" data-k="${card.key}" aria-label="위로" ${index === 0 ? 'disabled' : ''}>${icon('up')}</button>
       <button class="icon-btn" data-b="down" data-k="${card.key}" aria-label="아래로">${icon('down')}</button>
-      <button class="btn small ghost" data-b="remove" data-k="${card.key}">${card.status === 'auto' || card.picked ? '빼기' : '이 책 아님 · 빼기'}</button>
+      <button class="btn small ghost" data-b="remove" data-k="${card.key}">${card.status === 'auto' || card.picked ? '빼기' : '이 책 아님'}</button>
     </div>
   </li>`;
 }
@@ -349,7 +354,7 @@ export function renderBatch(view: HTMLElement, c: BatchCtx) {
   const visible = state.cards.filter((x) => !state.filter || x.removed || x.status === 'confirm' || x.status === 'none');
   const n = counts();
   view.innerHTML = `
-    <header class="page-head"><button class="icon-btn" data-b="back" aria-label="닫기">${icon('close')}</button><h1>${esc(state.src?.title ?? '여러 권 넣기')}</h1></header>
+    <header class="page-head"><h1>${esc(state.src?.title ?? '여러 권 넣기')}</h1><button class="icon-btn" data-b="back" aria-label="닫기">${icon('close')}</button></header>
     <div id="batch-head">${headHtml()}</div>
     <p class="meta">${esc(weekdayName(c.routineWeekday()))}요일 신청 · 수업 ${c.repo.settings().leadWeeks || 2}주 전 (설정에서 바꿔요)</p>
     <ul class="bcards">${visible.map((x) => cardHtml(x, weeks.get(x.key), state.cards.indexOf(x))).join('')}</ul>
@@ -490,7 +495,7 @@ function dateSheet(card: Card) {
   const opts = settingsPlan();
   const weeks = weeksFor(state.cards);
   ctx.openSheet(`<h2>언제 필요해요?</h2>
-    <p class="meta">${esc(card.book?.title ?? card.entry.title ?? card.entry.raw)}</p>
+    <p class="meta">${esc(tidyTitle(card.book?.title ?? card.entry.title ?? card.entry.raw))}</p>
     <p class="meta">수업일(토)을 고르면 ${esc(weekdayName(opts.applyWeekday))}요일 신청 · ${opts.leadWeeks}주 전으로 맞춰요</p>
     <div class="sat-grid">${sats
       .map((s) => {
@@ -553,7 +558,7 @@ function save(force: boolean) {
     const e = c.entry;
     const base: ReadingItem = {
       id: newId(),
-      title: c.book?.title ?? e.title ?? e.raw,
+      title: tidyTitle(c.book?.title ?? e.title ?? e.raw),
       order: order++,
       week: weeks.get(c.key) ?? null,
       needBy: c.needBy,

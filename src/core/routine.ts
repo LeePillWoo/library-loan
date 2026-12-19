@@ -1,4 +1,4 @@
-// 주간 신청 루틴 (기본: 매주 수요일). 이번 1차는 앱을 열면 카드로 보여주는 것까지.
+// 주간 신청 루틴 (기본: 매주 화요일). 이번 1차는 앱을 열면 카드로 보여주는 것까지.
 // 2차(APK): 서버 예약 실행(worker.ts scheduled) + 푸시 알림이 같은 함수를 쓴다.
 import { toIsoDate, weekdayName } from './libraries.ts';
 import { parseIso } from './quota.ts';

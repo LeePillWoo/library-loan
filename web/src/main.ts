@@ -15,7 +15,7 @@ import type { Notice, WatchItem } from '../../src/core/notify.ts';
 import { runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
-import { debugNote, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
@@ -81,6 +81,8 @@ const ICONS: Record<string, string> = {
   copy: 'M9 9h10v11H9zM5 15V4h10',
   barcode: 'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
 };
+/** 도서관 홈페이지 링크 표시: 앱에서는 앱 안에서 열림(화살표), 웹은 바깥 열기 */
+const siteIcon = () => (isNative() ? icon('arrow') : icon('external'));
 const icon = (name: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
 /** 콩이 한마디: 빈 화면·완료·실패에 짧게 한 줄 */
@@ -393,7 +395,7 @@ function homeHtml() {
     ${who}`;
 }
 
-// ---------- 주간 신청 카드 (기본 매주 수요일) ----------
+// ---------- 주간 신청 카드 (기본 매주 화요일) ----------
 interface RoutineRow {
   itemId: string;
   title: string;
@@ -589,7 +591,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     <p class="summary">${esc(summaryLine(a))}</p>
     ${allOnLoanKongi(a)}
     <section class="group">
-      <div class="group-head"><h3>안양</h3><span class="row"><a class="link" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">소장정보 ${icon('external')}</a>
+      <div class="group-head"><h3>안양</h3><span class="row"><a class="link" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">소장정보 ${siteIcon()}</a>
         <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></span></div>
       ${selectable.length > 1 ? `<p class="hint">${mode === 'reservation' ? '예약할' : '빌려 올'} 도서관을 눌러 고르세요</p>` : ''}
       <ul class="lib-list" ${selectable.length ? 'role="radiogroup" aria-label="책을 가져올 도서관"' : ''}>${anyangRows.map(row).join('') || '<li class="lib-row empty">내 도서관에 소장 정보가 없어요</li>'}</ul>
@@ -597,7 +599,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     </section>
     ${
       a.uiwangChecked
-        ? `<section class="group"><div class="group-head"><h3>의왕</h3>${a.links.uiwangSearch ? `<a class="link" href="${esc(a.links.uiwangSearch)}" target="_blank" rel="noopener">홈페이지 ${icon('external')}</a>` : ''}</div>
+        ? `<section class="group"><div class="group-head"><h3>의왕</h3>${a.links.uiwangSearch ? `<a class="link" href="${esc(a.links.uiwangSearch)}" target="_blank" rel="noopener">홈페이지 ${siteIcon()}</a>` : ''}</div>
             <ul class="lib-list">${uiwangRows.map(row).join('') || '<li class="lib-row empty">의왕 도서관에도 없어요</li>'}</ul>
             <p class="meta">의왕 책은 안양 상호대차로 못 받아요. 직접 가거나 책바다(유료)로 신청해요.</p></section>`
         : ''
@@ -688,7 +690,8 @@ function renderActionBar() {
 /** 웹: 홈페이지 검색 화면을 열고, 신청했으면 기록 */
 function openOnSite(kind: 'interloan' | 'reservation') {
   const a = search.availability!;
-  window.open(a.links.anyangSearch, '_blank', 'noopener');
+  if (isNative()) void openLibrarySite(a.links.anyangSearch);
+  else window.open(a.links.anyangSearch, '_blank', 'noopener');
   openSheet(`<h2>홈페이지에서 신청했나요?</h2>
     <p class="note">웹에서는 안양시 도서관 홈페이지를 열어 드려요. 로그인하고 ${kind === 'interloan' ? '상호대차' : '예약'} 버튼을 누른 뒤 여기서 기록해 두면 남은 권수를 챙겨 드려요. 앱(APK)에서는 앱 안에서 바로 신청돼요.</p>
     <div class="sheet-actions"><button class="btn" data-sheet="close">아직</button><button class="btn primary" data-sheet="record">신청함으로 기록</button></div>`);
@@ -1401,7 +1404,7 @@ function autoLoginSheet(id: string) {
   const acc = accounts().find((a) => a.id === id);
   if (!acc) return;
   openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인 켜기</h2></div></div>
-    <p class="note">도서관 로그인이 끊기면(보통 30분쯤) 앱이 이 정보로 다시 로그인해요. 수요일마다 로그인하지 않아도 돼요.</p>
+    <p class="note">도서관 로그인이 끊기면(보통 30분쯤) 앱이 이 정보로 다시 로그인해요. 신청하는 날마다 로그인하지 않아도 돼요.</p>
     <ul class="steps-list plain">
       <li>이 폰 안에서만 암호화해 둬요 (안드로이드 키스토어). 서버로 보내지 않고, 내보내기·문제 내용 복사에도 들어가지 않아요.</li>
       <li>끄거나 계정을 지우면 바로 지워져요.</li>
@@ -1660,7 +1663,7 @@ function autorunResultSheet(week: string) {
                 <small class="meta">${esc(r.reason ?? r.note)}</small>
                 ${r.guide ? `<p class="guide"><b>${esc(r.guide.text)}</b>${r.guide.detail ? `<small class="meta">${esc(r.guide.detail)}</small>` : ''}</p>` : ''}
                 ${r.retryTo ? `<small class="meta">다음 신청일(${md(r.retryTo)} 주)에 다시 시도해요</small>` : ''}
-                <div class="row wrap">${item ? `<button class="btn small" data-rr="retry" data-id="${esc(r.itemId)}">지금 다시 신청</button>` : ''}<a class="link inline" href="${esc(anyangSearchUrl(r.isbn13 ?? r.title))}" target="_blank" rel="noopener">홈페이지에서 보기 ${icon('external')}</a></div></li>`;
+                <div class="row wrap">${item ? `<button class="btn small" data-rr="retry" data-id="${esc(r.itemId)}">지금 다시 신청</button>` : ''}<a class="link inline" href="${esc(anyangSearchUrl(r.isbn13 ?? r.title))}" target="_blank" rel="noopener">홈페이지에서 보기 ${siteIcon()}</a></div></li>`;
             })
             .join('')}</ul>`
         : ''
@@ -1799,7 +1802,7 @@ function accountsHtml(): string {
       <div class="row wrap">
         ${acc.sessionState === 'ok' ? `<button class="btn small" data-acc="refresh" data-id="${acc.id}" ${busy ? 'disabled' : ''}>${icon('refresh')} ${busy ? '읽는 중' : '내 서재 다시 읽기'}</button>` : `<button class="btn small primary" data-acc="login" data-id="${acc.id}">도서관 로그인</button>`}
       </div>
-      ${acc.sessionState === 'ok' ? `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${icon('external')}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${icon('external')}</button></div>` : ''}
+      ${acc.sessionState === 'ok' ? `<div class="row wrap"><button class="link inline" data-acc="site-interloans" data-id="${acc.id}">홈페이지 상호대차 조회·취소 ${siteIcon()}</button><button class="link inline" data-acc="site-reservations" data-id="${acc.id}">예약 현황 ${siteIcon()}</button></div>` : ''}
       <label class="auto-login sw">
         <span>자동 로그인<small class="meta">${acc.autoLogin ? '로그인이 끊기면 앱이 다시 로그인해요' : '켜면 로그인이 끊겨도 다시 안 해도 돼요'}</small></span>
         <input type="checkbox" role="switch" class="switch" data-acc-sw="${acc.autoLogin ? 'auto-off' : 'auto-on'}" data-id="${acc.id}" ${acc.autoLogin ? 'checked' : ''} />
@@ -1864,7 +1867,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   const sec = (key: keyof typeof pages, title: string, items: string[], empty: string) =>
     st.unreadable?.includes(key) && !items.length
       ? `<section class="group"><div class="group-head"><h3>${title}</h3></div>
-          <ul class="lib-list"><li class="lib-row empty">목록을 읽지 못했어요 <button class="link inline" data-acc="${pages[key]}" data-id="${acc.id}">홈페이지에서 보기 ${icon('external')}</button></li></ul></section>`
+          <ul class="lib-list"><li class="lib-row empty">목록을 읽지 못했어요 <button class="link inline" data-acc="${pages[key]}" data-id="${acc.id}">홈페이지에서 보기 ${siteIcon()}</button></li></ul></section>`
       : `<section class="group"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
           <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${empty}</li>`}</ul></section>`;
   // 앱에서 방금 신청했는데 홈페이지 목록에 아직 없는 책 (최근 7일)
@@ -2562,6 +2565,41 @@ async function debugSheet() {
 
 // ---------- 시작 ----------
 // 기본 details의 키보드 조작과 접힌 본문의 탭 제외를 유지한다.
+/**
+ * 앱(APK)에서 도서관 홈페이지 링크는 모두 앱 안 브라우저로 연다 (바깥 브라우저는 로그인이 안 이어짐).
+ * 안양: 지금 계정 쿠키를 심고, 로그인 화면으로 넘어가면 자동 재로그인 뒤 다시 연다(openInApp). 의왕 등: 같은 옵션으로 열기만.
+ */
+const LIBRARY_HOSTS = /(^|\.)(anyang\.go\.kr|uwlib\.or\.kr|uiwang\.go\.kr)$/;
+async function openLibrarySite(url: string) {
+  try {
+    const u = new URL(url);
+    const acc = activeAccount();
+    if (u.host === 'lib.anyang.go.kr' && acc && (acc.sessionState === 'ok' || acc.autoLogin)) await openInApp(acc, url);
+    else await openPlainInApp(url);
+  } catch (e) {
+    if (e instanceof SessionExpired) toast(`다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`);
+    else toast(`열지 못했어요: ${(e as Error).message}`);
+  }
+}
+if (isNative())
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const a = ev.target instanceof Element ? ev.target.closest<HTMLAnchorElement>('a[href^="http"]') : null;
+      if (!a) return;
+      let host = '';
+      try {
+        host = new URL(a.href).host;
+      } catch {
+        return;
+      }
+      if (!LIBRARY_HOSTS.test(host)) return;
+      ev.preventDefault();
+      void openLibrarySite(a.href);
+    },
+    true,
+  );
+
 const pageView = $('#view');
 pageView.addEventListener('click', (event) => {
   const header = event.target instanceof Element ? event.target.closest('summary') : null;
