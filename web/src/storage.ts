@@ -402,6 +402,14 @@ export class Repo {
     this.savePurpleAccounts(this.purpleAccounts().map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }
   /** 퍼플 추천 주별 결과 (책·소장만, 학생 정보 없음). 이 폰에만, 백업에 넣지 않음 */
+  /** 최근 보여 준 콩이 인사 (최신 먼저, 같은 문구 반복 막기) */
+  greetRecent(): string[] {
+    return this.store.get<string[]>('greet-recent') ?? [];
+  }
+  saveGreetRecent(list: string[]) {
+    this.store.set('greet-recent', list);
+  }
+
   purpleWeeks(): PurpleWeek[] {
     return this.store.get<PurpleWeek[]>('purple-weeks') ?? [];
   }
