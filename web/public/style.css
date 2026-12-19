@@ -2,6 +2,10 @@
    방향: 상큼한 파스텔, 메인은 민트 한 가지(상단 배너, 버튼은 진한 민트), 보조 레몬·코랄, 큼직한 둥근 카드, 마스코트 토끼 '콩이'.
    제목만 둥근 글꼴(Jua), 본문은 기본 글꼴. 상태는 칩(대출가능 민트, 대출중 피치, 없음 회색). */
 :root {
+  /* 시스템 바(상태바·내비게이션 바) 여백. 앱(APK)은 Capacitor SystemBars(insetsHandling: css)가 --safe-area-inset-* 를 넣어 준다.
+     안드로이드 WebView 의 env() 가 0 으로 오는 경우가 있어 그 값을 먼저 쓰고, 없으면 env() */
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   /* 메인: 상큼한 민트 한 가지(상단 배너), 진한 민트(버튼·링크, 흰 글자 대비 AA). 보조: 레몬, 코랄. 바탕은 거의 흰색 */
   --bg: #f6faf8;
   --surface: #ffffff;
@@ -56,10 +60,10 @@ a { color: var(--accent); }
 .view {
   max-width: 560px;
   margin: 0 auto;
-  padding: 0 16px calc(var(--tab-h) + 32px + env(safe-area-inset-bottom));
+  padding: 0 16px calc(var(--tab-h) + 32px + var(--sab));
 }
-body.has-action .view { padding-bottom: calc(var(--tab-h) + var(--action-h) + 32px + env(safe-area-inset-bottom)); }
-.page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px 18px; padding: calc(24px + env(safe-area-inset-top)) 20px 20px; background: var(--main); color: var(--main-ink); border-radius: 0 0 28px 28px; }
+body.has-action .view { padding-bottom: calc(var(--tab-h) + var(--action-h) + 32px + var(--sab)); }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px 18px; padding: calc(24px + var(--sat)) 20px 20px; background: var(--main); color: var(--main-ink); border-radius: 0 0 28px 28px; }
 .page-head .meta { color: #24564a; font-weight: 500; }
 
 .note { color: var(--text-2); font-size: 0.9375rem; margin: 12px 0; }
@@ -111,7 +115,7 @@ input:not([type='checkbox']), select {
 .search-bar .btn { min-height: 44px; padding: 0 18px; border-radius: 16px; flex: none; }
 
 /* 상단 배너: 메인 컬러 한 가지 */
-.hero { background: var(--main); color: var(--main-ink); margin: 0 -16px 8px; padding: calc(12px + env(safe-area-inset-top)) 20px 20px; border-radius: 0 0 32px 32px; position: relative; overflow: hidden; }
+.hero { background: var(--main); color: var(--main-ink); margin: 0 -16px 8px; padding: calc(12px + var(--sat)) 20px 20px; border-radius: 0 0 32px 32px; position: relative; overflow: hidden; }
 .hero.home::after { content: ''; position: absolute; right: 12px; bottom: 62px; width: clamp(112px, 32vw, 132px); aspect-ratio: 1; border-radius: 50%; background: #c4f6df; pointer-events: none; }
 .hero-top { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
 .brand { font-size: 1.25rem; }
@@ -232,7 +236,7 @@ input:not([type='checkbox']), select {
 /* 하단 고정 신청 버튼 (탭바 바로 위) */
 .action-bar {
   position: fixed; left: 0; right: 0; z-index: 9;
-  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
+  bottom: calc(var(--tab-h) + var(--sab));
   padding: 4px 16px 10px; background: var(--surface); border-radius: 24px 24px 0 0; box-shadow: 0 -6px 20px rgba(20, 80, 65, 0.08);
 }
 .action-bar[hidden] { display: none; }
@@ -315,7 +319,7 @@ details > summary h3 { display: inline; }
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
   display: grid; grid-template-columns: repeat(5, 1fr);
-  height: calc(var(--tab-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+  height: calc(var(--tab-h) + var(--sab)); padding-bottom: var(--sab);
   background: var(--surface); box-shadow: 0 -2px 12px rgba(20, 80, 65, 0.08);
 }
 .tab { display: grid; place-items: center; align-content: center; gap: 2px; text-decoration: none; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
@@ -338,7 +342,7 @@ details > summary h3 { display: inline; }
 .confirm > div:last-child { border-bottom: 0 !important; }
 .sheet[open] { animation: sheet-in 0.22s var(--ease); }
 @keyframes sheet-in { from { transform: translateY(16px); opacity: 0; } }
-.sheet-body { padding: 20px calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; max-height: 92vh; }
+.sheet-body { padding: 20px 16px calc(20px + var(--sab)); overflow-y: auto; max-height: calc(92vh - var(--sat)); }
 .sheet h2 { margin-bottom: 12px; }
 .confirm { margin: 0 0 8px; border-top: 1px solid var(--line); }
 .confirm > div { display: grid; grid-template-columns: 26% minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
@@ -356,11 +360,11 @@ details > summary h3 { display: inline; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 16px; }
 
 .toast {
-  position: fixed; left: 50%; bottom: calc(var(--tab-h) + 16px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px);
+  position: fixed; left: 50%; bottom: calc(var(--tab-h) + 16px + var(--sab)); transform: translate(-50%, 8px);
   background: var(--text); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 0.875rem; z-index: 20;
   opacity: 0; pointer-events: none; transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); max-width: calc(100vw - 32px);
 }
-body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + env(safe-area-inset-bottom)); }
+body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + var(--sab)); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -561,7 +565,7 @@ html:has(.sheet[open]) { overflow: hidden; }
 .library-head { flex-wrap: wrap; margin-bottom: 8px; }
 .library-head .btn:not(.primary) { color: var(--mint); border-color: transparent; background: var(--mint-weak); }
 .ordering .library-head {
-  position: sticky; top: env(safe-area-inset-top); z-index: 1;
+  position: sticky; top: var(--sat); z-index: 1;
   background: var(--bg); padding: 6px 0;
 }
 .order-row {
@@ -572,7 +576,7 @@ html:has(.sheet[open]) { overflow: hidden; }
 .order-row .num { width: 2ch; margin-right: 4px; text-align: center; font-weight: 700; color: var(--mint); }
 .order-row .icon-btn {
   flex: none; color: var(--mint); background: var(--mint-weak); border: none;
-  scroll-margin-block: calc(3rem + 28px + env(safe-area-inset-top)) calc(var(--tab-h) + 16px + env(safe-area-inset-bottom));
+  scroll-margin-block: calc(3rem + 28px + var(--sat)) calc(var(--tab-h) + 16px + var(--sab));
 }
 .order-row .icon-btn:disabled { color: #84968f; background: #f3f6f5; cursor: default; }
 .order-row .i { width: 21px; height: 21px; stroke-width: 2; transform: rotate(90deg); }
@@ -620,7 +624,7 @@ input.switch:disabled { opacity: .45; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) { input.switch, input.switch::before { transition: none; } }
 
 /* ---------- 여러 권 넣기: 책 카드 (0.3.30) ---------- */
-body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + env(safe-area-inset-bottom)); }
+body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + var(--sab)); }
 .bsummary { margin: 0 0 8px; font-weight: 600; }
 .bper { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--text-2); }
 .bper input { width: 56px; min-height: 44px; text-align: center; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); }
@@ -663,7 +667,7 @@ body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + env(safe-area-
 .bcard-tools .btn { flex: none; }
 .bcand-toggle { justify-self: start; }
 .bcard-tools .icon-btn { background: #f5f8f7; border-color: transparent; }
-.batch-bar { position: fixed; left: 0; right: 0; z-index: 9; bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); padding: 10px 16px; background: var(--surface); border-radius: 24px 24px 0 0; box-shadow: 0 -6px 20px rgba(20, 80, 65, 0.08); }
+.batch-bar { position: fixed; left: 0; right: 0; z-index: 9; bottom: calc(var(--tab-h) + var(--sab)); padding: 10px 16px; background: var(--surface); border-radius: 24px 24px 0 0; box-shadow: 0 -6px 20px rgba(20, 80, 65, 0.08); }
 .batch-bar .btn { width: 100%; max-width: 528px; margin: 0 auto; display: flex; justify-content: center; min-height: 52px; }
 .sat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin: 8px 0; }
 .sat-grid .chip { display: grid; justify-items: start; height: auto; padding: 6px 12px; white-space: normal; }

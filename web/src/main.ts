@@ -1830,11 +1830,21 @@ function renderRecords(view: HTMLElement) {
     ${missedRunHtml()}
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
+    ${waitingHtml()}
     ${applyLogHtml()}
     ${manualRecordsHtml()}`;
   bindAccounts(view);
   bindManualRecords(view);
   bindNotices(view);
+  view.querySelectorAll<HTMLElement>('[data-unwatch]').forEach((b) => {
+    b.onclick = () => {
+      repo.saveWatch(repo.watch().filter((w) => w.isbn13 !== b.dataset.unwatch));
+      render();
+    };
+  });
+  view.querySelectorAll<HTMLElement>('[data-wfind]').forEach((b) => {
+    b.onclick = () => searchFor({ title: b.dataset.title ?? '', isbn13: b.dataset.wfind || null });
+  });
   bindPullRefresh();
   // 본 알림은 읽음으로 (이번 화면에선 새 알림 표시를 그대로 둔다)
   if (notices.some((n) => !n.read)) {
@@ -2317,6 +2327,25 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
   } finally {
     render();
   }
+}
+
+/**
+ * 반납 기다리는 책 (감시 목록 합침): 읽을 목록 책은 자동(반납예정일 뒤 다시 확인해서 신청),
+ * 다른 책은 '반납되면 알려줘'로 손수 넣은 것 (대출가능해지면 알림만).
+ */
+function waitingHtml(): string {
+  const t = today();
+  const auto = repo.readingList().filter((i) => !i.done && i.recheck && i.recheck.state !== 'available');
+  const manual = repo.watch().filter((w) => !w.notifiedAt && !auto.some((i) => i.isbn13 === w.isbn13));
+  if (!auto.length && !manual.length) return '';
+  const rows = [
+    ...auto.map((i) => `<li class="lib-row"><span class="lib-name">${esc(i.title)}</span><span class="lib-state ok">자동</span><span class="lib-sub">${esc(recheckLine(i.recheck, t) ?? '')}${i.needBy ? ` · 수업 ${md(i.needBy)}` : ''}</span></li>`),
+    ...manual.map((w) => `<li class="lib-row"><span class="lib-name">${esc(w.title)}</span><span class="lib-state none">알림만</span><span class="lib-sub">대출가능해지면 알려 드려요 · ${md(w.addedAt.slice(0, 10))} 넣음</span>
+      <span class="row"><button class="link inline lib-act" data-wfind="${esc(w.isbn13)}" data-title="${esc(w.title)}">지금 보기</button><button class="link inline lib-act" data-unwatch="${esc(w.isbn13)}">그만 기다리기</button></span></li>`),
+  ];
+  return `<section class="group"><div class="group-head"><h3>반납 기다리는 책</h3><span class="meta num">${rows.length}</span></div>
+    <p class="meta">읽을 목록 책은 반납예정일 다음 날부터 다시 확인해서 신청하고, 다른 책은 대출가능해지면 알려 드려요</p>
+    <ul class="lib-list">${rows.join('')}</ul></section>`;
 }
 
 function applyLogHtml(): string {
