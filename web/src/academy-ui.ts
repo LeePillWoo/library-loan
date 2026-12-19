@@ -95,9 +95,9 @@ export function academyHtml(): string {
     ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">학생 이름과 부모님 전화번호로 학원 커리큘럼을 읽어 와 수업일에 맞춰 신청일을 정해요. 이름·번호는 이 폰 보관함에만 둬요</p>'}
     ${list.length && !weeks.length && !checking.size ? emptyShelf('지금 확인하기를 누르면 수업 주차별 책이 보여요') : ''}
     ${weeks.map(mscWeekHtml).join('')}`;
-  return `<section class="card academy">
-    <div class="row-between"><h2>학원</h2><a class="link inline" href="#settings?view=accounts">로그인 관리 ${icon('chevron')}</a></div>
+  return `<section class="card academy" aria-label="학원">
     ${segTabsHtml({ label: '학원', tabs: [{ id: 'msc', name: 'MSC' }, { id: 'purple', name: '퍼플' }], current: tab, attr: 'ac-tab', panelId: 'ac-panel', body, esc })}
+    <div class="academy-foot"><a class="link inline" href="#settings?view=accounts">로그인 관리 ${icon('chevron')}</a></div>
   </section>`;
 }
 let tab: 'msc' | 'purple' | null = null;

@@ -135,7 +135,7 @@ await printPreview('[data-pp="print"]', 'print-purple');
 // MSC 탭: 가짜 학생 1명(이름 없음) + 학원 책 + 책 없는 주
 // tsx 가 함수에 __name 을 끼워 넣어 브라우저에서 깨지므로 문자열로 넘긴다
 await page.evaluate(`(() => {
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
   const sat = (n) => {
     const d = new Date();
     d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7) + 7 * n);
