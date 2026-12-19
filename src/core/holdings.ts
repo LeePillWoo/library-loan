@@ -1,0 +1,38 @@
+import { LIBRARIES, libraryBySiteName, toIsoDate } from './libraries.ts';
+import type { City, Library, LibraryHolding } from './types.ts';
+
+export interface Copy {
+  library: string;
+  state: 'available' | 'onLoan' | 'unavailable';
+  dueDate: string | null;
+}
+
+/** 설정에 없는 도서관 이름이 나오면 이 접두어로 id 를 만든다 (화면엔 이름만) */
+export const UNLISTED = 'unlisted:';
+
+/**
+ * 홈페이지의 권별 상태 → 도서관별 상태.
+ * 한 권이라도 대출가능 → available, 아니면 대출중 권이 있으면 onLoan(다가오는 가장 빠른 반납예정일), 나머지는 unavailable.
+ * 그 도시의 소장 검색 대상 도서관 중 한 권도 없으면 notOwned.
+ */
+export function aggregateCopies(copies: Copy[], city: City, libs: Library[] = LIBRARIES, todayIso: string = toIsoDate(new Date())): LibraryHolding[] {
+  const byId = new Map<string, Copy[]>();
+  for (const c of copies) {
+    const id = libraryBySiteName(c.library, city, libs)?.id ?? `${UNLISTED}${c.library}`;
+    byId.set(id, [...(byId.get(id) ?? []), c]);
+  }
+  const searchable = libs.filter((l) => l.city === city && (l.city === 'uiwang' || l.kind !== 'small'));
+  const out: LibraryHolding[] = searchable.map((l) => holdingFor(l.id, byId.get(l.id) ?? [], todayIso));
+  for (const [id, cs] of byId) if (id.startsWith(UNLISTED)) out.push(holdingFor(id, cs, todayIso));
+  return out;
+}
+
+function holdingFor(libraryId: string, cs: Copy[], todayIso: string): LibraryHolding {
+  if (!cs.length) return { libraryId, state: 'notOwned', copies: 0, availableCopies: 0 };
+  const available = cs.filter((c) => c.state === 'available').length;
+  const dues = cs.filter((c) => c.state === 'onLoan' && c.dueDate).map((c) => c.dueDate!).sort();
+  const state = available ? 'available' : cs.some((c) => c.state === 'onLoan') ? 'onLoan' : 'unavailable';
+  // 이미 지난(연체) 반납예정일보다 앞으로 올 날짜를 먼저 보여준다. 모두 지났으면 가장 이른 날짜(연체)
+  const upcoming = dues.find((d) => d >= todayIso);
+  return { libraryId, state, copies: cs.length, availableCopies: available, earliestDue: upcoming ?? dues[0] ?? null };
+}

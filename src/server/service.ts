@@ -1,80 +1,165 @@
 import { decideAdvice } from '../core/advice.ts';
-import { LIBRARIES } from '../core/libraries.ts';
+import { aggregateCopies } from '../core/holdings.ts';
+import { PUBLIC_LIBRARIES, isTemporarilyClosed, libraryById } from '../core/libraries.ts';
 import { resolvePickup } from '../core/pickup.ts';
-import type { AvailabilityResult, BookCandidate, Library, LibraryHolding } from '../core/types.ts';
+import type { AvailabilityResult, BookCandidate, Library, LibraryHolding, SourceName } from '../core/types.ts';
 import { LINKS, anyangSearchUrl, toIsbn13 } from '../core/urls.ts';
-import { data4libraryHoldings, data4librarySearch, isMock, kakaoSearch, type BookSearch, type Env, type HoldingLookup } from '../sources/index.ts';
+import { anyangClient, type AnyangBook } from '../sources/anyang.ts';
+import { normTitle } from '../sources/html.ts';
+import { data4libraryHoldings, isMock, kakaoSearch, type Env, type HoldingLookup } from '../sources/index.ts';
 import { mockHoldings, mockSearch } from '../sources/mock.ts';
+import { TtlCache } from '../sources/polite.ts';
+import { matchesBook, uiwangClient, uiwangSearchUrl } from '../sources/uiwang.ts';
 
-export function pickSources(env: Env): { search: BookSearch; holdings: HoldingLookup } {
-  const mock = isMock(env);
-  const search = mock.book
-    ? mockSearch
-    : env.KAKAO_REST_API_KEY
-      ? kakaoSearch(env.KAKAO_REST_API_KEY)
-      : data4librarySearch(env.DATA4LIBRARY_AUTH_KEY!);
-  const holdings = mock.holdings ? mockHoldings : data4libraryHoldings(env.DATA4LIBRARY_AUTH_KEY!);
-  return { search, holdings };
-}
+// 도서관 사이트 요청을 줄이기 위한 캐시. 검색 결과는 길게, 대출상태는 짧게.
+const searchCache = new TtlCache<{ total: number; items: AnyangBook[] }>(60 * 60 * 1000);
+const holdingsCache = new TtlCache<{ holdings: LibraryHolding[]; title: string | null; authors: string[] }>(10 * 60 * 1000);
+const uiwangCache = new TtlCache<LibraryHolding[]>(10 * 60 * 1000);
 
+const anyang = anyangClient();
+const uiwang = uiwangClient();
+
+// ---------- 책 검색 ----------
 export async function searchBooks(env: Env, query: string): Promise<{ source: string; candidates: BookCandidate[] }> {
-  const { search } = pickSources(env);
-  const candidates = await search.search(query);
-  return { source: search.name, candidates };
+  if (isMock(env)) return { source: 'mock', candidates: await mockSearch.search(query) };
+  if (env.KAKAO_REST_API_KEY) return { source: 'kakao', candidates: await kakaoSearch(env.KAKAO_REST_API_KEY).search(query) };
+  const r = await searchCache.wrap(`q:${query}`, () => anyang.search(query));
+  const seen = new Set<string>();
+  const candidates: BookCandidate[] = [];
+  for (const b of r.items) {
+    const key = b.isbn13 ?? `${b.title}|${b.publisher}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    candidates.push({ title: b.title, authors: b.authors, publisher: b.publisher, isbn13: b.isbn13, isbn10: null, thumbnail: b.thumbnail, year: b.year });
+  }
+  return { source: 'site', candidates };
 }
 
-// 정보나루는 전날 기준 데이터라 짧게 캐시해도 손해가 없다 (하루 500회 한도 절약)
-const CACHE_TTL_MS = 30 * 60 * 1000;
-const cache = new Map<string, { at: number; holdings: LibraryHolding[] }>();
+// ---------- 소장·대출 상태 ----------
+export interface AvailabilityQuery {
+  isbn: string;
+  title?: string | null;
+  authors?: string[];
+  pickupId?: string | null;
+  savedPickupId?: string | null;
+  /** 사용자가 의왕 도서관을 '내 도서관'에 넣었으면 항상 의왕도 조회 */
+  includeUiwang?: boolean;
+}
 
-export async function lookupHoldings(
-  holdings: HoldingLookup,
-  isbn13: string,
-  libs: Library[] = LIBRARIES,
-  now = Date.now(),
-): Promise<LibraryHolding[]> {
-  const key = `${holdings.name}:${isbn13}`;
-  const hit = cache.get(key);
-  if (hit && now - hit.at < CACHE_TTL_MS) return hit.holdings;
-  const result = await Promise.all(
+export async function checkAvailability(env: Env, q: AvailabilityQuery): Promise<AvailabilityResult & { pickupDecision: ReturnType<typeof resolvePickup> }> {
+  const isbn13 = toIsbn13(q.isbn);
+  if (!isbn13) throw new BadRequest('ISBN 형식이 아니에요');
+  const caveats: string[] = [];
+  let holdings: LibraryHolding[];
+  let source: SourceName;
+  let title = q.title ?? null;
+  let uiwangChecked = false;
+
+  if (isMock(env)) {
+    source = 'mock';
+    holdings = await lookupEach(mockHoldings, isbn13, searchableLibraries());
+    uiwangChecked = true;
+    caveats.push('샘플 데이터예요 (MOCK=1). 실제 소장 정보가 아닙니다.');
+  } else if (env.HOLDINGS_SOURCE === 'data4library' && env.DATA4LIBRARY_AUTH_KEY) {
+    source = 'data4library';
+    holdings = await lookupEach(data4libraryHoldings(env.DATA4LIBRARY_AUTH_KEY), isbn13, searchableLibraries());
+    uiwangChecked = true;
+    caveats.push('정보나루는 보통 전날 기준이에요. 신청 직전 홈페이지에서 다시 확인하세요.');
+  } else {
+    source = 'site';
+    const r = await siteAvailability(isbn13, { title, authors: q.authors ?? [] }, !!q.includeUiwang);
+    holdings = r.holdings;
+    title = r.title;
+    uiwangChecked = r.uiwangChecked;
+    caveats.push(...r.caveats);
+    caveats.push('도서관 홈페이지 실시간 정보예요 (최대 10분 캐시). 신청 화면에서 한 번 더 확인하세요.');
+  }
+
+  const pickupDecision = resolvePickup({ requestedId: q.pickupId, savedDefaultId: q.savedPickupId });
+  const advice = decideAdvice(holdings, pickupDecision.pickupId);
+  if (holdings.some((h) => h.state === 'unknown')) caveats.push('일부 도서관은 조회하지 못했어요.');
+  return {
+    isbn13,
+    title,
+    holdings,
+    uiwangChecked,
+    advice,
+    pickupId: pickupDecision.pickupId,
+    pickupDecision,
+    links: {
+      anyangSearch: anyangSearchUrl(isbn13),
+      uiwangSearch: title ? uiwangSearchUrl(title) : null,
+      wishBook: LINKS.anyangWishBook,
+      chaekbada: LINKS.chaekbada,
+    },
+    source,
+    checkedAt: new Date().toISOString(),
+    caveats,
+  };
+}
+
+/** 소장 검색 대상: 공공도서관(안양 작은도서관은 검색에 안 나오는 수령처 전용) */
+function searchableLibraries(): Library[] {
+  return PUBLIC_LIBRARIES;
+}
+
+async function siteAvailability(isbn13: string, hint: { title: string | null; authors: string[] }, includeUiwang: boolean) {
+  const caveats: string[] = [];
+  let title = hint.title;
+  let authors = hint.authors;
+  let anyangHoldings: LibraryHolding[];
+  try {
+    const hit = await holdingsCache.wrap(`a:${isbn13}`, async () => {
+      const r = await searchCache.wrap(`q:${isbn13}`, () => anyang.search(isbn13));
+      let book = r.items.find((i) => i.isbn13 === isbn13) ?? r.items[0];
+      if (!book && hint.title) {
+        // 같은 책 다른 판: 제목으로 다시 찾는다
+        const r2 = await searchCache.wrap(`q:${hint.title}`, () => anyang.search(hint.title!.split(/\s:\s/)[0]!));
+        book = r2.items.find((i) => normTitle(i.title) === normTitle(hint.title!) && (!hint.authors[0] || i.authors.join(' ').includes(hint.authors[0])));
+      }
+      const copies = book ? await anyang.holdings(book) : [];
+      return { holdings: aggregateCopies(copies, 'anyang'), title: book?.title ?? null, authors: book?.authors ?? [] };
+    });
+    anyangHoldings = hit.holdings;
+    title ??= hit.title;
+    if (!authors.length) authors = hit.authors;
+  } catch (e) {
+    caveats.push(`안양 도서관 조회 실패: ${(e as Error).message}`);
+    anyangHoldings = searchableLibraries()
+      .filter((l) => l.city === 'anyang')
+      .map((l) => ({ libraryId: l.id, state: 'unknown' as const }));
+  }
+
+  const anyangAvailable = anyangHoldings.some((h) => {
+    const l = libraryById(h.libraryId);
+    return h.state === 'available' && l && !isTemporarilyClosed(l);
+  });
+  let uiwangHoldings: LibraryHolding[] = [];
+  let uiwangChecked = false;
+  if ((includeUiwang || !anyangAvailable) && title) {
+    try {
+      uiwangHoldings = await uiwangCache.wrap(`u:${isbn13}`, async () => {
+        const r = await uiwang.search(title!);
+        return aggregateCopies(r.items.filter((c) => matchesBook(c, { title: title!, authors, isbn13 })), 'uiwang');
+      });
+      uiwangChecked = true;
+    } catch (e) {
+      caveats.push(`의왕 도서관 조회 실패: ${(e as Error).message}`);
+    }
+  }
+  return { holdings: [...anyangHoldings, ...uiwangHoldings], title, uiwangChecked, caveats };
+}
+
+async function lookupEach(source: HoldingLookup, isbn13: string, libs: Library[]): Promise<LibraryHolding[]> {
+  return Promise.all(
     libs.map(async (lib) => {
       try {
-        const r = await holdings.lookup(lib, isbn13);
-        return { libraryId: lib.id, ...r };
+        return { libraryId: lib.id, ...(await source.lookup(lib, isbn13)) };
       } catch (e) {
         return { libraryId: lib.id, state: 'unknown' as const, note: (e as Error).message };
       }
     }),
   );
-  if (!result.every((r) => r.state === 'unknown')) cache.set(key, { at: now, holdings: result });
-  return result;
-}
-
-export async function checkAvailability(
-  env: Env,
-  isbnInput: string,
-  pickup: { requestedId?: string | null; savedDefaultId?: string | null },
-): Promise<AvailabilityResult & { pickupDecision: ReturnType<typeof resolvePickup> }> {
-  const isbn13 = toIsbn13(isbnInput);
-  if (!isbn13) throw new BadRequest('ISBN 형식이 아니에요');
-  const { holdings: source } = pickSources(env);
-  const holdings = await lookupHoldings(source, isbn13);
-  const pickupDecision = resolvePickup(pickup);
-  const advice = decideAdvice(holdings, pickupDecision.pickupId);
-  const caveats = ['정보나루는 보통 전날 기준이에요. 신청 직전 도서관 홈페이지에서 실시간 상태를 다시 확인하세요.'];
-  if (source.name === 'mock') caveats.unshift('샘플 데이터예요 (정보나루 키 없음). 실제 소장 정보가 아닙니다.');
-  if (holdings.some((h) => h.state === 'unknown')) caveats.push('일부 도서관은 조회하지 못했어요 (도서관 코드 미설정 등).');
-  if (pickupDecision.provisional) caveats.push('수령처가 임시 기본값이에요. 설정에서 바꿀 수 있어요.');
-  return {
-    isbn13,
-    holdings,
-    advice,
-    pickupId: pickupDecision.pickupId,
-    pickupDecision,
-    links: { anyangSearch: anyangSearchUrl(isbn13), wishBook: LINKS.anyangWishBook, chaekbada: LINKS.chaekbada },
-    source: source.name,
-    caveats,
-  };
 }
 
 export class BadRequest extends Error {}

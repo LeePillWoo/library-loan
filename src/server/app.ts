@@ -30,17 +30,26 @@ export function createApp() {
   });
 
   app.get('/api/availability', async (c) => {
-    const isbn = c.req.query('isbn') ?? '';
-    const result = await checkAvailability(c.env, isbn, {
-      requestedId: c.req.query('pickup'),
-      savedDefaultId: c.req.query('savedPickup'),
+    const result = await checkAvailability(c.env, {
+      isbn: c.req.query('isbn') ?? '',
+      title: c.req.query('title'),
+      authors: (c.req.query('authors') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      pickupId: c.req.query('pickup'),
+      savedPickupId: c.req.query('savedPickup'),
+      includeUiwang: c.req.query('uiwang') === '1',
     });
     return c.json(result);
   });
 
   /** 도서관 목록·수령처 기본값·규정·링크 (앱이 처음 켜질 때 받아 둠) */
   app.get('/api/config', (c) =>
-    c.json({ libraries: LIBRARIES, pickup: PICKUP_CONFIG, rules: RULES, links: LINKS, mock: isMock(c.env) }),
+    c.json({
+      libraries: LIBRARIES,
+      pickup: PICKUP_CONFIG,
+      rules: RULES,
+      links: LINKS,
+      source: isMock(c.env) ? 'mock' : c.env.HOLDINGS_SOURCE === 'data4library' && c.env.DATA4LIBRARY_AUTH_KEY ? 'data4library' : 'site',
+    }),
   );
 
   // 2차 기능 자리: /api/watch (감시 목록), /api/routines (루틴), /mcp (MCP 서버) — 이번엔 만들지 않음

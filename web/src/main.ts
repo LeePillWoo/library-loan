@@ -1,12 +1,13 @@
 // 웹앱 진입점. 화면 5개(검색·읽을 목록·내 신청·도서관·설정)를 하단 탭으로 오간다.
 // 원칙: 신청 버튼은 사용자가 도서관 홈페이지에서 직접 누른다. 앱은 그 화면을 열어 주고 기록만 돕는다.
-import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate } from '../../src/core/libraries.ts';
+import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
+import { booksForWeek, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, computeQuota, recordDates, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
 import { groupByWeek, moveItem, nextOrder, renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
-import type { Advice, BookCandidate, HoldingState, Library } from '../../src/core/types.ts';
-import { LINKS } from '../../src/core/urls.ts';
+import type { Advice, BookCandidate, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
+import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 
@@ -18,7 +19,7 @@ const FALLBACK_CONFIG: AppConfig = {
   pickup: PICKUP_CONFIG,
   rules: RULES,
   links: LINKS,
-  mock: { book: true, holdings: true },
+  source: 'site',
 };
 let config: AppConfig = repo.cachedConfig<AppConfig>() ?? FALLBACK_CONFIG;
 let serverOk: boolean | null = null;
@@ -29,7 +30,10 @@ const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const libs = () => config.libraries;
 const lib = (id: string | null | undefined) => libs().find((l) => l.id === id);
-const libName = (id: string | null | undefined) => lib(id)?.name ?? id ?? '-';
+const libName = (id: string | null | undefined) => lib(id)?.name ?? id?.replace(/^unlisted:/, '') ?? '-';
+/** 소장 검색 대상(별표로 고르는 도서관): 공공도서관 + 의왕. 안양 작은도서관은 수령처 전용 */
+const searchable = (l: Library) => l.city === 'uiwang' || l.kind !== 'small';
+const routineWeekday = () => repo.settings().routineWeekday ?? config.pickup.defaultRoutineWeekday ?? 3;
 const today = () => toIsoDate(new Date());
 const md = (iso: string | null | undefined) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '-');
 
@@ -49,9 +53,22 @@ function currentPickupId(): string {
 
 function pickupSelect(name: string, selected: string | null, includeEmpty = false): string {
   const opts = libs().filter((l) => !pickupProblem(l));
-  return `<select name="${name}">${includeEmpty ? '<option value="">설정 기본값 사용</option>' : ''}${opts
-    .map((l) => `<option value="${l.id}" ${l.id === selected ? 'selected' : ''}>${esc(l.name)}</option>`)
-    .join('')}</select>`;
+  const opt = (l: Library) => `<option value="${l.id}" ${l.id === selected ? 'selected' : ''}>${esc(l.name)}</option>`;
+  const fav = repo.settings().favoritePickupIds.map((id) => opts.find((l) => l.id === id)).filter((l): l is Library => !!l);
+  return `<select name="${name}">${includeEmpty ? '<option value="">처음 설정값 사용</option>' : ''}
+    ${fav.length ? `<optgroup label="자주 쓰는 곳">${fav.map(opt).join('')}</optgroup>` : ''}
+    <optgroup label="공공도서관">${opts.filter((l) => l.kind !== 'small').map(opt).join('')}</optgroup>
+    <optgroup label="작은도서관">${opts.filter((l) => l.kind === 'small').map(opt).join('')}</optgroup></select>`;
+}
+
+/** 처음 켰을 때 가족 기본값: 내 도서관 = 안양 공공도서관(운영 중), 상태표는 내 도서관만 */
+function ensureDefaults() {
+  if (!repo.isFirstRun()) return;
+  const cities = config.pickup.defaultMyLibraryCities ?? ['anyang'];
+  repo.saveSettings({
+    myLibraryIds: libs().filter((l) => searchable(l) && l.kind === 'public' && cities.includes(l.city) && !isTemporarilyClosed(l)).map((l) => l.id),
+    onlyMyLibraries: true,
+  });
 }
 
 // ---------- 라우터 ----------
@@ -135,27 +152,123 @@ function renderSearch(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-pick]').forEach((el) => {
     el.onclick = () => void choose(s.candidates![Number(el.dataset.pick)]!);
   });
+  const rc = view.querySelector<HTMLElement>('[data-act="routine-check"]');
+  if (rc) rc.onclick = () => void checkRoutine();
+  view.querySelectorAll<HTMLElement>('[data-act="routine-open"]').forEach((el) => {
+    el.onclick = () => {
+      const it = repo.readingList().find((i) => i.id === el.dataset.id);
+      if (it) searchFor(it);
+    };
+  });
   bindAvailability(view);
 }
 
 function mockBadge() {
   if (serverOk === false) return '<span class="badge warn">서버 연결 안 됨</span>';
-  return config.mock.holdings ? '<span class="badge warn" title="정보나루 키가 없어 샘플 데이터를 보여줘요">샘플 데이터</span>' : '';
+  return config.source === 'mock' ? '<span class="badge warn" title="MOCK=1 로 켠 샘플 데이터예요">샘플 데이터</span>' : '';
 }
 
 function searchHint() {
   const q = computeQuota(repo.records(), repo.settings().loansNow, config.rules);
   return `
+    ${routineCardHtml()}
     <section class="card soft">
-      <p><b>${esc(libName(currentPickupId()))}</b>에서 받기${config.pickup.defaultIsProvisional && !repo.settings().defaultPickupId ? ' <span class="badge">임시</span>' : ''}</p>
+      <p><b>${esc(libName(currentPickupId()))}</b>에서 받기</p>
       <p class="muted">상호대차 ${q.interloanLeft}권 · 예약 ${q.reservationLeft}권 더 할 수 있어요</p>
     </section>
     <ol class="steps">
-      <li>책을 찾아 고르면 안양·의왕 도서관별 상태가 나와요.</li>
+      <li>책을 찾아 고르면 도서관별 실시간 상태가 나와요.</li>
       <li>"신청 화면 열기"를 누르면 안양시 도서관 홈페이지가 열려요. <b>신청 버튼은 직접</b> 누르세요.</li>
       <li>신청했으면 "신청함"으로 기록해 두면 남은 권수와 기한을 챙겨 드려요.</li>
     </ol>`;
 }
+
+// ---------- 주간 신청 카드 (기본 매주 수요일) ----------
+interface RoutineRow {
+  itemId: string;
+  title: string;
+  isbn13: string | null;
+  tone: 'go' | 'wait' | 'none' | 'error';
+  text: string;
+  uiwang: string | null;
+}
+let routineChecking = false;
+
+function routineCardHtml() {
+  const day = today();
+  const wd = routineWeekday();
+  const books = booksForWeek(repo.readingList(), day);
+  const rows = repo.dayCache<RoutineRow[]>('routine', day) ?? [];
+  const byId = new Map(rows.map((r) => [r.itemId, r]));
+  const phase = routinePhase(day, wd);
+  return `<section class="card routine ${phase}">
+    <div class="row-between"><h3>${esc(routineTitle(day, wd))}</h3>
+      ${books.length ? `<button class="btn small ${phase === 'today' ? 'primary' : ''}" data-act="routine-check" ${routineChecking ? 'disabled' : ''}>${routineChecking ? '확인 중…' : rows.length ? '다시 확인' : '확인하기'}</button>` : ''}</div>
+    ${
+      books.length
+        ? `<ul class="routine-list">${books
+            .map((b) => {
+              const r = byId.get(b.id);
+              const go = r?.tone === 'go' && r.isbn13;
+              return `<li><div class="grow"><b>${esc(b.title)}</b>
+                ${r ? `<span class="rline ${r.tone}">${esc(r.text)}</span>${r.uiwang ? `<span class="rline small">${esc(r.uiwang)}</span>` : ''}` : '<span class="rline muted">아직 확인 전</span>'}</div>
+                ${go ? `<a class="btn small primary" href="${esc(anyangSearchUrl(r.isbn13!))}" target="_blank" rel="noopener">신청 화면</a>` : `<button class="btn small" data-act="routine-open" data-id="${b.id}">자세히</button>`}</li>`;
+            })
+            .join('')}</ul>`
+        : `<p class="muted small">이번 주로 정한 책이 없어요. <a href="#reading">읽을 목록</a>에서 책에 "읽을 주"를 정해 두세요.</p>`
+    }
+    <p class="muted small">매주 ${weekdayName(wd)}요일 · 요일은 설정에서 바꿀 수 있어요. 신청 버튼은 홈페이지에서 직접 눌러요.</p>
+  </section>`;
+}
+
+async function checkRoutine() {
+  if (routineChecking) return;
+  routineChecking = true;
+  render();
+  const day = today();
+  const out: RoutineRow[] = [];
+  const s = repo.settings();
+  const items = repo.readingList();
+  for (const b of booksForWeek(items, day)) {
+    try {
+      let isbn = b.isbn13 ?? null;
+      let authors = b.authors ?? [];
+      if (!isbn) {
+        const found = (await api.search(b.title)).candidates.find((c) => c.isbn13);
+        isbn = found?.isbn13 ?? null;
+        authors = found?.authors ?? authors;
+        if (found) {
+          // 다음부터는 바로 조회하도록 ISBN 을 목록에 저장
+          const it = items.find((i) => i.id === b.id);
+          if (it) Object.assign(it, { isbn13: found.isbn13, authors: found.authors });
+        }
+      }
+      if (!isbn) {
+        out.push({ itemId: b.id, title: b.title, isbn13: null, tone: 'none', text: '책을 찾지 못했어요', uiwang: null });
+        continue;
+      }
+      const a = await api.availability({ isbn, title: b.title, authors, savedPickup: s.defaultPickupId, uiwang: hasUiwang() });
+      const line = routineLine(a.advice);
+      const uw = a.uiwangChecked ? a.holdings.filter((h) => lib(h.libraryId)?.city === 'uiwang' && h.state === 'available') : [];
+      out.push({
+        itemId: b.id,
+        title: b.title,
+        isbn13: isbn,
+        tone: line.tone,
+        text: line.text,
+        uiwang: a.uiwangChecked && line.tone !== 'go' ? (uw.length ? `의왕 대출가능: ${uw.map((h) => libName(h.libraryId)).join(', ')}` : '의왕에도 대출가능한 곳 없음') : null,
+      });
+    } catch (e) {
+      out.push({ itemId: b.id, title: b.title, isbn13: b.isbn13 ?? null, tone: 'error', text: (e as Error).message, uiwang: null });
+    }
+  }
+  repo.saveReadingList(items);
+  repo.setDayCache('routine', day, out);
+  routineChecking = false;
+  render();
+}
+
+const hasUiwang = () => repo.settings().myLibraryIds.some((id) => lib(id)?.city === 'uiwang');
 
 function candidatesHtml(cands: BookCandidate[]) {
   if (!cands.length) return '<p class="muted pad">찾은 책이 없어요. 다른 검색어로 해 보세요.</p>';
@@ -174,26 +287,45 @@ function candidatesHtml(cands: BookCandidate[]) {
 
 function cover(b: BookCandidate) {
   return b.thumbnail
-    ? `<img class="cover" src="${esc(b.thumbnail)}" alt="" loading="lazy" />`
+    ? `<img class="cover" src="${esc(b.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
     : `<span class="cover blank" aria-hidden="true">${esc(b.title.slice(0, 1))}</span>`;
 }
 
 const STATE_LABEL: Record<HoldingState, [string, string]> = {
   available: ['대출가능', 'ok'],
   onLoan: ['대출중', 'busy'],
+  unavailable: ['대출불가', 'none'],
   notOwned: ['미소장', 'none'],
   unknown: ['확인 불가', 'none'],
 };
 
+function holdingRow(h: LibraryHolding, pickupId: string) {
+  const l = lib(h.libraryId);
+  const [label, cls] = STATE_LABEL[h.state];
+  const closed = l && isTemporarilyClosed(l) ? ' <span class="badge">휴관</span>' : '';
+  const mine = h.libraryId === pickupId ? ' <span class="badge accent">수령처</span>' : '';
+  const count = h.copies ? (h.state === 'available' ? ` ${h.availableCopies}/${h.copies}권` : ` ${h.copies}권`) : '';
+  const due = h.state === 'onLoan' && h.earliestDue ? `<small>반납예정 ${md(h.earliestDue)}${h.earliestDue < today() ? '(연체)' : ''}${l?.city === 'anyang' ? ' · 예약가능' : ''}</small>` : '';
+  return `<tr><th>${esc(libName(h.libraryId))}${closed}${mine}</th>
+    <td><span class="state ${cls}">${label}${count}</span>${due}</td></tr>`;
+}
+
 function availabilityHtml(book: BookCandidate, a: Availability) {
   const s = repo.settings();
   const pickupId = a.pickupId;
-  const rows = sortByMyLibraries(
-    a.holdings.filter((h) => search.showAll || h.state !== 'notOwned' || s.myLibraryIds.includes(h.libraryId)),
+  const city = (id: string) => lib(id)?.city ?? (id.startsWith('unlisted:') ? null : 'anyang');
+  const owned = (h: LibraryHolding) => h.state !== 'notOwned';
+  const mineOnly = s.onlyMyLibraries && !search.showAll;
+  const anyangRows = sortByMyLibraries(
+    a.holdings.filter((h) => city(h.libraryId) !== 'uiwang' && (search.showAll || owned(h) || s.myLibraryIds.includes(h.libraryId))),
     s.myLibraryIds,
-    s.onlyMyLibraries && !search.showAll,
+    mineOnly,
   );
-  const hidden = a.holdings.length - rows.length;
+  // 의왕은 조회했을 때만 (안양에 대출가능이 없거나 내 도서관에 의왕이 있을 때). 내 도서관이 아니어도 참고로 보여준다.
+  const uiwangRows = a.uiwangChecked
+    ? sortByMyLibraries(a.holdings.filter((h) => city(h.libraryId) === 'uiwang' && (search.showAll || owned(h))), s.myLibraryIds, false)
+    : [];
+  const hidden = a.holdings.filter((h) => city(h.libraryId) !== 'uiwang').length - anyangRows.length;
   const quota = computeQuota(repo.records(), s.loansNow, config.rules);
   return `
     <section class="book-head">
@@ -202,21 +334,18 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     </section>
     ${adviceHtml(a.advice, quota.interloanLeft, quota.reservationLeft)}
     <section class="card">
-      <div class="row-between"><h3>도서관별 상태</h3>
+      <div class="row-between"><h3>안양 도서관</h3>
         <button class="link" data-act="toggle-all">${search.showAll ? '간단히' : '전체 보기'}</button></div>
-      <table class="status"><tbody>${rows
-        .map((h) => {
-          const l = lib(h.libraryId);
-          const [label, cls] = STATE_LABEL[h.state];
-          const reservable = h.state === 'onLoan' && l?.city === 'anyang' ? ' · 예약가능' : '';
-          const closed = l && isTemporarilyClosed(l) ? ' <span class="badge">휴관</span>' : '';
-          const mine = h.libraryId === pickupId ? ' <span class="badge accent">수령처</span>' : '';
-          return `<tr><th>${esc(libName(h.libraryId))}${closed}${mine}<small>${l?.city === 'uiwang' ? '의왕' : '안양'}</small></th>
-            <td><span class="state ${cls}">${label}${reservable}</span></td></tr>`;
-        })
-        .join('')}</tbody></table>
-      ${hidden > 0 ? `<p class="muted small">미소장 ${hidden}곳 숨김</p>` : ''}
+      <table class="status"><tbody>${anyangRows.map((h) => holdingRow(h, pickupId)).join('') || '<tr><td class="muted">내 도서관에 소장 정보가 없어요</td></tr>'}</tbody></table>
+      ${hidden > 0 ? `<p class="muted small">${mineOnly ? '내 도서관이 아니거나 ' : ''}미소장인 ${hidden}곳 숨김</p>` : ''}
     </section>
+    ${
+      a.uiwangChecked
+        ? `<section class="card"><div class="row-between"><h3>의왕 도서관</h3>${a.links.uiwangSearch ? `<a class="link" href="${esc(a.links.uiwangSearch)}" target="_blank" rel="noopener">홈페이지</a>` : ''}</div>
+            <table class="status"><tbody>${uiwangRows.map((h) => holdingRow(h, pickupId)).join('') || '<tr><td class="muted">의왕 도서관에도 없어요</td></tr>'}</tbody></table>
+            <p class="muted small">의왕 책은 안양 상호대차가 안 돼요. 직접 방문하거나 책바다(유료)로.</p></section>`
+        : ''
+    }
     <section class="card">
       <label class="field"><span>받을 도서관</span>${pickupSelect('pickup', pickupId)}</label>
       ${a.pickupDecision.warnings.map((w) => `<p class="muted small">${esc(w)}</p>`).join('')}
@@ -224,7 +353,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     <section class="actions-sticky">
       <button class="btn ghost" data-act="add-reading">읽을 목록에 추가</button>
     </section>
-    <ul class="caveats">${a.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`;
+    <ul class="caveats">${a.caveats.map((c) => `<li>${esc(c)}</li>`).join('')}<li>확인 시각 ${esc(new Date(a.checkedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))}</li></ul>`;
 }
 
 function adviceHtml(adv: Advice, interloanLeft: number, reservationLeft: number) {
@@ -338,7 +467,14 @@ async function choose(b: BookCandidate) {
   search.error = null;
   render();
   try {
-    search.availability = await api.availability(b.isbn13!, search.pickupOverride, repo.settings().defaultPickupId);
+    search.availability = await api.availability({
+      isbn: b.isbn13!,
+      title: b.title,
+      authors: b.authors,
+      pickup: search.pickupOverride,
+      savedPickup: repo.settings().defaultPickupId,
+      uiwang: hasUiwang(),
+    });
   } catch (e) {
     search.error = (e as Error).message;
   }
@@ -562,14 +698,26 @@ function recordAction(el: HTMLElement) {
 // ---------- 도서관 (내 도서관 선택·정렬, 정보) ----------
 function renderLibraries(view: HTMLElement) {
   const s = repo.settings();
-  const sorted = sortLibraries(libs(), s.myLibraryIds);
   const pickupId = currentPickupId();
+  const sorted = sortLibraries(libs().filter(searchable), s.myLibraryIds);
+  const mine = sorted.filter((l) => s.myLibraryIds.includes(l.id));
+  const others = sorted.filter((l) => !s.myLibraryIds.includes(l.id));
+  const small = libs().filter((l) => !searchable(l));
+  const smallOpen = small.filter((l) => !pickupProblem(l));
   view.innerHTML = `
     <header class="page-head"><h1>도서관</h1></header>
-    <p class="muted pad">별표한 도서관이 "내 도서관"이에요. 상태표가 이 순서대로 나와요.</p>
+    <p class="muted pad">별표한 도서관이 "내 도서관"(검색 대상)이에요. 상태표가 이 순서대로 나와요. 의왕도 별표하면 항상 함께 조회해요.</p>
     <label class="toggle pad"><input type="checkbox" id="only-mine" ${s.onlyMyLibraries ? 'checked' : ''} /> 상태표에 내 도서관만 보기</label>
-    <ul class="list">${sorted.map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('')}</ul>
-    <p class="muted small pad">휴관 정보는 config/libraries.json 에서 고칠 수 있어요. 빈 칸은 아직 확인 전이에요.</p>`;
+    <h3 class="pad">내 도서관 ${mine.length}곳</h3>
+    <ul class="list">${mine.map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('') || '<li class="muted pad">아래에서 별표를 눌러 고르세요</li>'}</ul>
+    <h3 class="pad">안양 공공도서관</h3>
+    <ul class="list">${others.filter((l) => l.city === 'anyang').map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('')}</ul>
+    <h3 class="pad">의왕 도서관</h3>
+    <ul class="list">${others.filter((l) => l.city === 'uiwang').map((l) => libraryHtml(l, s.myLibraryIds, pickupId)).join('')}</ul>
+    <details class="pad small-libs"><summary><h3>안양 작은도서관 (수령처) ${smallOpen.length}곳</h3></summary>
+      <p class="muted small">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
+      <ul class="list">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
+    <p class="muted small pad">정보 출처: 각 도서관 홈페이지 (2026-12-19 수집). 휴관 정보는 config/libraries.json 에서 고칠 수 있어요.</p>`;
   $<HTMLInputElement>('#only-mine', view).onchange = (e) => {
     repo.saveSettings({ onlyMyLibraries: (e.target as HTMLInputElement).checked });
   };
@@ -585,29 +733,40 @@ function renderLibraries(view: HTMLElement) {
         repo.saveSettings({ defaultPickupId: id });
         toast(`${libName(id)}을(를) 기본 수령처로 정했어요`);
       }
+      if (b.dataset.lib === 'fav') {
+        const fav = repo.settings().favoritePickupIds;
+        const next = fav.includes(id) ? fav.filter((x) => x !== id) : [...fav, id].slice(-config.pickup.maxFavorites);
+        repo.saveSettings({ favoritePickupIds: next });
+      }
       repo.saveSettings({ myLibraryIds: mine });
       render();
     };
   });
 }
 
-function libraryHtml(l: Library, mine: string[], pickupId: string) {
+function libraryHtml(l: Library, mine: string[], pickupId: string, starable = true) {
   const starred = mine.includes(l.id);
   const closedNow = isTemporarilyClosed(l);
   const problem = pickupProblem(l);
+  const fav = repo.settings().favoritePickupIds.includes(l.id);
   const info = (label: string, v: string | null | undefined) => `<div><dt>${label}</dt><dd>${v ? esc(v) : '<span class="muted">확인 전</span>'}</dd></div>`;
   return `<li class="lib ${starred ? 'mine' : ''}">
     <div class="row-between">
-      <button class="star" data-lib="star" data-id="${l.id}" aria-pressed="${starred}" aria-label="내 도서관">${starred ? '★' : '☆'}</button>
-      <details class="grow"><summary><b>${esc(l.name)}</b> <small class="muted">${l.city === 'uiwang' ? '의왕' : '안양'}${l.kind === 'small' ? ' · 작은도서관' : l.kind === 'smart' ? ' · 스마트' : ''}</small>
-        ${closedNow ? '<span class="badge warn">임시휴관</span>' : ''}${l.id === pickupId ? '<span class="badge accent">수령처</span>' : ''}</summary>
+      ${starable ? `<button class="star" data-lib="star" data-id="${l.id}" aria-pressed="${starred}" aria-label="내 도서관">${starred ? '★' : '☆'}</button>` : ''}
+      <details class="grow"><summary><b>${esc(l.name)}</b> <small class="muted">${l.city === 'uiwang' ? '의왕' : '안양'}${l.kind === 'small' ? ' · 작은' : l.kind === 'smart' ? ' · 스마트' : ''}</small>
+        ${closedNow ? `<span class="badge warn">${esc(l.temporaryClosure?.note.split(/[(,]/)[0] ?? '휴관')}</span>` : ''}${l.id === pickupId ? '<span class="badge accent">수령처</span>' : ''}</summary>
         <dl class="info">
           ${info('주소', l.address)}
-          <div><dt>전화</dt><dd>${l.tel ? `<a href="tel:${esc(l.tel)}">${esc(l.tel)}</a>` : '<span class="muted">확인 전</span>'}</dd></div>
-          ${info('개관 시간', l.hours)}
-          ${info('정기 휴관', l.closedDays?.length ? `매주 ${l.closedDays.join('·')}요일` : (l.closedText ?? null))}
+          <div><dt>전화</dt><dd>${l.tel ? `<a href="tel:${esc(l.tel.split(/[,~]/)[0]!.trim())}">${esc(l.tel)}</a>` : '<span class="muted">확인 전</span>'}</dd></div>
+          ${info('운영 시간', l.hours)}
+          ${info('휴관일', l.closedText ?? (l.closedDays?.length ? `매주 ${l.closedDays.join('·')}요일` : null))}
           ${l.temporaryClosure ? info('임시 휴관', l.temporaryClosure.note + (l.temporaryClosure.until ? ` (~${l.temporaryClosure.until})` : '')) : ''}
-          <div><dt>수령처</dt><dd>${problem ? esc(problem) : l.id === pickupId ? '기본 수령처' : `<button class="btn small" data-lib="pickup" data-id="${l.id}">기본 수령처로</button>`}</dd></div>
+          <div><dt>수령처</dt><dd>${
+            problem
+              ? esc(problem)
+              : `${l.id === pickupId ? '기본 수령처 ' : `<button class="btn small" data-lib="pickup" data-id="${l.id}">기본 수령처로</button> `}<button class="btn small ghost" data-lib="fav" data-id="${l.id}">${fav ? '자주 쓰는 곳 해제' : '자주 쓰는 곳'}</button>`
+          }</dd></div>
+          ${l.sources?.length ? `<div><dt>출처</dt><dd><a href="${esc(l.sources[0])}" target="_blank" rel="noopener">홈페이지</a></dd></div>` : ''}
         </dl></details>
       ${starred ? `<span class="item-tools"><button class="icon" data-lib="up" data-id="${l.id}" aria-label="위로">▲</button><button class="icon" data-lib="down" data-id="${l.id}" aria-label="아래로">▼</button></span>` : ''}
     </div></li>`;
@@ -620,7 +779,10 @@ function renderSettings(view: HTMLElement) {
     <header class="page-head"><h1>설정</h1></header>
     <form id="settings" class="card">
       <label class="field"><span>기본 수령처</span>${pickupSelect('defaultPickupId', s.defaultPickupId, true)}</label>
-      <p class="muted small">설정 기본값: ${esc(libName(config.pickup.defaultPickupId))}${config.pickup.defaultIsProvisional ? ` (${esc(config.pickup.provisionalNote)})` : ''}</p>
+      <p class="muted small">처음 설정값: ${esc(libName(config.pickup.defaultPickupId))}. 검색 대상 도서관(의왕 포함)은 <a href="#libraries">도서관 탭</a>에서 별표로 고르세요.</p>
+      <label class="field"><span>주간 신청 요일</span><select name="routineWeekday">${[1, 2, 3, 4, 5, 6, 0]
+        .map((d) => `<option value="${d}" ${d === routineWeekday() ? 'selected' : ''}>${weekdayName(d)}요일</option>`)
+        .join('')}</select></label>
       <label class="field"><span>집 주소·메모 (이 폰에만 저장)</span><input name="homeMemo" value="${esc(s.homeMemo)}" placeholder="가까운 도서관 고를 때 참고용" /></label>
       <label class="field"><span>서버 주소</span><input name="apiBase" value="${esc(s.apiBase)}" placeholder="비우면 이 웹앱과 같은 주소" inputmode="url" /></label>
       <button class="btn primary">저장</button>
@@ -633,7 +795,7 @@ function renderSettings(view: HTMLElement) {
     </section>
     <section class="card">
       <h3>앱 정보</h3>
-      <p class="small">서버: ${serverOk === false ? '<span class="error">연결 안 됨</span>' : serverOk ? '연결됨' : '확인 중'} · 데이터: ${config.mock.holdings ? '샘플(정보나루 키 없음)' : '정보나루'}</p>
+      <p class="small">서버: ${serverOk === false ? '<span class="error">연결 안 됨</span>' : serverOk ? '연결됨' : '확인 중'} · 데이터: ${config.source === 'mock' ? '샘플(MOCK)' : config.source === 'data4library' ? '정보나루' : '도서관 홈페이지 실시간 (안양·의왕)'}</p>
       <p class="muted small">이 앱은 조회만 해요. 도서관 로그인·신청 버튼은 항상 직접 누르세요.</p>
     </section>`;
   const f = $<HTMLFormElement>('#settings', view);
@@ -643,6 +805,7 @@ function renderSettings(view: HTMLElement) {
     repo.saveSettings({
       defaultPickupId: String(fd.get('defaultPickupId') || '') || null,
       homeMemo: String(fd.get('homeMemo') ?? ''),
+      routineWeekday: Number(fd.get('routineWeekday')),
       apiBase: String(fd.get('apiBase') ?? '').trim(),
     });
     toast('저장했어요');
@@ -681,8 +844,15 @@ async function loadConfig() {
 }
 
 window.addEventListener('hashchange', render);
+ensureDefaults();
 render();
-void loadConfig();
+void loadConfig().then(() => {
+  // 신청 요일에 처음 열면 이번 주 책을 자동으로 한 번 확인 (하루 한 번, 요청 최소화)
+  const day = today();
+  if (serverOk && routinePhase(day, routineWeekday()) === 'today' && !repo.dayCache('routine', day) && booksForWeek(repo.readingList(), day).length) {
+    void checkRoutine();
+  }
+});
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

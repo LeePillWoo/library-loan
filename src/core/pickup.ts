@@ -7,6 +7,10 @@ export const PICKUP_CONFIG = pickupJson as {
   defaultIsProvisional: boolean;
   provisionalNote: string;
   maxFavorites: number;
+  /** 주간 신청 요일 기본값 (0=일 … 3=수) */
+  defaultRoutineWeekday: number;
+  /** 처음 '내 도서관'으로 고를 도시 (기본: 안양만) */
+  defaultMyLibraryCities: string[];
 };
 
 export interface PickupInput {
@@ -67,7 +71,7 @@ export function pickupOptions(libs: Library[] = LIBRARIES, today: Date = new Dat
   return libs.filter((l) => !pickupProblem(l, today));
 }
 
-const norm = (s: string) => s.replace(/\s+/g, '').replace(/^(안양시|의왕시)/, '');
+const norm = (s: string) => s.replace(/[\s()]/g, '').replace(/^(안양시|의왕시|의왕)/, '');
 
 /** "귀인동 작은도서관으로 받아줘" 같은 문장에서 도서관 찾기. 이름이 긴 것부터 맞춘다. */
 export function parsePickupFromText(text: string, libs: Library[] = LIBRARIES): Library | null {
@@ -76,8 +80,15 @@ export function parsePickupFromText(text: string, libs: Library[] = LIBRARIES): 
   for (const lib of sorted) {
     const n = norm(lib.name);
     if (t.includes(n)) return lib;
-    const short = n.replace(/도서관$/, '');
+  }
+  for (const lib of sorted) {
+    const short = norm(lib.name).replace(/(작은)?도서관$/, '');
     if (short.length >= 2 && t.includes(short)) return lib;
+  }
+  // "귀인동 작은도서관" ↔ "귀인동(꿈드림)작은도서관": 괄호 앞 동 이름으로
+  for (const lib of sorted) {
+    const head = lib.name.split('(')[0]!.replace(/\s/g, '');
+    if (lib.name.includes('(') && head.length >= 2 && t.includes(head)) return lib;
   }
   return null;
 }

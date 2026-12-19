@@ -35,18 +35,19 @@ async function seed(page: Page) {
     };
     const now = new Date();
     const next = new Date(now.getTime() + 7 * 864e5);
-    set('settings', { myLibraryIds: ['anyang-gwiin-small', 'anyang-manan', 'anyang-seoksu', 'uiwang-global'], loansNow: 2 });
+    set('settings', { myLibraryIds: ['anyang-hogye', 'anyang-bisan', 'anyang-gwanyang', 'anyang-beolmal', 'anyang-seoksu', 'anyang-manan', 'anyang-samdeok', 'anyang-bakdal', 'anyang-keunsaem'], onlyMyLibraries: true, loansNow: 2 });
     set('reading', [
       { id: 'r1', title: '소년이 온다', isbn13: '9788936434120', week: mon(now), order: 0 },
-      { id: 'r2', title: '작별하지 않는다', isbn13: '9788954682152', week: mon(now), order: 1, done: true },
+      { id: 'r5', title: '혼모노', week: mon(now), order: 1 },
+      { id: 'r2', title: '작별하지 않는다', isbn13: '9788954682152', week: mon(now), order: 5, done: true },
       { id: 'r3', title: '불편한 편의점', isbn13: '9791161571188', week: mon(next), order: 2 },
       { id: 'r4', title: '세이노의 가르침', week: null, order: 3, memo: '천천히' },
     ]);
     const iso = (d) => d.toISOString().slice(0, 10);
     set('records', [
-      { id: 'k1', kind: 'interloan', title: '채식주의자', libraryId: 'anyang-seoksu', pickupId: 'anyang-gwiin-small', status: 'requested', requestedAt: iso(new Date(now.getTime() - 864e5)) },
+      { id: 'k1', kind: 'interloan', title: '채식주의자', libraryId: 'anyang-seoksu', pickupId: 'anyang-small-56', status: 'requested', requestedAt: iso(new Date(now.getTime() - 864e5)) },
       { id: 'k2', kind: 'reservation', title: '소년이 온다', libraryId: 'anyang-manan', status: 'requested', requestedAt: iso(now) },
-      { id: 'k3', kind: 'interloan', title: '불편한 편의점', libraryId: 'anyang-hogye', pickupId: 'anyang-gwiin-small', status: 'borrowed', requestedAt: iso(new Date(now.getTime() - 10 * 864e5)), borrowedAt: iso(new Date(now.getTime() - 5 * 864e5)) },
+      { id: 'k3', kind: 'interloan', title: '불편한 편의점', libraryId: 'anyang-hogye', pickupId: 'anyang-small-56', status: 'borrowed', requestedAt: iso(new Date(now.getTime() - 10 * 864e5)), borrowedAt: iso(new Date(now.getTime() - 5 * 864e5)) },
     ]);
   })()`);
 }
@@ -57,16 +58,21 @@ for (const size of SIZES) {
   await page.goto(`${BASE}/#search`);
   await seed(page);
   await page.reload();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${OUT}/${size.name}-1-home.png` });
+  await page.waitForTimeout(800);
+  // 주간 신청 카드: 이번 주 책 확인 (실제 도서관 조회)
+  await page.click('[data-act="routine-check"]');
+  await page.waitForSelector('.rline:not(.muted)', { timeout: 60000 });
+  await page.waitForFunction('!document.querySelector(\'[data-act="routine-check"][disabled]\')', null, { timeout: 60000 });
+  await page.screenshot({ path: `${OUT}/${size.name}-1-home.png`, fullPage: true });
 
-  await page.fill('input[name=q]', '한강');
+  await page.fill('input[name=q]', '소년이 온다');
   await page.click('button[type=submit]');
-  await page.waitForSelector('[data-pick]');
+  await page.waitForSelector('[data-pick]', { timeout: 30000 });
   await page.screenshot({ path: `${OUT}/${size.name}-2-candidates.png` });
 
-  await page.click('[data-pick="0"]');
-  await page.waitForSelector('.advice');
+  await page.fill('input[name=q]', '9788936434120');
+  await page.click('button[type=submit]');
+  await page.waitForSelector('.advice', { timeout: 30000 });
   await page.screenshot({ path: `${OUT}/${size.name}-3-status.png`, fullPage: true });
 
   for (const [tab, n] of [['reading', 4], ['records', 5], ['libraries', 6], ['settings', 7]] as const) {

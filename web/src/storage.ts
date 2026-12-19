@@ -66,6 +66,8 @@ export interface Settings {
   loansNow: number;
   /** 집 주소 등 개인 메모. 폰에만 저장, 서버로 보내지 않음 */
   homeMemo: string;
+  /** 주간 신청 요일 (0=일 … 3=수). null 이면 설정 파일 기본값 */
+  routineWeekday: number | null;
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -76,10 +78,16 @@ const DEFAULT_SETTINGS: Settings = {
   onlyMyLibraries: false,
   loansNow: 0,
   homeMemo: '',
+  routineWeekday: null,
 };
 
 export class Repo {
   constructor(private store: KeyValueStore) {}
+
+  /** 처음 켰을 때만 true (기본값을 채울 때 씀) */
+  isFirstRun(): boolean {
+    return this.store.get('settings') == null;
+  }
 
   settings(): Settings {
     return { ...DEFAULT_SETTINGS, ...(this.store.get<Partial<Settings>>('settings') ?? {}) };
@@ -102,6 +110,15 @@ export class Repo {
   }
   saveRecords(items: LoanRecord[]) {
     this.store.set('records', items);
+  }
+
+  /** 날짜별 캐시 (예: 주간 신청 카드 결과). 하루 지나면 무시 */
+  dayCache<T>(key: string, day: string): T | null {
+    const v = this.store.get<{ day: string; value: T }>(`day:${key}`);
+    return v && v.day === day ? v.value : null;
+  }
+  setDayCache<T>(key: string, day: string, value: T) {
+    this.store.set(`day:${key}`, { day, value });
   }
 
   cachedConfig<T>(): T | null {

@@ -16,10 +16,11 @@ const env: Env = {
   KAKAO_REST_API_KEY: process.env.KAKAO_REST_API_KEY,
   DATA4LIBRARY_AUTH_KEY: process.env.DATA4LIBRARY_AUTH_KEY,
   MOCK: process.env.MOCK,
+  HOLDINGS_SOURCE: process.env.HOLDINGS_SOURCE,
   CORS_ORIGINS: process.env.CORS_ORIGINS,
 };
 
 serve({ fetch: (req) => app.fetch(req, env), port, hostname: '0.0.0.0' }, (info) => {
-  const mode = !env.DATA4LIBRARY_AUTH_KEY || env.MOCK ? ' (샘플 데이터 모드)' : '';
+  const mode = env.MOCK ? ' (샘플 데이터 모드)' : ' (도서관 홈페이지 실시간 조회)';
   console.log(`library-loan: http://localhost:${info.port}${mode}`);
 });

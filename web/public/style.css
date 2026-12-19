@@ -176,3 +176,19 @@ details summary { cursor: pointer; min-height: 44px; display: flex; align-items:
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* 주간 신청 카드 */
+.routine { border: 2px solid var(--line); }
+.routine.today { border-color: var(--green); background: #f4faf6; }
+.routine h3 { font-size: 1.02rem; }
+.routine-list { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; gap: 8px; }
+.routine-list li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.routine-list li:first-child { border-top: 0; }
+.routine-list b { display: block; }
+.rline { display: block; font-size: 0.88rem; font-weight: 600; }
+.rline.go { color: var(--green); }
+.rline.wait { color: var(--amber); }
+.rline.none, .rline.error { color: var(--muted); font-weight: 400; }
+.rline.small { font-weight: 400; color: var(--ink); font-size: 0.82rem; }
+.status td small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+.small-libs summary h3 { display: inline; }

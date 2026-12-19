@@ -5,14 +5,16 @@ import { toIsbn13 } from '../core/urls.ts';
 export interface Env {
   KAKAO_REST_API_KEY?: string;
   DATA4LIBRARY_AUTH_KEY?: string;
-  /** "1" 이면 키가 있어도 목 응답 */
+  /** "1" 이면 샘플 데이터 (테스트·화면 확인용) */
   MOCK?: string;
+  /** "data4library" 면 소장 확인을 정보나루로 (키 필요). 기본은 도서관 홈페이지 실시간 */
+  HOLDINGS_SOURCE?: string;
   /** 쉼표로 구분한 허용 Origin (APK 감쌀 때 capacitor://localhost 등). 비우면 * */
   CORS_ORIGINS?: string;
 }
 
 export interface BookSearch {
-  name: 'kakao' | 'data4library' | 'mock';
+  name: 'kakao' | 'data4library' | 'site' | 'mock';
   search(query: string): Promise<BookCandidate[]>;
 }
 
@@ -119,10 +121,6 @@ export function bookExistToState(hasBook: string, loanAvailable: string): Holdin
   return loanAvailable === 'Y' ? 'available' : 'onLoan';
 }
 
-export function isMock(env: Env): { book: boolean; holdings: boolean } {
-  const forced = env.MOCK === '1' || env.MOCK === 'true';
-  return {
-    book: forced || (!env.KAKAO_REST_API_KEY && !env.DATA4LIBRARY_AUTH_KEY),
-    holdings: forced || !env.DATA4LIBRARY_AUTH_KEY,
-  };
+export function isMock(env: Env): boolean {
+  return env.MOCK === '1' || env.MOCK === 'true';
 }

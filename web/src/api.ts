@@ -1,13 +1,14 @@
-import type { resolvePickup } from '../../src/core/pickup.ts';
+import type { PICKUP_CONFIG, resolvePickup } from '../../src/core/pickup.ts';
 import type { Rules } from '../../src/core/quota.ts';
 import type { AvailabilityResult, BookCandidate, Library } from '../../src/core/types.ts';
 
 export interface AppConfig {
   libraries: Library[];
-  pickup: { defaultPickupId: string; defaultIsProvisional: boolean; provisionalNote: string; maxFavorites: number };
+  pickup: typeof PICKUP_CONFIG;
   rules: Rules;
   links: Record<string, string>;
-  mock: { book: boolean; holdings: boolean };
+  /** 소장 확인 소스: site(도서관 홈페이지 실시간, 기본) / data4library / mock */
+  source: 'site' | 'data4library' | 'mock';
 }
 
 export type Availability = AvailabilityResult & { pickupDecision: ReturnType<typeof resolvePickup> };
@@ -33,7 +34,14 @@ export class Api {
   search(q: string) {
     return this.get<{ source: string; candidates: BookCandidate[] }>('/api/search', { q });
   }
-  availability(isbn: string, pickup: string | null, savedPickup: string | null) {
-    return this.get<Availability>('/api/availability', { isbn, pickup, savedPickup });
+  availability(q: { isbn: string; title?: string | null; authors?: string[]; pickup?: string | null; savedPickup?: string | null; uiwang?: boolean }) {
+    return this.get<Availability>('/api/availability', {
+      isbn: q.isbn,
+      title: q.title,
+      authors: q.authors?.join(','),
+      pickup: q.pickup,
+      savedPickup: q.savedPickup,
+      uiwang: q.uiwang ? '1' : null,
+    });
   }
 }
