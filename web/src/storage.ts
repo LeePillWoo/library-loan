@@ -271,6 +271,14 @@ export class Repo {
     this.store.set('config-cache', c);
   }
 
+  /** 도서관 정보 자동 갱신 결과 (서버 /api/libinfo) + 받은 때 */
+  cachedLibInfo<T>(): { fetchedAt: string; doc: T } | null {
+    return this.store.get<{ fetchedAt: string; doc: T }>('libinfo-cache');
+  }
+  cacheLibInfo<T>(doc: T, fetchedAt = new Date().toISOString()) {
+    this.store.set('libinfo-cache', { fetchedAt, doc });
+  }
+
   /** 반납되면 알려줘 */
   watch(): WatchItem[] {
     return this.store.get<WatchItem[]>('watch') ?? [];

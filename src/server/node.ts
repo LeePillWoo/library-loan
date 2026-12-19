@@ -4,7 +4,9 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import type { Env } from '../sources/index.ts';
+import { refreshLibInfo } from '../sources/libinfo-refresh.ts';
 import { createApp } from './app.ts';
+import { fileKv } from './libinfo-file.ts';
 
 const api = createApp();
 const app = new Hono<{ Bindings: Env }>();
@@ -18,7 +20,15 @@ const env: Env = {
   MOCK: process.env.MOCK,
   HOLDINGS_SOURCE: process.env.HOLDINGS_SOURCE,
   CORS_ORIGINS: process.env.CORS_ORIGINS,
+  LIBINFO: fileKv(),
 };
+
+// 도서관 정보 자동 갱신: LIBINFO_REFRESH=1 일 때만 (기본은 저장된 .cache/libinfo.json 만 씀, 도서관 사이트에 요청 안 함)
+if (process.env.LIBINFO_REFRESH === '1' && !env.MOCK) {
+  const tick = () => refreshLibInfo(env.LIBINFO!).then((r) => r.ran.length && console.log(`libinfo: ${r.ran.join(', ')}`), console.error);
+  void tick();
+  setInterval(tick, 10 * 60 * 1000);
+}
 
 serve({ fetch: (req) => app.fetch(req, env), port, hostname: '0.0.0.0' }, (info) => {
   const mode = env.MOCK ? ' (샘플 데이터 모드)' : ' (도서관 홈페이지 실시간 조회)';

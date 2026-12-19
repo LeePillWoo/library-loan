@@ -46,3 +46,20 @@ export const mockHoldings: HoldingLookup = {
     return { state: states[h % states.length]! };
   },
 };
+
+/** 샘플 도서관 정보 (MOCK=1): 정기 휴관 요일 + 석수 오늘·사흘 뒤 휴관, 공지 한 건. 화면 확인·스크린샷용 */
+export function mockLibInfo(now: Date = new Date()): import('../core/libinfo.ts').LibInfoDoc {
+  const iso = (n: number) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  return {
+    at: now.toISOString(),
+    libs: {
+      'anyang-seoksu': { off: [[iso(0), '열람실 공사 (샘플)'], [iso(3), '성탄절 (샘플)']] },
+      'uiwang-naeson': { geo: [37.38766, 126.98205], hours: '평일 09:00~22:00 / 주말 09:00~18:00 (유아·어린이 글마루 09:00~18:00)' },
+      'uiwang-bugok': { hours: '화~토 09:00~18:00', closed: '매주 월, 일요일', days: ['월', '일'], geo: [37.3185, 126.95682] },
+    },
+    notices: [{ libs: ['anyang-seoksu'], city: 'anyang', title: '석수도서관 열람실 공사에 따른 임시 휴관 안내 (샘플)', date: iso(-2), url: 'https://lib.anyang.go.kr/intro/menu/10037/bbs/20001/bbsPostList.do' }],
+  };
+}

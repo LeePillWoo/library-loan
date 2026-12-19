@@ -11,6 +11,8 @@ export interface Env {
   HOLDINGS_SOURCE?: string;
   /** 쉼표로 구분한 허용 Origin (APK 감쌀 때 capacitor://localhost 등). 비우면 * */
   CORS_ORIGINS?: string;
+  /** 도서관 정보 자동 갱신 저장소 (Workers KV 바인딩, Node 는 파일) */
+  LIBINFO?: import('./libinfo-refresh.ts').KvLike;
 }
 
 export interface BookSearch {

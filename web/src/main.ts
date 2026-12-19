@@ -36,6 +36,8 @@ import { Share } from './share.ts';
 import { ask, askOpen, closeAsk, showDialog, trackKeyboard } from './dialog.ts';
 import { LATEST_APK_URL, NEED_PERMISSION, canInstall, compareVersions, currentVersion, downloadAndInstall, fetchLatestRelease, type LatestRelease } from './update.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
+import { applyInfoAll, closureNotices, todayStatus, type LibInfoDoc } from '../../src/core/libinfo.ts';
+import { libInfoSheetHtml, statusChip, statusLine } from './libinfo-ui.ts';
 
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
@@ -51,7 +53,13 @@ let serverOk: boolean | null = null;
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const libs = () => config.libraries;
+// 도서관 정보: config(처음 모은 값) 위에 서버 자동 갱신(/api/libinfo) 값을 얹은 것. 둘 중 하나가 바뀔 때만 다시 합친다
+let libInfo: LibInfoDoc | null = repo.cachedLibInfo<LibInfoDoc>()?.doc ?? null;
+let mergedLibs: { src: Library[]; info: LibInfoDoc | null; out: Library[] } | null = null;
+const libs = () => {
+  if (mergedLibs?.src !== config.libraries || mergedLibs.info !== libInfo) mergedLibs = { src: config.libraries, info: libInfo, out: applyInfoAll(config.libraries, libInfo) };
+  return mergedLibs.out;
+};
 const lib = (id: string | null | undefined) => libs().find((l) => l.id === id);
 const libName = (id: string | null | undefined) => lib(id)?.name ?? id?.replace(/^unlisted:/, '') ?? '-';
 /** "귀인동(꿈드림)작은도서관" → "귀인동(꿈드림)" (버튼처럼 좁은 곳에서) */
@@ -87,6 +95,9 @@ const ICONS: Record<string, string> = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   copy: 'M9 9h10v11H9zM5 15V4h10',
   barcode: 'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
+  pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
+  chevron: 'M9 6l6 6-6 6',
 };
 /** 도서관 홈페이지 링크 표시: 앱에서는 앱 안에서 열림(화살표), 웹은 바깥 열기 */
 const siteIcon = () => (isNative() ? icon('arrow') : icon('external'));
@@ -545,7 +556,8 @@ function actionModel(a: Availability) {
 function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, selected: boolean, tap: { kind: 'unmanned' | 'reserve' } | null = null) {
   const l = lib(h.libraryId);
   const [label, cls] = STATE_LABEL[h.state];
-  const closed = l && isTemporarilyClosed(l) ? '<span class="tag">휴관</span>' : '';
+  const st = l ? todayStatus(l, libInfo?.libs[l.id]) : null;
+  const closed = st?.state === 'closed' ? `<span class="tag">${st.label === '임시 휴관' ? '휴관' : '오늘 휴관'}</span>` : '';
   const mine = h.libraryId === pickupId ? '<span class="tag accent">받는 곳</span>' : '';
   const count = h.copies ? (h.state === 'available' ? `${h.availableCopies}/${h.copies}권` : `${h.copies}권`) : '';
   const sub =
@@ -1869,7 +1881,7 @@ function renderRecords(view: HTMLElement) {
 }
 
 // ---------- 알림함·놓친 자동 신청 ----------
-const NOTICE_TARGET_LABEL: Record<string, string> = { reading: '읽을 목록 보기', library: '내 서재', choices: '판 고르기', search: '책 보기', login: '로그인', academy: '커리큘럼 확인하기', autorun: '결과 보기' };
+const NOTICE_TARGET_LABEL: Record<string, string> = { libinfo: '도서관 정보', reading: '읽을 목록 보기', library: '내 서재', choices: '판 고르기', search: '책 보기', login: '로그인', academy: '커리큘럼 확인하기', autorun: '결과 보기' };
 
 function noticesHtml(list: Notice[]): string {
   if (!list.length) return '';
@@ -1973,6 +1985,10 @@ function openTarget(target: string) {
   const [kind, arg] = [target.split(':')[0], target.slice(target.indexOf(':') + 1)];
   if (kind === 'reading' || kind === 'choices') location.hash = '#reading';
   else if (kind === 'academy') openAcademy(arg);
+  else if (kind === 'libinfo') {
+    location.hash = '#libraries';
+    libInfoSheet(arg);
+  }
   else if (kind === 'autorun') {
     location.hash = '#records';
     autorunResultSheet(arg);
@@ -2530,7 +2546,7 @@ function renderLibraries(view: HTMLElement, ordering = false) {
     <details class="group"><summary><h3>안양 작은도서관 (받는 곳으로만)</h3><span class="meta num">${smallOpen.length}</span></summary>
       <p class="meta">작은도서관은 상호대차로 책을 받을 수만 있어요 (공공도서관 → 작은도서관).</p>
       <ul class="rows">${[...small].sort((a, b) => (a.id === pickupId ? -1 : b.id === pickupId ? 1 : a.name.localeCompare(b.name, 'ko'))).map((l) => libraryHtml(l, s.myLibraryIds, pickupId, false)).join('')}</ul></details>
-    <p class="meta">각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.</p>`;
+    <p class="meta">${libInfoUpdated() ? `운영 시간·휴관일은 ${libInfoUpdated()}에 도서관 홈페이지에서 확인했어요 (매일 새로 확인).` : '각 도서관 홈페이지에서 2026-12-19에 모은 정보예요. 휴관이 바뀌었으면 도서관 홈페이지를 확인해 주세요.'} 도서관을 누르면 자세히 보여요.</p>`;
   view.querySelector('#order-toggle')?.addEventListener('click', () => {
     renderLibraries(view, !ordering);
     $('#order-toggle', view).focus({ preventScroll: true });
@@ -2543,6 +2559,7 @@ function renderLibraries(view: HTMLElement, ordering = false) {
       const id = b.dataset.id!;
       let mine = [...repo.settings().myLibraryIds];
       const i = mine.indexOf(id);
+      if (b.dataset.lib === 'info') return libInfoSheet(id);
       if (b.dataset.lib === 'star') mine = i >= 0 ? mine.filter((x) => x !== id) : [...mine, id];
       if (b.dataset.lib === 'up' && i > 0) [mine[i - 1], mine[i]] = [mine[i]!, mine[i - 1]!];
       if (b.dataset.lib === 'down' && i >= 0 && i < mine.length - 1) [mine[i + 1], mine[i]] = [mine[i]!, mine[i + 1]!];
@@ -2571,28 +2588,81 @@ function renderLibraries(view: HTMLElement, ordering = false) {
 
 function libraryHtml(l: Library, mine: string[], pickupId: string, starable = true) {
   const starred = mine.includes(l.id);
-  const closedNow = isTemporarilyClosed(l);
+  const now = new Date();
+  const info = libInfo?.libs[l.id];
+  const st = todayStatus(l, info, now);
+  const line = statusLine(l, info, st, now);
+  return `<li class="lib ${starred ? 'mine' : ''}">
+    ${starable ? `<button class="star ${starred ? 'on' : ''}" data-lib="star" data-id="${l.id}" aria-pressed="${starred}" aria-label="${esc(l.name)} 내 도서관">${icon('star')}</button>` : ''}
+    <button class="lib-open" data-lib="info" data-id="${l.id}" aria-haspopup="dialog">
+      <span class="lib-title"><b>${esc(l.name)}</b>${statusChip(st, esc)}${l.id === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</span>
+      <span class="meta">${l.city === 'uiwang' ? '의왕' : '안양'}${l.kind === 'small' ? ' 작은도서관' : l.kind === 'smart' ? ' 스마트' : ''}${line ? ` · ${esc(line)}` : ''}</span>
+      ${icon('chevron', 'go')}
+    </button>
+  </li>`;
+}
+
+function libInfoUpdated(): string | null {
+  const at = libInfo?.at;
+  if (!at) return null;
+  const d = new Date(at);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** 도서관 정보 시트: 운영 시간·휴관일·주소·전화·다가오는 휴관·공지·길찾기(지도 앱)·받는 곳 */
+function libInfoSheet(id: string) {
+  const l = lib(id);
+  if (!l) return;
+  const pickupId = currentPickupId();
   const problem = pickupProblem(l);
   const fav = repo.settings().favoritePickupIds.includes(l.id);
-  const info = (label: string, v: string | null | undefined) => `<div><dt>${label}</dt><dd>${v ? esc(v) : '<span class="meta">확인 전</span>'}</dd></div>`;
-  return `<li class="lib ${starred ? 'mine' : ''}">
-    ${starable ? `<button class="star ${starred ? 'on' : ''}" data-lib="star" data-id="${l.id}" aria-pressed="${starred}" aria-label="내 도서관">${icon('star')}</button>` : ''}
-    <details class="grow"><summary><b>${esc(l.name)}</b><span class="meta">${l.city === 'uiwang' ? '의왕' : '안양'}${l.kind === 'small' ? ' 작은도서관' : l.kind === 'smart' ? ' 스마트' : ''}</span>
-      ${closedNow ? `<span class="tag warn">${esc(l.temporaryClosure?.note.split(/[(,]/)[0] ?? '휴관')}</span>` : ''}${l.id === pickupId ? '<span class="tag accent">받는 곳</span>' : ''}</summary>
-      <dl class="info">
-        ${info('주소', l.address)}
-        <div><dt>전화</dt><dd>${l.tel ? `<a href="tel:${esc(l.tel.split(/[,~]/)[0]!.trim())}">${esc(l.tel)}</a>` : '<span class="meta">확인 전</span>'}</dd></div>
-        ${info('운영 시간', l.hours)}
-        ${info('휴관일', l.closedText ?? (l.closedDays?.length ? `매주 ${l.closedDays.join('·')}요일` : null))}
-        ${l.temporaryClosure ? info('임시 휴관', l.temporaryClosure.note + (l.temporaryClosure.until ? ` (~${l.temporaryClosure.until})` : '')) : ''}
-        <div><dt>받는 곳</dt><dd>${
-          problem
-            ? esc(problem)
-            : `${l.id === pickupId ? '기본 받는 곳 ' : `<button class="btn small" data-lib="pickup" data-id="${l.id}">기본으로</button> `}<button class="btn small ghost" data-lib="fav" data-id="${l.id}">${fav ? '자주 쓰는 곳 빼기' : '자주 쓰는 곳'}</button>`
-        }</dd></div>
-        ${l.sources?.length ? `<div><dt>출처</dt><dd><a href="${esc(l.sources[0])}" target="_blank" rel="noopener">홈페이지</a></dd></div>` : ''}
-      </dl></details>
-  </li>`;
+  const pickupHtml = problem
+    ? esc(problem)
+    : `${l.id === pickupId ? '기본 받는 곳 ' : `<button class="btn small" data-li="pickup">기본으로</button> `}<button class="btn small ghost" data-li="fav">${fav ? '자주 쓰는 곳 빼기' : '자주 쓰는 곳'}</button>`;
+  openSheet(libInfoSheetHtml(l, libInfo, { esc, icon, native: isNative(), now: new Date(), pickupHtml, updatedLabel: libInfoUpdated() }));
+  $('#sheet').querySelectorAll<HTMLElement>('[data-li]').forEach((b) => {
+    b.onclick = () => {
+      if (b.dataset.li === 'pickup') {
+        repo.saveSettings({ defaultPickupId: id });
+        toast(`${libName(id)}을(를) 기본 받는 곳으로 정했어요`);
+      } else {
+        const favs = repo.settings().favoritePickupIds;
+        repo.saveSettings({ favoritePickupIds: favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id].slice(-config.pickup.maxFavorites) });
+      }
+      libInfoSheet(id);
+      render();
+    };
+  });
+}
+
+/** 도서관 정보 자동 갱신 받기: 3시간에 한 번만 (서버도 하루 한 번 홈페이지를 본다). 실패하면 저장된 값 그대로 */
+const LIBINFO_TTL_MS = 3 * 3600e3;
+async function loadLibInfo(force = false) {
+  const cached = repo.cachedLibInfo<LibInfoDoc>();
+  if (!force && cached && Date.now() - Date.parse(cached.fetchedAt) < LIBINFO_TTL_MS) return checkLibClosures();
+  try {
+    const doc = await api.libinfo();
+    if (!doc.at) return;
+    libInfo = doc;
+    repo.cacheLibInfo(doc);
+    checkLibClosures();
+    // 시트를 보고 있거나 다른 탭이면 다시 그리지 않는다 (다음에 그릴 때 반영)
+    if (currentTab() === 'libraries' && !$<HTMLDialogElement>('#sheet').open) render();
+  } catch {
+    /* 서버가 안 되면 저장된 값으로 */
+  }
+}
+
+/** 내 도서관 임시 휴관·특별 휴관(3일 안) → 알림함 + 폰 알림 (같은 건 한 번) */
+function checkLibClosures() {
+  const list = closureNotices(repo.settings().myLibraryIds, libs(), libInfo, today());
+  if (!list.length) return;
+  const { fresh, sent } = dedupe(list, repo.noticeSent());
+  if (!fresh.length) return;
+  repo.saveNoticeSent(sent);
+  repo.addNotices(fresh);
+  renderNav();
+  if (isNative()) for (const x of fresh) void Background.postNotice({ id: noticeId(x.key), title: x.title, text: x.text, target: x.target }).catch(() => {});
 }
 
 // ---------- 설정 ----------
@@ -3068,6 +3138,9 @@ function recordStartup() {
   debugNote({ step: '앱 시작', path: '-', status: null, kind: 'timing', length: 0, messages: [`첫 화면 ${ms}ms`] });
 }
 const later = (ms: number, fn: () => void) => setTimeout(fn, ms);
+
+// 도서관 정보(오늘 열었는지·휴관): 저장된 값으로 이미 그렸고, 새 값은 뒤에서
+later(600, () => void loadLibInfo());
 
 later(200, () => void loadConfig(false).then(() => {
   // 신청 요일에 처음 열면 이번 주 책을 자동으로 한 번 확인 (하루 한 번, 요청 최소화)

@@ -22,10 +22,11 @@
 - `src/core/batch.ts` 여러 권 식별(점수: 제목·권차·부제·저자·출판사), `curriculum.ts` 커리큘럼 사진 표 복원(OCR 줄 위치), `academy.ts` 학원 커리큘럼 사이트 응답·차이·시즌 알림 날짜, `walkin.ts` 자동 신청 실패 시 직접 빌릴 곳
 - 학원 커리큘럼(`web/src/academy-*.ts`, APK 전용): '확인하기'를 눌렀을 때만 폰에서 사이트로 묻는다(매일 자동 조회 없음). 학생 이름·전화는 보관함 `msc:<id>` 에만, 백업·디버그·서버에 넣지 않는다
 - `src/sources/uiwang-loan.ts` 의왕 무인예약대출(내손 MB·글로벌 MC)·예약: 소장 표·팝업 폼·결과 파서, 기기·보관 규칙. `src/core/loanrule.ts` 대출 규칙(직접 빌릴 책: 무인예약 → 예약, 읽을 목록 책: 예약 숨김·반납예정일 뒤 다시 확인·수업 마감 경고). 로그인 뒤 화면은 가짜 fixture 라 실제와 다르면 fixture 부터 고친다
+- 도서관 정보 자동 갱신: `src/sources/libinfo.ts`(휴관 달력·안양 소개·의왕 지도·공지 파서, fixture `tests/fixtures/libinfo`), `libinfo-refresh.ts`(Workers cron 10분마다, 할 때가 된 일만 4개씩, KV `LIBINFO` 한 열쇠, 하루 25쪽 안팎), `/api/libinfo`. `src/core/libinfo.ts` 오늘 상태(영업중·곧 닫음·휴관)·다가오는 휴관·내 도서관 휴관 알림·길찾기(`geo:` 지도 앱). 앱은 `web/src/libinfo-ui.ts`(배지·정보 시트), 저장된 값으로 먼저 그리고 3시간에 한 번 뒤에서 받음
 - `web/src/back.ts` 안드로이드 뒤로가기 순서(다이얼로그·시트 → 펼친 상세 → 이전 화면 → 찾기 탭 → 두 번 눌러 종료). `web/src/dialog.ts` 짧은 확인·입력은 가운데 다이얼로그(`ask()` 가 `confirm()` 대신, `openSheet(html, { center: true })`), 긴 목록·선택은 바텀시트
 - `src/sources/anyang-mypage.ts` 로그인 후 화면 파서(내 서재·신청 팝업·신청 결과). 실제 구조를 모르는 부분이라 머리글 이름으로 일반적으로 읽는다. 실제 화면과 다르면 fixture(가짜 값)를 실제 구조로 바꾸고 테스트부터 고친다
 - `web/src/library.ts` 앱(APK)에서만: 앱 안 로그인(InAppBrowser), 세션 쿠키 저장·교체(`android/.../SessionCookiesPlugin.java`), 네이티브 HTTP(CapacitorHttp, 0.8초 간격)로 내 서재 읽기·신청
-- `src/server/app.ts` Hono 라우트 (`/api/search`, `/api/availability`, `/api/config`). `worker.ts`(Workers), `node.ts`(내 PC)
+- `src/server/app.ts` Hono 라우트 (`/api/search`, `/api/availability`, `/api/config`, `/api/libinfo`, gzip). `worker.ts`(Workers, `scheduled` = 도서관 정보 갱신), `node.ts`(내 PC, `LIBINFO_REFRESH=1` 일 때만 갱신)
 - `web/src/` 웹앱. `storage.ts` 의 `KeyValueStore`/`Repo` 를 거쳐서만 저장한다 (나중에 서버 동기화·IndexedDB 로 교체할 자리)
 - `config/*.json` 도서관·운영시간·휴관(출처 URL 포함)·작은도서관·처음 설정값(`pickup.json`: 수령처 귀인동(꿈드림), 화요일, 안양만)·규정. 규정이 바뀌면 `rules.json` 만 고친다. 처음 설정값은 기본값일 뿐 사용자가 앱에서 바꾼다
 
@@ -50,5 +51,5 @@ npx cap sync android   # 웹 빌드 후 안드로이드 프로젝트에 복사 (
 
 ## 2차 (아직 만들지 않음, 자리만)
 
-- 감시·알림·루틴 예약 실행: `worker.ts` 의 `scheduled`, `wrangler.toml` 의 `[triggers]` (`core/routine.ts` 를 그대로 씀)
+- 감시·알림·루틴 예약 실행: `worker.ts` 의 `scheduled`(지금은 도서관 정보 갱신만), `wrangler.toml` 의 `[triggers]` (`core/routine.ts` 를 그대로 씀)
 - `/api/watch`, `/api/routines`, MCP 서버(`/mcp`): `app.ts` 주석 위치
