@@ -24,11 +24,22 @@ export const mockSearch: BookSearch = {
   },
 };
 
+/** 샘플: 의왕 내손에서만 빌릴 수 있는 책 (작별하지 않는다) */
+export const UW_SAMPLE_ISBN = '9788954682152';
+
 /** ISBN·도서관 id 로 정해지는 가짜 상태 (같은 입력 → 항상 같은 결과) */
 export const mockHoldings: HoldingLookup = {
   name: 'mock',
   async lookup(lib, isbn13) {
     if (isbn13 === '9790000000001') return { state: 'notOwned' };
+    // 의왕 무인예약 화면용: 안양은 모두 대출중, 의왕 내손 비치중(무인예약 가능), 글로벌 대출중
+    if (isbn13 === UW_SAMPLE_ISBN) {
+      const due = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
+      if (lib.id === 'uiwang-naeson') return { state: 'available', copies: 1, availableCopies: 1, uw: { bookKey: '1000001', recKey: '2000001', publishFormCode: 'BO', libCode: '141043', isbn: isbn13, setYn: 'N' } };
+      if (lib.id === 'uiwang-global') return { state: 'onLoan', copies: 1, availableCopies: 0, earliestDue: due };
+      if (lib.id.startsWith('uiwang')) return { state: 'notOwned' };
+      return { state: 'onLoan', copies: 1, availableCopies: 0, earliestDue: due };
+    }
     let h = 0;
     for (const ch of isbn13 + lib.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const states: HoldingState[] = ['available', 'onLoan', 'notOwned', 'notOwned'];

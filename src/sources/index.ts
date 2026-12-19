@@ -1,4 +1,4 @@
-import type { BookCandidate, HoldingState, Library } from '../core/types.ts';
+import type { BookCandidate, HoldingState, Library, LibraryHolding } from '../core/types.ts';
 import { toIsbn13 } from '../core/urls.ts';
 
 /** 서버 환경변수 (.dev.vars / .env / Workers secret). 키는 절대 프런트로 보내지 않는다. */
@@ -21,7 +21,7 @@ export interface BookSearch {
 export interface HoldingLookup {
   name: 'data4library' | 'mock';
   /** 도서관 한 곳의 소장 상태. 코드가 없으면 unknown */
-  lookup(lib: Library, isbn13: string): Promise<{ state: HoldingState; note?: string }>;
+  lookup(lib: Library, isbn13: string): Promise<Omit<LibraryHolding, 'libraryId'>>;
 }
 
 type FetchFn = typeof fetch;

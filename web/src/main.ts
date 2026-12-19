@@ -661,6 +661,12 @@ function summaryLine(a: Availability): string {
 }
 
 /** 하단 고정 버튼 (탭바 위). 책 결과 화면에서만 */
+/** 무인예약대출로 빌릴 수 있는 의왕 도서관 (읽을 목록 여부와 상관없이 같은 규칙) */
+function unmannedFor(a: Availability): string | null {
+  const reading = search.chosen ? readingItemFor(search.chosen) : null;
+  return loanRule({ holdings: a.holdings, reading: !!reading, needBy: reading?.needBy ?? null, today: today(), pickupId: a.pickupId }).unmanned[0] ?? null;
+}
+
 function renderActionBar() {
   const bar = $('#action');
   const a = search.availability;
@@ -685,6 +691,11 @@ function renderActionBar() {
   } else if (mode === 'walkIn') {
     main = `<a class="btn primary wide" href="#libraries">${esc(shortName(pickup))}에 있어요, 가서 빌리기</a>`;
     sub = '받는 곳에 대출가능한 책이 있어 상호대차가 필요 없어요';
+  } else if (mode === 'uiwang' && nativeUi() && unmannedFor(a)) {
+    // 대출 규칙 A: 의왕 내손·글로벌에 비치중이면 무인예약대출이 먼저
+    const id = unmannedFor(a)!;
+    main = `<button class="btn primary wide" data-act="uw-bar" data-lib="${esc(id)}">무인예약대출 신청 · ${esc(UNMANNED[unmannedByLibrary(id) ?? '']?.short ?? libName(id))} 기기</button>`;
+    sub = '안양엔 대출가능한 곳이 없어요. 의왕 무인예약대출로 빌려요';
   } else if (mode === 'uiwang') {
     main = `<a class="btn wide" href="${esc(a.links.chaekbada)}" target="_blank" rel="noopener">책바다로 신청 (국립중앙도서관)</a>`;
     sub = '안양에서 바로 빌릴 수 있는 곳이 없어요';
@@ -709,6 +720,7 @@ function renderActionBar() {
     sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     sel?.focus();
   });
+  bar.querySelector<HTMLElement>('[data-act="uw-bar"]')?.addEventListener('click', (e) => uwSheet('unmanned', (e.currentTarget as HTMLElement).dataset.lib!));
   bar.querySelector<HTMLElement>('[data-act="apply"]')?.addEventListener('click', (e) => {
     const kind = (e.currentTarget as HTMLElement).dataset.kind as 'interloan' | 'reservation';
     if (nativeUi()) openConfirm(kind, selected!);
