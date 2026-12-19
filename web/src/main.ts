@@ -247,9 +247,9 @@ function quotaFigures(): string {
   return `<section class="card summary-card">
     <div class="card-head"><h2>${esc(who)}의 남은 권수</h2><a class="link" href="#records">내 서재 ${icon('arrow')}</a></div>
     <div class="big-figures">
-      <div class="fig rose"><b class="num">${il}</b><span>상호대차</span><small>최대 ${r.interloanMax}권</small></div>
-      <div class="fig lilac"><b class="num">${rs}</b><span>예약</span><small>최대 ${r.reservationMax}권</small></div>
-      <div class="fig peach"><b class="num">${loans}<small>/${r.loanMax}</small></b><span>빌린 책</span><small>대출 한도</small></div>
+      <div class="fig main"><b class="num">${il}</b><span>상호대차</span><small>최대 ${r.interloanMax}권</small></div>
+      <div class="fig lemon"><b class="num">${rs}</b><span>예약</span><small>최대 ${r.reservationMax}권</small></div>
+      <div class="fig coral"><b class="num">${loans}<small>/${r.loanMax}</small></b><span>빌린 책</span><small>대출 한도</small></div>
     </div>
   </section>`;
 }
@@ -262,10 +262,10 @@ function homeHtml() {
   return `
     ${routineCardHtml()}
     <nav class="tiles" aria-label="바로 가기">
-      ${tile('#reading', 'book', 'rose', '읽을 목록', `${reading}권 담겨 있어요`)}
-      ${tile('#records', 'shelf', 'lilac', '내 서재', nativeUi() ? `가족 계정 ${acc}개` : '신청 기록')}
-      ${tile('#libraries', 'building', 'mint', '도서관', '내 도서관·받는 곳')}
-      ${tile('#settings', 'settings', 'peach', '설정', `${weekdayName(routineWeekday())}요일 신청`)}
+      ${tile('#reading', 'book', 'main', '읽을 목록', `${reading}권 담겨 있어요`)}
+      ${tile('#records', 'shelf', 'lemon', '내 서재', nativeUi() ? `가족 계정 ${acc}개` : '신청 기록')}
+      ${tile('#libraries', 'building', 'sky', '도서관', '내 도서관·받는 곳')}
+      ${tile('#settings', 'settings', 'coral', '설정', `${weekdayName(routineWeekday())}요일 신청`)}
     </nav>
     ${quotaFigures()}`;
 }
@@ -993,9 +993,9 @@ function accountsHtml(): string {
       ${
         q
           ? `<div class="big-figures">
-              <div class="fig peach"><b class="num">${q.loans}<small>/${r.loanMax}</small></b><span>빌린 책</span></div>
-              <div class="fig rose"><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b><span>상호대차</span></div>
-              <div class="fig lilac"><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b><span>예약</span></div>
+              <div class="fig coral"><b class="num">${q.loans}<small>/${r.loanMax}</small></b><span>빌린 책</span></div>
+              <div class="fig main"><b class="num">${q.activeInterloans}<small>/${r.interloanMax}</small></b><span>상호대차</span></div>
+              <div class="fig lemon"><b class="num">${q.activeReservations}<small>/${r.reservationMax}</small></b><span>예약</span></div>
             </div>
             <p class="meta">상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 할 수 있어요 (상호대차는 대출 ${r.loanMax}권 한도에 포함)</p>
             ${[...new Set([...q.interloanBlocks, ...q.reservationBlocks])].map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}`

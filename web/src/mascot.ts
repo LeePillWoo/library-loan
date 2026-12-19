@@ -17,7 +17,7 @@ export function mascot(mood: 'read' | 'happy' | 'sleepy' = 'read', size = 120): 
   <ellipse cx="44" cy="72" rx="5.5" ry="3.5" fill="#ffb3c3" opacity=".9"/>
   <ellipse cx="84" cy="72" rx="5.5" ry="3.5" fill="#ffb3c3" opacity=".9"/>
   <path d="M60 70q4 4 8 0" stroke="#5b3a4a" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-  <path d="M30 88l34 6 34-6v26l-34 6-34-6z" fill="#b9a7f0"/>
+  <path d="M30 88l34 6 34-6v26l-34 6-34-6z" fill="#ffb199"/>
   <path d="M34 90l30 5v22l-30-5z" fill="#fffaf5"/>
   <path d="M94 90l-30 5v22l30-5z" fill="#fff3ec"/>
   <path d="M40 97l18 3M40 103l18 3M70 100l18-3M70 106l18-3" stroke="#e9c9d3" stroke-width="2" stroke-linecap="round"/>
