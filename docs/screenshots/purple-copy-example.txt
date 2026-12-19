@@ -5,6 +5,7 @@
  - The Tale of Despereaux, E 843 D555t
 
 만안도서관
+ - Magic Tree House, E 813 O81m 1
  - The Tale of Despereaux, 843-D555t
 
 안양어린이도서관
@@ -15,4 +16,3 @@
 
 도서관에 없음
  - National Geographic Readers: Sharks
- - Magic Tree House

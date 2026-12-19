@@ -1,5 +1,6 @@
 // 퍼플 추천도서 화면 스크린샷 (412x915). 퍼플 응답은 tests/fixtures/purple 의 가짜 목록, 도서관 검색·소장도 가짜 응답.
-// 먼저 `MOCK=1 npm run dev` 를 띄운 뒤: npx tsx scripts/screenshots-purple.ts → docs/screenshots/412x915-p*.png, purple-copy-example.txt
+// 먼저 `MOCK=1 npm run dev` 를 띄운 뒤: npx tsx scripts/screenshots-purple.ts → docs/screenshots/412x915-p*.png, purple-copy-example.txt,
+// 인쇄 미리보기 print-purple.pdf/png · print-msc.png, MSC 탭(가짜 학생·책) 412x915-m*.png
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
@@ -48,7 +49,7 @@ await page.route('**/api/availability?**', async (route) => {
 // 가짜 표지: 'Magic' 책과 그 후보만 색 상자(제목 글씨), 나머지는 못 받음 → 콩이
 const fakeCover = (bg: string, text: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="170"><rect width="120" height="170" fill="${bg}"/><text x="60" y="70" font-size="15" font-family="sans-serif" text-anchor="middle" fill="#fff">${text.split('|').map((t, i) => `<tspan x="60" dy="${i ? 18 : 0}">${t}</tspan>`).join('')}</text></svg>`;
-const COVERS: Record<string, string> = { '/magic.svg': fakeCover('#3f7d5a', 'MAGIC|TREE|HOUSE'), '/cand-1.svg': fakeCover('#2f6f8f', 'MAGIC|TREE HOUSE|#2'), '/cand-2.svg': fakeCover('#c0553f', 'GRAPHIC|NOVEL|#1') };
+const COVERS: Record<string, string> = { '/purple/cover/1.jpg': fakeCover('#8a5a9e', 'TALE OF|DESPEREAUX'), '/purple/cover/2.jpg': fakeCover('#4f8a3c', 'FROG|AND TOAD'), '/msc/1.svg': fakeCover('#c77d2e', 'CHARLOTTE\'S|WEB'), '/msc/2.svg': fakeCover('#3d6ea8', 'MATILDA'), '/magic.svg': fakeCover('#3f7d5a', 'MAGIC|TREE|HOUSE'), '/cand-1.svg': fakeCover('#2f6f8f', 'MAGIC|TREE HOUSE|#2'), '/cand-2.svg': fakeCover('#c0553f', 'GRAPHIC|NOVEL|#1') };
 await page.route('https://example.invalid/**', (route) => {
   const svg = COVERS[new URL(route.request().url()).pathname];
   return svg ? route.fulfill({ contentType: 'image/svg+xml', body: svg }) : route.abort();
@@ -67,11 +68,11 @@ await page.reload();
 await page.waitForTimeout(500);
 await page.click('[data-ac-tab="purple"]');
 await page.evaluate((f) => ((window as unknown as { __purpleFake: unknown }).__purpleFake = f), fake);
-await page.click('[data-pp="fetch"]');
-await page.waitForFunction(() => !document.querySelector('[data-pp="fetch"][disabled]'), null, { timeout: 30000 });
+await page.click('[data-pp="fetch-all"]');
+await page.waitForFunction(() => !document.querySelector('[data-pp="fetch-all"][disabled]'), null, { timeout: 30000 });
 await page.waitForTimeout(600);
 await page.locator('.academy').scrollIntoViewIfNeeded();
-await page.evaluate(() => document.querySelector('.pcopy')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => document.querySelector('.seg-tabs')?.scrollIntoView({ block: 'start' }));
 await page.evaluate(() => window.scrollBy(0, -80));
 await page.screenshot({ path: `${OUT}/412x915-p4-purple-week.png` });
 // 배지 펼침
@@ -102,15 +103,66 @@ await page.waitForTimeout(800);
 await page.locator('.pbook', { hasText: 'Magic Tree House' }).scrollIntoViewIfNeeded();
 await page.waitForTimeout(200);
 await page.screenshot({ path: `${OUT}/412x915-p10-purple-picked.png` });
-// 복사
-await page.evaluate(() => window.scrollTo(0, 0));
-await page.click('[data-pp="copy"]');
+// 텍스트로 보기 → 팝업 안 [복사]
+await page.evaluate(() => document.querySelector('.seg-tabs')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => window.scrollBy(0, -80));
+await page.click('[data-pp="text"]');
+await page.waitForSelector('#sheet[open] .tp-text');
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${OUT}/412x915-p7-purple-text-popup.png` });
+await page.click('#sheet [data-tp="copy"]');
 await page.waitForTimeout(400);
 const text = await page.evaluate(() => navigator.clipboard.readText());
 writeFileSync(`${OUT}/purple-copy-example.txt`, text);
-await page.screenshot({ path: `${OUT}/412x915-p7-purple-copied-toast.png` });
-// 복사한 글을 문자 앱에 붙인 모양으로 (예시)
-await page.setContent(`<body style="margin:0;font:16px/1.5 sans-serif;background:#f3f6f5"><div style="margin:24px 16px;padding:16px;border-radius:16px;background:#fff;white-space:pre-wrap">${text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</div></body>`);
-await page.screenshot({ path: `${OUT}/412x915-p8-purple-copy-text.png` });
+await page.screenshot({ path: `${OUT}/412x915-p8-purple-copied-toast.png` });
+await page.keyboard.press('Escape');
+// 인쇄: 브라우저 인쇄 창 대신 같은 인쇄 CSS 로 PDF·PNG (A4)
+async function printPreview(selector: string, name: string) {
+  await page.evaluate(() => (window.print = () => {}));
+  await page.click(selector);
+  await page.waitForSelector('#print-books', { state: 'attached' });
+  await page.waitForTimeout(800);
+  await page.pdf({ path: `${OUT}/${name}.pdf`, format: 'A4', printBackground: true, preferCSSPageSize: true });
+  await page.emulateMedia({ media: 'print' });
+  const vp = page.viewportSize()!;
+  await page.setViewportSize({ width: 794, height: 1123 });
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
+  await page.emulateMedia({ media: 'screen' });
+  await page.setViewportSize(vp);
+}
+await printPreview('[data-pp="print"]', 'print-purple');
+
+// MSC 탭: 가짜 학생 1명(이름 없음) + 학원 책 + 책 없는 주
+// tsx 가 함수에 __name 을 끼워 넣어 브라우저에서 깨지므로 문자열로 넘긴다
+await page.evaluate(`(() => {
+  const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+  const sat = (n) => {
+    const d = new Date();
+    d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7) + 7 * n);
+    return iso(d);
+  };
+  const src = { kind: 'academy', studentId: 's1' };
+  const reading = JSON.parse(localStorage.getItem('ll:v1:reading') ?? '[]');
+  localStorage.setItem('ll:v1:reading', JSON.stringify([
+    ...reading,
+    { id: 'm1', title: "Charlotte's Web", authors: ['E. B. White'], needBy: sat(0), week: null, order: 100, source: src, cover: 'https://example.invalid/msc/1.svg' },
+    { id: 'm2', title: 'Matilda', authors: ['Roald Dahl'], needBy: sat(1), week: null, order: 101, source: src, cover: 'https://example.invalid/msc/2.svg' },
+    { id: 'm3', title: 'Frog and Toad Together', authors: ['Arnold Lobel'], needBy: sat(3), week: null, order: 102, source: src },
+  ]));
+  localStorage.setItem('ll:v1:students', JSON.stringify([{ id: 's1', nickname: '', accountId: null, lastCheckedAt: new Date().toISOString(), gaps: [{ classDate: sat(2), label: '테스트 주간', reason: '이번 주는 테스트 주간이라 책이 없어요' }] }]));
+})()`);
+await page.reload();
+await page.waitForTimeout(600);
+await page.click('[data-ac-tab="msc"]');
+await page.waitForTimeout(400);
+await page.evaluate(() => document.querySelector('.seg-tabs')?.scrollIntoView({ block: 'start' }));
+await page.evaluate(() => window.scrollBy(0, -80));
+await page.screenshot({ path: `${OUT}/412x915-m1-msc-tab.png` });
+await page.click('[data-ac="text"]');
+await page.waitForSelector('#sheet[open] .tp-text');
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${OUT}/412x915-m2-msc-text-popup.png` });
+await page.keyboard.press('Escape');
+await printPreview('[data-ac="print"]', 'print-msc');
 console.log(text);
 await browser.close();

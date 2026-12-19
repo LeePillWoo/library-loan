@@ -1,0 +1,31 @@
+/* 읽을 목록 학원 카드의 [MSC | 퍼플] 탭 (web/src/reading-tabs.ts) + 탭 안 도구 줄·책 카드 (book-card.ts) + 텍스트 팝업 (text-popup.ts)
+ * 탭은 예전 알약형 토글(.seg) 그대로, 고른 칸 아래 짧은 밑줄만 더한다 (자리는 원래 아래 여백 안) */
+.seg-tabs button { position: relative; }
+.seg-tabs button.on::after { content: ''; position: absolute; left: 50%; bottom: -9px; width: 22px; height: 3px; border-radius: 2px; background: var(--accent); transform: translateX(-50%); }
+.seg-tabs button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* 계정·학생 줄: 이름은 왼쪽, 설정·이력 버튼은 오른쪽 */
+.academy .student { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+
+/* 탭 바로 아래 평범한 버튼 줄: 두 탭이 같은 자리·순서·크기 */
+.tab-tools { display: grid; grid-template-columns: auto auto auto; gap: 6px; margin-bottom: 4px; }
+.tab-tools .btn { min-height: 44px; padding: 0 10px; gap: 4px; font-size: .875rem; white-space: nowrap; min-width: 0; }
+.tab-tools .btn .i { width: 18px; height: 18px; flex: none; }
+.tab-tools .btn:disabled { opacity: .45; }
+@media (max-width: 380px) { .tab-tools .btn { padding: 0 6px; font-size: .8125rem; } .tab-tools .btn .i { display: none; } }
+
+/* MSC 카드 칩 (수업일·단계), 책 없는 주 */
+.pbook .bbadges .tag.when { background: var(--mint-weak); color: var(--mint); }
+.pbook .bbadges .tag.accent { background: var(--accent-weak); color: var(--accent); font-weight: 600; }
+.pbook .bbadges .tag.warn { background: var(--busy-weak); color: var(--busy); font-weight: 600; }
+.pbook .bbadges .tag.neutral { background: #eef3f1; color: var(--text-2); }
+.pgap { display: grid; gap: 2px; padding: 12px 0; border-top: 1px dashed var(--line-strong); }
+.pgap b { font-size: .9375rem; color: var(--text-2); }
+
+/* 텍스트로 보기 팝업 */
+.tp-text { margin: 12px 0 4px; padding: 12px 14px; max-height: 52vh; overflow: auto; background: #f4faf7; border: 1px solid var(--line); border-radius: 14px; font: .9375rem/1.6 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.tp-text:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* 카드 제목 없이 탭이 카드 맨 위 (로그인 관리 링크는 카드 아래) */
+.academy > .seg-tabs:first-child { margin-top: 0; }
+.academy-foot { display: flex; justify-content: flex-end; margin-top: 8px; }

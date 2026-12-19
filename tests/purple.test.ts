@@ -19,8 +19,14 @@ describe('퍼플 추천도서 응답', () => {
     expect(books[1]!.cover).toBe('https://example.invalid/purple/cover/2.jpg');
   });
   it('칩: 복습/단계/미션 · F/NF · 장르 · AR', () => {
-    expect(purpleBadges(books[0]!)).toEqual(['단계', 'F', 'Fantasy', 'AR 4.7', 'Lexile 670L']);
+    expect(purpleBadges(books[0]!)).toEqual(['단계', 'F', 'Fantasy', 'AR 4.7', 'Lexile 670L', 'WC 32,375']);
+    // 글자로 온 단어 수('2,111')도 읽는다
+    expect(books[1]!.wordCount).toBe(2111);
+    expect(purpleBadges(books[1]!)).toContain('WC 2,111');
     expect(purpleBadges(books[2]!)).toEqual(['미션', 'NF', 'Science', 'AR 3.1']);
+    // 옛 저장값(wordCount 칸 없음)도 칩만 빠지고 그대로
+    const { wordCount: _w, ...old } = books[0]!;
+    expect(purpleBadges(old)).toEqual(['단계', 'F', 'Fantasy', 'AR 4.7', 'Lexile 670L']);
   });
   it('카드 입력은 성으로 도서관 저자와 맞춘다', () => {
     expect(purpleEntries(books)[1]).toMatchObject({ title: 'Frog and Toad Are Friends', author: 'Lobel', isbn13: null, memo: 'Arnold Lobel · Frog and Toad' });
