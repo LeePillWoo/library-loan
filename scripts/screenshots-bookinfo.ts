@@ -48,6 +48,12 @@ await page.goto(`${BASE}/#reading`);
 await page.locator('.item-main', { hasText: '작별하지 않는다' }).click();
 await page.waitForSelector('#sheet[open] .bi-actions');
 await shot('a3-bookinfo-reading');
+// 아래: 카카오 키 없이 /api/bookintro 책소개(출처 표시)
+await page.waitForTimeout(600);
+await page.locator('#sheet .sheet-body').evaluate((el) => (el.scrollTop = el.scrollHeight));
+await page.waitForTimeout(200);
+await shot('a7-bookinfo-intro-source');
+await page.locator('#sheet .sheet-body').evaluate((el) => (el.scrollTop = 0));
 // 버튼 → 기존 확인 화면 (가짜 계정엔 의왕 계정이 없어 '의왕 계정이 필요해요')
 await page.locator('#sheet [data-bi-act="0"]').click();
 await page.waitForTimeout(300);
