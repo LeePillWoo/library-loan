@@ -36,3 +36,17 @@ describe('소스 변환', () => {
     expect(fromKakao({ ...base, isbn: '8936434128' }).isbn13).toBe('9788936434120');
   });
 });
+
+describe('바코드 → ISBN', async () => {
+  const { isbnFromBarcode } = await import('../src/core/urls.ts');
+  it('정상 978/979', () => {
+    expect(isbnFromBarcode('9788936434120')).toBe('9788936434120');
+    expect(isbnFromBarcode(' 979-11-91037-08-1 ')).toBe('9791191037081');
+  });
+  it('검증 숫자 틀림·책 아닌 바코드·짧은 값은 거절', () => {
+    expect(isbnFromBarcode('9788936434121')).toBeNull();
+    expect(isbnFromBarcode('8801234567893')).toBeNull();
+    expect(isbnFromBarcode('97889364')).toBeNull();
+    expect(isbnFromBarcode(null)).toBeNull();
+  });
+});

@@ -67,6 +67,7 @@ const ICONS: Record<string, string> = {
   close: 'M6 6l12 12M18 6L6 18',
   external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   copy: 'M9 9h10v11H9zM5 15V4h10',
+  barcode: 'M4 6v12M7 6v12M10 6v12M14 6v12M16 6v12M20 6v12',
 };
 const icon = (name: string, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
@@ -280,6 +281,7 @@ function renderSearch(view: HTMLElement) {
       <form id="search-form" class="search-bar" role="search">
         ${icon('search', 'search-i')}
         <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="책 제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
+        ${nativeUi() ? `<button class="icon-btn scan-btn" type="button" data-act="scan" aria-label="바코드로 찾기">${icon('barcode')}</button>` : ''}
         <button class="btn primary" type="submit">찾기</button>
       </form>
     </header>
@@ -296,6 +298,7 @@ function renderSearch(view: HTMLElement) {
     const q = String(new FormData(form).get('q') ?? '').trim();
     if (q) void doSearch(q);
   };
+  view.querySelector<HTMLElement>('[data-act="scan"]')?.addEventListener('click', () => void scanAndOpen());
   view.querySelectorAll<HTMLElement>('[data-pick]').forEach((el) => {
     el.onclick = () => void choose(s.candidates![Number(el.dataset.pick)]!);
   });
@@ -955,6 +958,24 @@ async function choose(b: BookCandidate) {
   search.loading = false;
   render();
   window.scrollTo(0, 0);
+}
+
+/** 바코드 → 바로 대출 현황 */
+async function scanAndOpen() {
+  if (!isNative()) return toast('바코드는 안드로이드 앱에서 돼요. ISBN 을 직접 넣어 주세요');
+  const { scanIsbn } = await import('./scan.ts');
+  const r = await scanIsbn();
+  if (r.ok) return searchFor({ title: '', isbn13: r.isbn13 });
+  if (r.reason === 'cancelled') return;
+  if (r.reason === 'notBook') return toast('책 ISBN 바코드가 아니에요. 978·979로 시작하는 바코드를 비춰 주세요');
+  if (r.reason === 'denied') {
+    openSheet(`<h2>카메라를 쓸 수 없어요</h2>
+      <p class="note">바코드를 읽으려면 카메라 권한이 필요해요. 폰 설정 &gt; 애플리케이션 &gt; 도서관 상호대차 &gt; 권한에서 카메라를 허용하거나, 책 뒤의 ISBN 숫자 13자리를 검색칸에 직접 넣어 주세요.</p>
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-sheet="close" data-act="focus-q">직접 넣기</button></div>`);
+    $('#sheet').querySelector<HTMLElement>('[data-act="focus-q"]')?.addEventListener('click', () => document.querySelector<HTMLInputElement>('input[name=q]')?.focus());
+    return;
+  }
+  toast(`바코드를 읽지 못했어요${r.raw ? ` (${r.raw})` : ''}`);
 }
 
 function searchFor(item: { title: string; isbn13?: string | null; authors?: string[] }) {

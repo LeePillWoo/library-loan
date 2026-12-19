@@ -36,3 +36,12 @@ export function toIsbn13(isbn: string): string | null {
   for (let i = 0; i < 12; i++) sum += Number(core[i]) * (i % 2 === 0 ? 1 : 3);
   return core + String((10 - (sum % 10)) % 10);
 }
+
+/** 책 뒤 바코드(EAN-13) 값 → ISBN-13. 978/979 로 시작하고 검증 숫자가 맞을 때만, 아니면 null */
+export function isbnFromBarcode(raw: string | null | undefined): string | null {
+  const d = (raw ?? '').replace(/\D/g, '');
+  if (d.length !== 13 || !/^97[89]/.test(d)) return null;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(d[i]) * (i % 2 === 0 ? 1 : 3);
+  return (10 - (sum % 10)) % 10 === Number(d[12]) ? d : null;
+}
