@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { academyBooks, academyHash, academyWeeks, diffAcademy, diffSummary, planAcademyUpdate, type AcademyResponse } from '../src/core/academy.ts';
+import { academyBooks, academyHash, academyWeeks, addDismissed, diffAcademy, diffSummary, isDismissed, missingFromList, pastNote, planAcademyUpdate, removedAcademyItems, splitPast, undismiss, type AcademyResponse, type ListItemLike } from '../src/core/academy.ts';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/academy-msc.json', import.meta.url), 'utf8')) as AcademyResponse;
 
@@ -74,5 +74,52 @@ describe('시즌 알림', () => {
     expect(seasonAlertDue(s, '2027-02-27', ['first', 'again'])).toBe('last');
     expect(seasonAlertDue(s, '2027-02-28', ['first', 'again', 'last'])).toBe(null);
     expect(seasonAlertDue(s, '2027-03-06', [])).toBe(null);
+  });
+});
+
+describe('지운 뒤 다시 확인 (읽을 목록과 비교)', () => {
+  const books = academyBooks(academyWeeks(fx));
+  const src = { kind: 'academy', studentId: 's1' };
+  // 처음 가져오기로 모두 담음 (도서관 판 제목이 조금 다른 책 하나 포함)
+  const list: ListItemLike[] = books.map((b, i) => ({ id: `r${i}`, title: i === 0 ? `${b.title} (시공주니어 네버랜드 클래식)` : b.title, needBy: b.classDate, classDates: b.classDates, source: src }));
+
+  it('수업일이 다 지난 책은 빼고, 마지막 수업일 당일은 담는다', () => {
+    const today = books[2]!.classDates.at(-1)!;
+    const { upcoming, past } = splitPast(books, today);
+    expect(past).toBe(2);
+    expect(upcoming[0]).toBe(books[2]);
+    expect(pastNote(past)).toBe('지난 수업 2권은 뺐어요');
+    expect(pastNote(0)).toBe('');
+    // 두 주로 나눠 읽는 책은 첫 수업이 지나도 마지막 수업 전이면 담는다
+    const two = books.find((b) => b.classDates.length === 2)!;
+    expect(splitPast([two], two.classDates[1]!).upcoming).toEqual([two]);
+  });
+
+  it('목록에 다 있으면 없는 책 0권 (판 제목이 달라도 같은 수업일이면 같은 책)', () => {
+    expect(missingFromList(books, list, 's1')).toEqual([]);
+  });
+
+  it('사람이 지운 책: 지운 표시로 기억 → 사이트가 같아도 없는 책으로 나와 다시 담을 수 있음', () => {
+    const after = list.filter((i) => i.id !== 'r0' && i.id !== 'r3');
+    const gone = removedAcademyItems(list, after, 's1');
+    expect(gone).toHaveLength(2);
+    expect(removedAcademyItems(list, after, 'other')).toEqual([]);
+    const dismissed = addDismissed([], gone);
+    expect(addDismissed(dismissed, gone)).toHaveLength(2);
+    // 사이트 내용은 그대로(해시 같음) → 읽을 목록과 비교
+    const missing = missingFromList(books, after, 's1');
+    expect(missing.map((b) => b.title)).toEqual([books[0]!.title, books[3]!.title]);
+    // 다음 자동 반영(새 책 담기)에서는 빠지고
+    expect(isDismissed(books[0]!, dismissed)).toBe(true);
+    expect(isDismissed(books[1]!, dismissed)).toBe(false);
+    // '다시 담기'로 담으면 지운 표시에서 빠진다
+    expect(undismiss(dismissed, [books[0]!])).toHaveLength(1);
+  });
+
+  it('읽음 처리(done)로 남아 있거나 다른 곳에서 담은 같은 제목 책은 있는 것으로 본다', () => {
+    const other: ListItemLike[] = [{ id: 'x', title: books[5]!.title, source: null }];
+    expect(missingFromList([books[5]!], other, 's1')).toEqual([]);
+    const done = list.map((i) => ({ ...i, done: true }));
+    expect(removedAcademyItems(done, [], 's1')).toEqual([]);
   });
 });

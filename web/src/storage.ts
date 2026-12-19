@@ -5,7 +5,7 @@ import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
 import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { AutoApplySettings } from '../../src/core/autoapply.ts';
-import type { AcademyBook, SeasonAlert } from '../../src/core/academy.ts';
+import { addDismissed, removedAcademyItems, type AcademyBook, type DismissedBook, type SeasonAlert } from '../../src/core/academy.ts';
 import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
 import { mergeLoanHistory, type HistoryEntry } from '../../src/core/history.ts';
 import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
@@ -113,6 +113,8 @@ export interface Student {
   /** 다음 시즌 시작일 추정과 이번 시즌에 보낸 알림 */
   seasonStart?: string | null;
   seasonSent?: SeasonAlert[];
+  /** 사람이 읽을 목록에서 지운 커리큘럼 책 (다음 자동 반영에서 뺌, '다시 담기'로는 담음) */
+  dismissed?: DismissedBook[];
   hash?: string | null;
   lastError?: string | null;
 }
@@ -225,7 +227,13 @@ export class Repo {
     return this.store.get<ReadingItem[]>('reading') ?? [];
   }
   saveReadingList(items: ReadingItem[]) {
+    const prev = this.readingList();
     this.store.set('reading', items);
+    // 학원 책을 지웠으면 학생에게 '지운 책'으로 기억
+    for (const st of this.students()) {
+      const gone = removedAcademyItems(prev, items, st.id);
+      if (gone.length) this.updateStudent(st.id, { dismissed: addDismissed(st.dismissed, gone) });
+    }
   }
 
   records(): LoanRecord[] {
@@ -425,7 +433,7 @@ export class Repo {
       if (!this.students().length) this.saveStudents((r.data.history.students ?? []) as Student[]);
     }
     if (r.data.settings) this.store.set('settings', r.data.settings);
-    this.saveReadingList(r.data.reading);
+    this.store.set('reading', r.data.reading); // 백업으로 바뀐 건 '사람이 지운 책'이 아님
     this.saveRecords(r.data.records);
     this.saveWatch(r.data.watch);
     return r;

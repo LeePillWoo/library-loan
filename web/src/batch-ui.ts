@@ -55,6 +55,8 @@ interface Card {
 
 export interface BatchSource {
   title: string;
+  /** 제목 아래 한 줄 (예: '지난 수업 2권은 뺐어요') */
+  note?: string;
   /** 학원 커리큘럼이면 학생, 퍼플 추천이면 퍼플 계정 */
   source?: ReadingItem['source'];
   /** 표지 (학원 사이트 imgURL·퍼플 표지) · 애매한 칸 (사진) · 칩 (퍼플) */
@@ -366,6 +368,7 @@ export function renderBatch(view: HTMLElement, c: BatchCtx) {
   const firstUndated = visible.find((x) => !x.removed && !x.needBy && !x.week);
   view.innerHTML = `
     <header class="page-head"><h1>${esc(state.src?.title ?? '여러 권 넣기')}</h1><button class="icon-btn" data-b="back" aria-label="닫기">${icon('close')}</button></header>
+    ${state.src?.note ? `<p class="meta">${esc(state.src.note)}</p>` : ''}
     <div id="batch-head">${headHtml()}</div>
     <p class="meta">${esc(weekdayName(c.routineWeekday()))}요일 신청 · 수업 ${c.repo.settings().leadWeeks || 2}주 전 (설정에서 바꿔요)</p>
     <ul class="bcards">${visible.map((x) => `${x === firstUndated ? perWeekRowHtml(undated) : ''}${cardHtml(x, weeks.get(x.key), state.cards.indexOf(x))}`).join('')}</ul>

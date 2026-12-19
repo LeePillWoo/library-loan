@@ -12,8 +12,13 @@ import {
   diffAcademy,
   diffEmpty,
   diffSummary,
+  isDismissed,
+  missingFromList,
   nextSeasonStart,
+  pastNote,
   planAcademyUpdate,
+  splitPast,
+  undismiss,
   type AcademyBook,
   type AcademyDiff,
 } from '../../src/core/academy.ts';
@@ -207,26 +212,43 @@ async function check(id: string) {
   repo.updateStudent(id, { lastCheckedAt: now, lastError: null, ...(start !== s.seasonStart ? { seasonStart: start, seasonSent: [] } : {}) });
 
   const t = ctx.today();
-  const upcoming = (list: AcademyBook[]) => list.filter((b) => b.classDates[b.classDates.length - 1]! >= t);
+  const { upcoming: future, past } = splitPast(books, t);
+  const upcoming = (list: AcademyBook[]) => splitPast(list, t).upcoming;
   if (!s.hash || !prevApplied) {
-    // 처음 (또는 지난 기준을 잃음): 남은 수업 책을 카드로
-    const future = upcoming(books);
-    if (!future.length) {
+    // 처음 (또는 지난 기준을 잃음): 남은 수업 책을 카드로. 사람이 지운 책은 빼고(아래 '다시 담기'로)
+    const auto = future.filter((b) => !isDismissed(b, s.dismissed));
+    if (!auto.length) {
       repo.updateStudent(id, { hash });
-      ctx.render();
-      return ctx.toast('남은 수업 책이 없어요');
+      return missingOrToast(s, books, hash, future.length ? '바뀐 내용 없어요' : '남은 수업 책이 없어요');
     }
-    openCards(s, future, hash);
+    openCards(s, auto, hash, past);
     return;
   }
-  if (hash === s.hash) {
-    ctx.render();
-    return ctx.toast('바뀐 내용 없어요');
-  }
-  diffSheet(s, diffAcademy(upcoming(prevApplied.books), upcoming(books)), hash);
+  if (hash === s.hash) return missingOrToast(s, books, hash, '바뀐 내용 없어요');
+  diffSheet(s, diffAcademy(upcoming(prevApplied.books), future), hash, books);
 }
 
-function openCards(s: Student, books: AcademyBook[], hash: string) {
+/**
+ * 사이트는 그대로여도 읽을 목록에 없는 커리큘럼 책(지운 책 포함)이 있으면 '다시 담기'를 권한다.
+ * 없으면 토스트만
+ */
+function missingOrToast(s: Student, books: AcademyBook[], hash: string, msg: string) {
+  const { esc } = ctx;
+  const { upcoming, past } = splitPast(books, ctx.today());
+  const missing = missingFromList(upcoming, ctx.repo.readingList(), s.id);
+  ctx.render();
+  if (!missing.length) return ctx.toast(msg);
+  ctx.openSheet(
+    `<h2>${esc(msg.replace('바뀐 내용 없어요', '바뀐 내용은 없어요'))}</h2>
+    <p>읽을 목록에 없는 커리큘럼 책 <b class="num">${missing.length}</b>권이 있어요</p>
+    <ul class="plain-list">${missing.map((b) => `<li>${esc(b.title)} <small class="meta">수업 ${md(b.classDate)}</small></li>`).join('')}</ul>
+    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-ac-readd>다시 담기</button></div>`,
+    { center: true },
+  );
+  document.querySelector<HTMLElement>('[data-ac-readd]')!.onclick = () => openCards(s, missing, hash, past);
+}
+
+function openCards(s: Student, books: AcademyBook[], hash: string, past = 0) {
   const entries = books.map((b) => ({
     raw: b.title,
     title: b.title,
@@ -238,22 +260,28 @@ function openCards(s: Student, books: AcademyBook[], hash: string) {
   }));
   startBatch(ctx, entries, {
     title: `${displayName(s)} 커리큘럼 ${books.length}권`,
+    note: pastNote(past) || undefined,
     source: { kind: 'academy', studentId: s.id },
     extras: books.map((b) => ({ cover: b.cover, classDates: b.classDates })),
-    onSaved: () => ctx.repo.updateStudent(s.id, { hash }),
+    // 다시 담은 책은 지운 표시에서 뺀다 (담은 뒤 저장이 끝나 지운 표시가 새로 생기지 않게 마지막에)
+    onSaved: () => {
+      const cur = ctx.repo.students().find((x) => x.id === s.id);
+      ctx.repo.updateStudent(s.id, { hash, dismissed: undismiss(cur?.dismissed, books) });
+    },
   });
 }
 
-function diffSheet(s: Student, d: AcademyDiff, hash: string) {
+function diffSheet(s: Student, d: AcademyDiff, hash: string, books: AcademyBook[]) {
   const { esc, repo } = ctx;
   if (diffEmpty(d)) {
     // 지난 수업만 바뀜
     repo.updateStudent(s.id, { hash });
-    ctx.render();
-    return ctx.toast('바뀐 내용 없어요 (지난 수업만 달라졌어요)');
+    return missingOrToast(s, books, hash, '바뀐 내용 없어요 (지난 수업만 달라졌어요)');
   }
   const items = repo.readingList();
-  const plan = planAcademyUpdate(items, s.id, d, appliedCheck());
+  const planned = planAcademyUpdate(items, s.id, d, appliedCheck());
+  // 사람이 지운 책은 새 책으로 다시 넣지 않는다
+  const plan = { ...planned, toAdd: planned.toAdd.filter((b) => !isDismissed(b, s.dismissed)) };
   const li = (t: string) => `<li>${t}</li>`;
   ctx.openSheet(`<h2>${esc(displayName(s))} 커리큘럼이 바뀌었어요</h2>
     <p class="meta">${esc(diffSummary(d))}</p>

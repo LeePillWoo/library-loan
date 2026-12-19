@@ -237,3 +237,55 @@ export function planAcademyUpdate<T extends ListItemLike>(
   }
   return { updates, toAdd: [...diff.added, ...diff.replaced.map((r) => r.to)] };
 }
+
+// ---------- 지난 수업·읽을 목록에 없는 책·사람이 지운 책 ----------
+
+/** 수업일이 모두 지난 책은 담지 않는다 (마지막 수업일이 오늘이면 포함) */
+export function splitPast<B extends { classDates: string[] }>(books: B[], today: string): { upcoming: B[]; past: number } {
+  const upcoming = books.filter((b) => (b.classDates[b.classDates.length - 1] ?? '') >= today);
+  return { upcoming, past: books.length - upcoming.length };
+}
+export const pastNote = (n: number) => (n ? `지난 수업 ${n}권은 뺐어요` : '');
+
+/** 사람이 읽을 목록에서 지운 학원 책. 다음부터 자동 반영(새 책 담기)에서 빼고, '다시 담기'로만 담는다 */
+export interface DismissedBook {
+  key: string;
+  classDates: string[];
+}
+
+type BookLike = { title: string; classDates?: string[] };
+/** 커리큘럼 책과 같은 책인지: 제목이 같거나, 같은 수업일에 제목 앞이 같음 (도서관 판 제목이 조금 다를 때) */
+function sameBook(b: AcademyBook, k: string, dates: string[]): boolean {
+  const bk = key(b.title);
+  return bk === k || (dates.some((d) => b.classDates.includes(d)) && k.startsWith(bk.slice(0, 4)));
+}
+
+/** 앞 목록에 있던 이 학생의 학원 책 중 뒤 목록에서 빠진 것 (읽음 처리한 책은 빼고) */
+export function removedAcademyItems(prev: ListItemLike[], next: ListItemLike[], studentId: string): DismissedBook[] {
+  const ids = new Set(next.map((i) => i.id));
+  return prev
+    .filter((i) => !ids.has(i.id) && !i.done && i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId)
+    .map((i) => ({ key: key(i.title), classDates: i.classDates ?? (i.needBy ? [i.needBy] : []) }));
+}
+
+export const isDismissed = (b: AcademyBook, dismissed: DismissedBook[] | null | undefined) => (dismissed ?? []).some((d) => sameBook(b, d.key, d.classDates));
+
+/** 지운 표시에 더하기 (같은 책은 한 번만) */
+export function addDismissed(list: DismissedBook[] | null | undefined, more: DismissedBook[]): DismissedBook[] {
+  const out = [...(list ?? [])];
+  for (const m of more) if (!out.some((d) => d.key === m.key)) out.push(m);
+  return out;
+}
+/** 다시 담은 책은 지운 표시에서 빼기 */
+export const undismiss = (list: DismissedBook[] | null | undefined, books: AcademyBook[]) => (list ?? []).filter((d) => !books.some((b) => sameBook(b, d.key, d.classDates)));
+
+/** 커리큘럼 책 중 지금 읽을 목록에 없는 책 (어디서 담았든 같은 제목이면 있는 것) */
+export function missingFromList(books: AcademyBook[], items: ListItemLike[], studentId: string): AcademyBook[] {
+  return books.filter(
+    (b) =>
+      !items.some((i) => {
+        const mine = i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId;
+        return mine ? sameBook(b, key(i.title), i.classDates ?? (i.needBy ? [i.needBy] : [])) : key(i.title) === key(b.title);
+      }),
+  );
+}
