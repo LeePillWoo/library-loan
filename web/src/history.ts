@@ -1,3 +1,4 @@
+import { avatar } from './avatar.ts';
 // 대출 이력 (가족 전 계정, 안양·의왕) 바텀시트. 내 서재를 읽을 때마다 이 폰에 쌓인 기록만 보여 준다 (사이트에 따로 묻지 않음).
 // 정렬(날짜·계정·도서관·제목)·필터(계정·도서관·상태·제목), 반납예정일·연체. 정지 기간은 계정 화면에 나왔을 때만.
 import { dueText, filterHistory, historyState, historySummary, sortHistory, suspensionText, type HistoryFilter, type HistorySort } from '../../src/core/history.ts';
@@ -47,7 +48,7 @@ export function openHistory(ctx: HistoryCtx) {
       const st = historyState(e, today);
       const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
       const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
-      return `<li class="hist-row ${st}"><div class="grow"><b>${esc(e.title)}</b>${tags(e)}<small class="meta">${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
+      return `<li class="hist-row ${st}"><div class="grow"><b>${esc(e.title)}</b>${tags(e)}<small class="meta">${avatar(e.accountId,name(e.accountId))}${esc(sub)}</small>${dueLine}</div><span class="due-chip ${st}">${esc(dueText(e, today))}</span></li>`;
     })
     .join('');
   ctx.openSheet(`<h2>가족 대출 이력</h2>
@@ -58,7 +59,7 @@ export function openHistory(ctx: HistoryCtx) {
       <label class="field"><span>정렬</span><select id="hist-sort">
         <option value="date" ${sel('date', state.sort)}>날짜</option><option value="account" ${sel('account', state.sort)}>계정</option>
         <option value="library" ${sel('library', state.sort)}>도서관</option><option value="title" ${sel('title', state.sort)}>제목</option></select></label>
-      <label class="field"><span>계정</span><select id="hist-acc"><option value="">가족 전체</option>${accounts.map((a) => `<option value="${esc(a.id)}" ${sel(a.id, state.filter.accountId)}>${esc(a.nickname)}</option>`).join('')}</select></label>
+      <label class="field"><span>${state.filter.accountId ? avatar(state.filter.accountId,name(state.filter.accountId)) : ""}계정</span><select id="hist-acc"><option value="">가족 전체</option>${accounts.map((a) => `<option value="${esc(a.id)}" ${sel(a.id, state.filter.accountId)}>${esc(a.nickname)}</option>`).join('')}</select></label>
       ${sites.size > 1 ? `<label class="field"><span>도서관</span><select id="hist-site"><option value="">전체</option><option value="anyang" ${sel('anyang', state.filter.site)}>안양</option><option value="uiwang" ${sel('uiwang', state.filter.site)}>의왕</option></select></label>` : ''}
     </div>
     <input id="hist-q" type="search" placeholder="제목·도서관으로 찾기" value="${esc(state.filter.q ?? '')}" aria-label="제목이나 도서관으로 찾기" autocomplete="off" />

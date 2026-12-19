@@ -1,3 +1,4 @@
+import { avatar } from './avatar.ts';
 // 모바일 회원증 모아보기 (APK). 목록: 도서관(회원증 쓰는 곳) > 계정. 계정을 누르면 가운데 팝업에서 그때 불러와 바코드를 그린다.
 // - 회원번호는 저장하지 않는다: 열 때마다 그 계정 세션(풀렸으면 자동 로그인)으로 '나의정보'를 읽고, 팝업을 닫으면 화면에서 지운다
 // - 팝업이 떠 있는 동안 이 앱 화면 밝기 최대(CardScreen 플러그인), '가로로 보기'는 가로 고정 → 닫거나 다시 누르면 세로·잠금 해제
@@ -52,7 +53,7 @@ export function openMemberCards(ctx: CardCtx) {
           (g) => `<details class="mcard-group" open>
         <summary><b>${esc(g.name)}</b><span class="meta">${esc(g.note)}</span></summary>
         <ul class="mcard-list">${g.accounts
-          .map((a) => `<li><button class="mcard-row" type="button" data-card="${esc(a.id)}"><span class="mcard-ic">${icon('card')}</span><b>${esc(a.nickname)}</b><span class="meta">회원증 보기</span>${icon('chevron')}</button></li>`)
+          .map((a) => `<li><button class="mcard-row" type="button" data-card="${esc(a.id)}">${avatar(a.id,a.nickname,32)}<b>${esc(a.nickname)}</b><span class="meta">회원증 보기</span>${icon('chevron')}</button></li>`)
           .join('')}</ul>
       </details>`,
         )
@@ -113,7 +114,7 @@ export async function openCard(ctx: CardCtx, acc: LibraryAccount) {
   const { esc } = ctx;
   const d = cardDialog();
   const my = ++seq;
-  const head = `<div class="mcard-head"><h2 id="mcard-title" tabindex="-1">${esc(acc.nickname)}</h2><span class="meta">${esc(groupName(acc))}</span></div>`;
+  const head = `<div class="mcard-head"><h2 id="mcard-title" tabindex="-1">${avatar(acc.id,acc.nickname,48)}${esc(acc.nickname)}</h2><span class="meta">${esc(groupName(acc))}</span></div>`;
   const frame = (inner: string, actions: string) => `<div class="sheet-body">${head}${inner}</div><div class="sheet-actions mcard-actions">${actions}</div>`;
   const closeBtn = '<button class="btn" type="button" data-mc="close">닫기</button>';
   const wire = () => {

@@ -1,3 +1,4 @@
+import { avatar, avatarPicker, forgetAvatar, saveAvatar } from './avatar.ts';
 // 학원 커리큘럼 연결 (APK 전용). '확인하기'를 눌렀을 때만 학원 사이트에 묻는다(매일 자동 조회 없음).
 // - 처음: 남은 수업의 책을 카드 화면으로 → 확인해서 읽을 목록에 담기
 // - 다시 확인: 같으면 '바뀐 내용 없어요', 바뀌면 차이 화면 → 반영 (신청 전 책만 날짜 갱신, 신청한 책은 '커리큘럼이 바뀌었어요',
@@ -64,7 +65,7 @@ export function academyHtml(): string {
       const busy = checking.has(s.id);
       const season = s.seasonStart && s.seasonStart > ctx.today() ? ` · 다음 시즌 ${md(s.seasonStart)} 시작 예상` : '';
       return `<li class="student">
-        <div><b>${esc(displayName(s))}</b>${accName(s.accountId) ? ` <small class="meta">신청 계정 ${esc(accName(s.accountId))}</small>` : ''}
+        <div><b>${avatar(s.id,displayName(s),32)}${esc(displayName(s))}</b>${accName(s.accountId) ? ` <small class="meta">신청 계정 ${esc(accName(s.accountId))}</small>` : ''}
           <small class="meta">확인 ${esc(when(s.lastCheckedAt))}${esc(season)}</small>
           ${s.lastError ? `<small class="warn-line">${esc(s.lastError)}</small>` : ''}</div>
         <div class="row wrap">
@@ -127,6 +128,7 @@ function studentSheet(id: string | null) {
   const accs = repo.accounts();
   ctx.openSheet(`<h2>${s ? '학생 설정' : '학생 추가'}</h2>
     <form id="student-form" class="stack">
+      ${avatarPicker(s?.id,s ? displayName(s) : '')}
       <label class="field"><span>학생 이름</span><input name="name" maxlength="20" required autocomplete="off" value="${esc(s ? studentName(s.id) ?? '' : '')}" /></label>
       <label class="field"><span>부모님 휴대폰 번호 ${s ? '(바꿀 때만)' : ''}</span><input name="phone" inputmode="numeric" maxlength="13" ${s ? '' : 'required'} autocomplete="off" placeholder="숫자만 입력" /></label>
       ${accs.length ? `<label class="field"><span>누구 도서관 계정으로 신청할까요</span><select name="account"><option value="">정하지 않음</option>${accs.map((a) => `<option value="${a.id}" ${s?.accountId === a.id ? 'selected' : ''}>${esc(a.nickname)}</option>`).join('')}</select></label>` : ''}
@@ -152,6 +154,7 @@ function studentSheet(id: string | null) {
     rememberStudentName(sid, name);
     const changed = !!phone || renamed;
     const accountId = String(fd.get('account') ?? '') || null;
+    saveAvatar(fd,sid);
     if (s) repo.updateStudent(sid, { nickname: '', accountId, ...(changed ? { hash: null, lastError: null } : {}) });
     else repo.saveStudents([...repo.students(), { id: sid, nickname: '', accountId, lastCheckedAt: null, hash: null }]);
     ctx.closeSheet();
@@ -162,6 +165,7 @@ function studentSheet(id: string | null) {
     if (!s || !(await ask({ title: `${displayName(s)} 학생을 지울까요?`, body: '읽을 목록의 책은 그대로 둬요', ok: '지우기', danger: true }))) return;
     await removeStudentSecret(s.id).catch(() => {});
     forgetStudentName(s.id);
+    forgetAvatar(s.id);
     repo.saveStudents(repo.students().filter((x) => x.id !== s.id));
     ctx.closeSheet();
     ctx.render();
