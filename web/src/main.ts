@@ -60,6 +60,8 @@ import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
 import { bindReadTags, closeReadPick, openTagManager, readBadges, readingDoneChanged, readMarker, readPickOpen, tagManagerCardHtml } from './read-tags.ts';
 import { bookInfoExtras } from './bookinfo.ts';
 import { seedLoanHistory } from '../../src/core/history.ts';
+import { openAnyangReserve, type AyReserveDeps } from './anyang-reserve-ui.ts';
+import { sendAnyangReserve } from './anyang-reserve-client.ts';
 
 bindAvatars();
 bindShelfFallback();
@@ -616,7 +618,7 @@ function actionModel(a: Availability) {
   return { mode, selectable, selected };
 }
 
-function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, selected: boolean, tap: { kind: 'unmanned' | 'reserve' } | null = null) {
+function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, selected: boolean, tap: { kind: 'unmanned' | 'reserve' | 'ayReserve' } | null = null) {
   const l = lib(h.libraryId);
   const [label, cls] = STATE_LABEL[h.state];
   const st = l ? todayStatus(l, libInfo?.libs[l.id]) : null;
@@ -632,6 +634,10 @@ function holdingRow(h: LibraryHolding, pickupId: string, selectable: boolean, se
   const inner = `<span class="lib-name">${esc(libName(h.libraryId))}${closed}${mine}</span>
       <span class="lib-state ${cls}"><i class="dot ${cls}"></i>${label}${count ? ` <span class="num">${count}</span>` : ''}</span>
       ${sub ? `<span class="lib-sub">${sub}</span>` : ''}`;
+  if (tap?.kind === 'ayReserve') {
+    // 안양 대출중: 줄 전체가 버튼 → 앱 안 대출예약 시트 (web/src/anyang-reserve-ui.ts)
+    return `<li><button class="lib-row tap" data-ay="reserve" data-lib="${esc(h.libraryId)}" aria-label="${esc(libName(h.libraryId))} ${label}, 대출예약 신청">${inner}<span class="tap-go">예약 ${icon('arrow')}</span></button></li>`;
+  }
   if (tap) {
     // 의왕 무인예약·예약: 줄 전체가 버튼 (도서관 이름이 들어간 이름표)
     const what = tap.kind === 'unmanned' ? '무인예약대출 신청' : '예약 신청';
@@ -671,10 +677,13 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     : [];
   const hidden = a.holdings.filter((h) => city(h.libraryId) !== 'uiwang').length - anyangRows.length;
   const pub = [book.publisher, book.year].filter(Boolean).join(', ');
-  const row = (h: LibraryHolding) => holdingRow(h, pickupId, selectable.includes(h.libraryId), h.libraryId === selected);
-  // 대출 규칙: 읽을 목록 책은 예약을 보이지 않는다. 의왕 내손·글로벌 대출가능 = 무인예약, 의왕 대출중 = 예약 (앱에서만)
+  // 대출 규칙: 읽을 목록 책은 예약을 보이지 않는다. 의왕 내손·글로벌 대출가능 = 무인예약, 의왕·안양 대출중 = 예약 (앱에서만)
   const reading = readingItemFor(book);
   const rule = loanRule({ holdings: a.holdings, reading: !!reading, needBy: reading?.needBy ?? null, today: today(), pickupId });
+  const row = (h: LibraryHolding) =>
+    nativeUi() && h.state === 'onLoan' && rule.anyangReserve.includes(h.libraryId)
+      ? holdingRow(h, pickupId, false, false, { kind: 'ayReserve' })
+      : holdingRow(h, pickupId, selectable.includes(h.libraryId), h.libraryId === selected);
   const uwRow = (h: LibraryHolding) => {
     const tap = !nativeUi() ? null : rule.unmanned.includes(h.libraryId) ? ({ kind: 'unmanned' } as const) : h.state === 'onLoan' && rule.reserve.includes(h.libraryId) ? ({ kind: 'reserve' } as const) : null;
     return holdingRow(h, pickupId, false, false, tap);
@@ -694,7 +703,8 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
     <section class="group">
       <div class="group-head"><h3>안양</h3><span class="row"><a class="link" href="${esc(a.links.anyangSearch)}" target="_blank" rel="noopener">소장정보 ${siteIcon()}</a>
         <button class="link" data-act="toggle-all">${search.showAll ? '내 도서관만' : '모두 보기'}</button></span></div>
-      ${selectable.length > 1 ? `<p class="hint">${mode === 'reservation' ? '예약할' : '빌려 올'} 도서관을 눌러 고르세요</p>` : ''}
+      ${selectable.length > 1 && !(mode === 'reservation' && nativeUi() && rule.anyangReserve.length) ? `<p class="hint">${mode === 'reservation' ? '예약할' : '빌려 올'} 도서관을 눌러 고르세요</p>` : ''}
+      ${nativeUi() && rule.anyangReserve.length ? '<p class="hint">대출중인 도서관을 누르면 앱에서 바로 대출예약해요</p>' : ''}
       <ul class="lib-list" ${selectable.length ? 'role="radiogroup" aria-label="책을 가져올 도서관"' : ''}>${anyangRows.map(row).join('') || '<li class="lib-row empty">내 도서관에 소장 정보가 없어요</li>'}</ul>
       ${hidden > 0 ? `<p class="meta">${mineOnly ? '내 도서관이 아니거나 ' : ''}소장하지 않은 ${hidden}곳은 숨겼어요</p>` : ''}
     </section>
@@ -801,7 +811,8 @@ function renderActionBar() {
   bar.querySelector<HTMLElement>('[data-act="uw-bar"]')?.addEventListener('click', (e) => uwSheet('unmanned', (e.currentTarget as HTMLElement).dataset.lib!));
   bar.querySelector<HTMLElement>('[data-act="apply"]')?.addEventListener('click', (e) => {
     const kind = (e.currentTarget as HTMLElement).dataset.kind as 'interloan' | 'reservation';
-    if (nativeUi()) openConfirm(kind, selected!);
+    if (nativeUi() && kind === 'reservation') ayReserve(selected!);
+    else if (nativeUi()) openConfirm(kind, selected!);
     else openOnSite(kind);
   });
 }
@@ -834,6 +845,9 @@ function bindAvailability(view: HTMLElement) {
   if (walk) walk.onclick = () => openWalkIn(search.chosen?.title ?? '', a.holdings);
   view.querySelectorAll<HTMLElement>('[data-uw]').forEach((el) => {
     el.onclick = () => uwSheet(el.dataset.uw as 'unmanned' | 'reserve', el.dataset.lib!);
+  });
+  view.querySelectorAll<HTMLElement>('[data-ay]').forEach((el) => {
+    el.onclick = () => ayReserve(el.dataset.lib!);
   });
   view.querySelectorAll<HTMLElement>('[data-select]').forEach((el) => {
     el.onclick = () => {
@@ -943,7 +957,8 @@ function runBookAction(act: BookAction, book: BookCandidate, a: Availability) {
   if (act.kind === 'walkIn') return openWalkIn(book.title, a.holdings, act.libraryId ?? undefined);
   adoptBook(book, a, act.libraryId);
   if (currentTab() === 'search') render();
-  if (act.kind === 'interloan' || act.kind === 'reservation') {
+  if (act.kind === 'reservation' && nativeUi()) ayReserve(act.libraryId!);
+  else if (act.kind === 'interloan' || act.kind === 'reservation') {
     if (nativeUi()) openConfirm(act.kind, act.libraryId!);
     else openOnSite(act.kind);
   } else uwSheet(act.kind === 'unmanned' ? 'unmanned' : 'reserve', act.libraryId!);
@@ -1096,6 +1111,55 @@ function notifyApplied(items: AppliedBook[]) {
   const at = new Date().toISOString();
   repo.addBookEvents(items.map((i) => ({ key: titleOf(i.title), title: i.title, at, kind: 'apply' as const, text: `${{ interloan: '상호대차', reservation: '예약', unmanned: '무인예약' }[i.kind]} 신청 · ${i.who}${i.to ? ` · ${i.to}` : ''}${i.arrival ? ` · ${i.arrival}` : ''}` })));
   if (isNative()) for (const x of fresh) void Background.postNotice({ id: noticeId(x.key), title: x.title, text: x.text, target: x.target }).catch(() => {});
+}
+
+// ---------- 안양 대출예약 (APK) ----------
+// 안양 '대출중' 줄(읽을 목록 책 아님)·하단 예약 버튼·책 정보 '대출예약' → 의왕 예약과 같은 모양의 시트 (web/src/anyang-reserve-ui.ts)
+let afterAnyangAccount: (() => void) | null = null;
+function ayDeps(): AyReserveDeps {
+  return {
+    esc,
+    md,
+    libName,
+    today,
+    rules: config.rules,
+    accounts: () => accounts().filter((x) => siteOf(x) === 'anyang'),
+    activeId: () => activeAccount()?.id ?? null,
+    avatar,
+    openSheet,
+    closeSheet,
+    sheetOpen: () => $('#sheet').hasAttribute('open'),
+    applyLog: () => repo.applyLog().filter((e) => !e.test),
+    addApplyLog: (e) => repo.addApplyLog(e),
+    notifyApplied,
+    refreshAccount: (id) => void refreshAccount(id, true),
+    setSessionState: (id, s) => repo.updateAccount(id, { sessionState: s }),
+    send: sendAnyangReserve,
+    openSite: (acc, url) => void openInApp(acc, url).catch((e) => toast(`화면을 열지 못했어요: ${(e as Error).message}`)),
+    addAccount: () => {
+      const lib = lastAyLib;
+      addSiteDefault = 'anyang';
+      // 로그인하고 나면 찾기 화면의 그 시트로 돌아온다
+      afterAnyangAccount = lib
+        ? () => {
+            location.hash = '#search';
+            ayReserve(lib);
+          }
+        : null;
+      location.hash = '#records';
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#add-account input[name="nickname"]')?.focus());
+    },
+    isSessionExpired: (e): e is SessionExpired => e instanceof SessionExpired,
+    newId,
+  };
+}
+let lastAyLib: string | null = null;
+function ayReserve(libraryId: string) {
+  const book = search.chosen;
+  const a = search.availability;
+  if (!book || !a || !libraryId) return;
+  lastAyLib = libraryId;
+  openAnyangReserve(book, a, libraryId, ayDeps());
 }
 
 // ---------- 의왕 무인예약대출·도서예약 (APK) ----------
@@ -2541,9 +2605,10 @@ function bindAccounts(view: HTMLElement) {
       $('#add-account button', view).focus({ preventScroll: true });
       void loginAccount(a.id).then(() => {
         // 의왕 신청 화면에서 계정을 만들러 왔으면 로그인 뒤 그 화면으로 돌아간다
-        const back = afterUiwangAccount;
+        const back = site === 'uiwang' ? afterUiwangAccount : afterAnyangAccount;
         afterUiwangAccount = null;
-        if (back && site === 'uiwang') back();
+        afterAnyangAccount = null;
+        if (back) back();
       });
     };
   // 켜기/끄기 스위치: 같은 동작으로 보내고, 취소되면 화면을 다시 그려 원래 상태로

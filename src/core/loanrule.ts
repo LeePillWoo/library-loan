@@ -1,7 +1,7 @@
 // 대출 규칙 (순수 함수). 주인 결정(2026-12):
 // A. 직접 빌릴 책(읽을 목록 아님)
 //    - 의왕 내손·글로벌에 대출가능 → 무인예약대출
-//    - 대출중 → 앱 안 도서예약 (1인 2권)
+//    - 대출중 → 앱 안 도서예약 (1인 2권). 안양 대출중 도서관도 칩을 누르면 앱 안 대출예약 (anyangReserve, 2026-12)
 //    - 없음 → 버튼 없음
 // B. 읽을 목록 책 (목표는 상호대차로 받는 곳에서 받기)
 //    - 자동 신청·자동 재확인은 상호대차만 (예약 안 씀)
@@ -15,6 +15,7 @@
 import { isRegularClosedDay, isTemporarilyClosed, libraryById } from './libraries.ts';
 import type { LibraryHolding } from './types.ts';
 import { titleKey } from './account.ts';
+import { anyangReservableIds } from '../sources/anyang-reserve.ts';
 
 export type AnyangState = 'available' | 'onLoan' | 'none';
 
@@ -118,6 +119,8 @@ export interface LoanRule {
   unmanned: string[];
   /** 예약 칩을 버튼으로 (대출중인 의왕 도서관). 읽을 목록 책은 비움 (책 정보 시트의 '다른 방법' 줄은 bookActions 가 따로 고름) */
   reserve: string[];
+  /** 대출예약 칩을 버튼으로 (대출중인 안양 도서관, 예약 버튼 있는 권). 읽을 목록 책은 비움 (사람이 시트의 '다른 방법'에서만) */
+  anyangReserve: string[];
   /** 반납되면: 읽을 목록 = 자동 다시 확인, 아니면 손으로 감시 */
   watch: 'auto' | 'manual' | null;
   deadline: DeadlineRisk | null;
@@ -130,6 +133,7 @@ export function loanRule(i: LoanRuleInput): LoanRule {
   const uw = i.holdings.filter((h) => libraryById(h.libraryId)?.city === 'uiwang');
   const unmanned = uw.filter((h) => h.state === 'available' && UNMANNED_LIBRARY_IDS.includes(h.libraryId)).map((h) => h.libraryId);
   const reserve = i.reading ? [] : uwReservable(i.holdings);
+  const anyangReserve = i.reading ? [] : anyangReservableIds(i.holdings);
   const deadline = i.reading ? deadlineRisk(i.needBy, i.today, { closed: closedFor(i.pickupId ?? null) }) : null;
   let primary: LoanRule['primary'];
   if (i.reading) primary = a.state === 'available' ? 'interloan' : a.state === 'onLoan' ? 'recheck' : 'none';
@@ -143,7 +147,7 @@ export function loanRule(i: LoanRuleInput): LoanRule {
     const walk = i.holdings.filter((h) => h.state === 'available' && h.libraryId !== i.pickupId && !UNMANNED_LIBRARY_IDS.includes(h.libraryId));
     if (walk.length) alternatives.push(`${walk.slice(0, 2).map((h) => libraryById(h.libraryId)?.name ?? h.libraryId).join(', ')}에 가서 직접 빌리기`);
   }
-  return { anyang: a.state, primary, unmanned, reserve, watch, deadline, alternatives };
+  return { anyang: a.state, primary, unmanned, reserve, anyangReserve, watch, deadline, alternatives };
 }
 
 /** 이 책을 다시 확인할 차례인지: 읽을 목록·ISBN 있음·안 읽음·판 고르기 아님·아직 신청 안 됨, 그리고 (신청일이 지났거나 이미 다시 확인 중) */
