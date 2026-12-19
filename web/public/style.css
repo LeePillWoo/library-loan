@@ -948,6 +948,34 @@ input, select, textarea { max-width: 100%; }
 .mcard-fail b { font-size: 1.0625rem; }
 .sheet.center.mcard .mcard-actions { position: static; margin: 0; padding: 12px 12px 16px; grid-template-columns: 1fr 2fr; }
 .sheet.center.mcard .mcard-actions.three { grid-template-columns: 1fr 1fr 1fr; }
+/* 회원증 고르는 화면: 도서관 카드(큰 터치·도서관 아이콘) → 사람 줄. '최근'은 작은 레몬 표시만 */
+.mcard-libs { display: grid; gap: 10px; margin: 12px 0 0; }
+.mcard-lib { border: 1px solid var(--line); border-radius: 20px; padding: 4px 8px 8px; background: var(--surface); }
+.mcard-lib-head { min-height: 64px; display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 6px 6px; cursor: pointer; list-style: none; }
+.mcard-lib-head::-webkit-details-marker { display: none; }
+.mcard-lib.one .mcard-lib-head { cursor: default; min-height: 52px; }
+.mcard-lib-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.mcard-lib-name b { font-size: 1.0625rem; }
+.mcard-lib-name .meta { flex-basis: 100%; font-size: 0.8125rem; }
+.mcard-lib .mcard-ic { width: 44px; height: 44px; border-radius: 14px; background: var(--mint-weak); color: var(--mint); }
+details.mcard-lib > .mcard-lib-head { display: grid; grid-template-columns: auto minmax(0,1fr); padding-right: 32px; }
+details.mcard-lib > .mcard-lib-head::after { right: 14px; }
+details.mcard-lib:not([open]) { padding-bottom: 4px; }
+.mcard-recent { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--lemon-weak); color: var(--lemon); font-size: 0.75rem; font-weight: 700; vertical-align: middle; }
+.mcard-row b { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* 회원증 팝업 위쪽: 같은 도서관 사람 아바타, 같은 사람의 안양·의왕 탭 */
+.mcard-who { display: flex; gap: 4px; overflow-x: auto; margin: -4px -4px 8px; padding: 2px 4px 6px; scrollbar-width: none; }
+.mcard-who::-webkit-scrollbar { display: none; }
+.mcard-face { flex: none; min-width: 56px; min-height: 56px; display: grid; justify-items: center; align-content: center; gap: 2px; padding: 4px 6px; border: 2px solid transparent; border-radius: 16px; background: transparent; color: var(--muted); font: inherit; font-size: 0.75rem; cursor: pointer; }
+.mcard-face span:last-child { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcard-face.on { border-color: var(--accent); background: var(--accent-weak); color: var(--mint); font-weight: 700; }
+.mcard-tabs { margin: 0 0 12px; }
+.mcard.land .mcard-who, .mcard.land .mcard-tabs { display: none; }
+/* 길게 눌러 끌어 옮기기 (drag-sort.ts): 떠오른 항목·비켜 주는 항목 */
+.drag-sorting { user-select: none; -webkit-user-select: none; }
+.drag-lift { position: relative; z-index: 5; transition: box-shadow .15s; box-shadow: 0 10px 24px rgba(20, 70, 60, 0.22); border-radius: 18px; touch-action: none; }
+.drag-shift { transition: transform .18s ease; }
+@media (prefers-reduced-motion: reduce) { .drag-shift { transition: none; } }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--mint-weak); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }

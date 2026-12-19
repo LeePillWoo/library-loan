@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘 길게 누르기 → '회원증': 회원증 고르는 화면(도서관 → 사람)을 바로 연다 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="card"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_card"
+        android:shortcutShortLabel="@string/shortcut_card"
+        android:shortcutLongLabel="@string/shortcut_card_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.leepillwoo.libraryloan"
+            android:targetClass="io.github.leepillwoo.libraryloan.MainActivity"
+            android:data="libraryloan://card" />
+    </shortcut>
+</shortcuts>

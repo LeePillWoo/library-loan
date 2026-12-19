@@ -7,6 +7,8 @@ const repo = new Repo(store);
 const key = 'family-avatars';
 type Person = { ids: string[]; icon: string };
 const people = () => store.get<Person[]>(key) ?? [];
+/** 같은 사람으로 연결된 계정 id 묶음 (회원증 사람별 보기) */
+export const personGroups = () => people().map((g) => g.ids);
 const find = (groups: Person[], id: string) => groups.find((g) => g.ids.includes(id));
 const escape = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 
