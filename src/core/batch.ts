@@ -156,6 +156,11 @@ function addDays(iso: string, n: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+/** '한 주에 n권씩'이 쓰이는 카드: 빼지 않았고 수업일·주가 없는 것. 0이면 그 칸을 숨긴다 (커리큘럼처럼 모두 수업일이 있으면 효과 없음) */
+export function undatedCount(cards: Array<{ removed?: boolean; needBy?: string | null; week?: string | null }>): number {
+  return cards.filter((c) => !c.removed && !c.needBy && !c.week).length;
+}
+
 /** 이번 주 신청일이 지났으면 다음 주부터, 아니면 이번 주부터 n권씩 주를 매긴다 (월요일 날짜) */
 export function assignWeeks(count: number, perWeek: number, todayIso: string, routineWeekday: number, alreadyPerWeek: Record<string, number> = {}): string[] {
   const [y, m, d] = todayIso.split('-').map(Number);

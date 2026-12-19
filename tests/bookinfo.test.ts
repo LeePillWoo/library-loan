@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionLabel, bookActions, editionOf, pubLine, statusRows } from '../src/core/bookinfo.ts';
+import { actionLabel, bookActions, editionOf, minorLabel, pubLine, statusRows } from '../src/core/bookinfo.ts';
 import type { Advice, LibraryHolding } from '../src/core/types.ts';
 
 const T = '2026-12-16';
@@ -85,18 +85,41 @@ describe('할 수 있는 일', () => {
     const acts = bookActions({ ...base, native: false, advice: reserve, holdings: onLoan });
     expect(acts.map((a) => a.kind)).toEqual(['reservation', 'walkIn', 'addReading']);
   });
-  it('읽을 목록 책은 예약하지 않음', () => {
+  it('읽을 목록 책: 상호대차가 안 되면 큰 버튼 없이 다른 방법(작은 줄)만, 예약도 사람이 고를 수 있음', () => {
     const acts = bookActions({ ...base, advice: reserve, holdings: onLoan, reading: { needBy: null } });
-    expect(acts.map((a) => a.kind)).toEqual(['unmanned', 'walkIn']);
+    expect(acts.map((a) => a.kind)).toEqual(['unmanned', 'reservation', 'walkIn']);
+    expect(acts.every((a) => a.minor && !a.primary)).toBe(true);
+  });
+  it('읽을 목록 책: 큰 버튼은 상호대차 하나, 나머지는 작은 줄', () => {
+    const holdings = [...avail, { libraryId: 'uiwang-naeson', state: 'available' as const }];
+    const acts = bookActions({ ...base, advice: interloan, holdings, reading: { needBy: null } });
+    expect(acts.map((a) => [a.kind, a.primary, a.minor])).toEqual([
+      ['interloan', true, false],
+      ['unmanned', false, true],
+      ['walkIn', false, true],
+    ]);
+  });
+  it('읽을 목록 책: 받는 곳에 있으면 직접 빌리기가 큰 버튼', () => {
+    const acts = bookActions({ ...base, advice: { kind: 'walkIn', libraryId: 'anyang-manan', message: '' }, holdings: [{ libraryId: 'anyang-manan', state: 'available' }], reading: { needBy: null } });
+    expect(acts).toEqual([{ kind: 'walkIn', libraryId: 'anyang-manan', primary: true, minor: false, note: '받는 곳에 있어서 상호대차가 필요 없어요' }]);
+  });
+  it('읽을 목록 책: 다른 방법이 하나도 없으면 작은 줄 없음', () => {
+    const acts = bookActions({ ...base, advice: { kind: 'wishBook', message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'notOwned' }], reading: { needBy: null } });
+    expect(acts).toEqual([]);
+  });
+  it('직접 빌릴 책은 작은 줄을 안 씀', () => {
+    expect(bookActions({ ...base, advice: reserve, holdings: onLoan }).some((a) => a.minor)).toBe(false);
   });
   it('아무 데도 없으면 담기만 (primary 없음)', () => {
     const acts = bookActions({ ...base, advice: { kind: 'wishBook', message: '' }, holdings: [] });
-    expect(acts).toEqual([{ kind: 'addReading', libraryId: null, primary: false, note: null }]);
+    expect(acts).toEqual([{ kind: 'addReading', libraryId: null, primary: false, note: null, minor: false }]);
   });
   it('버튼 글', () => {
     const name = (id: string) => ({ 'uiwang-naeson': '의왕 내손도서관', 'anyang-bisan': '비산도서관' })[id] ?? id;
-    expect(actionLabel({ kind: 'unmanned', libraryId: 'uiwang-naeson', primary: true, note: null }, name)).toBe('무인예약대출 · 내손도서관');
-    expect(actionLabel({ kind: 'interloan', libraryId: 'anyang-bisan', primary: true, note: null }, name)).toBe('상호대차 신청 · 비산도서관');
+    expect(actionLabel({ kind: 'unmanned', libraryId: 'uiwang-naeson', primary: true, note: null, minor: false }, name)).toBe('무인예약대출 · 내손도서관');
+    expect(actionLabel({ kind: 'interloan', libraryId: 'anyang-bisan', primary: true, note: null, minor: false }, name)).toBe('상호대차 신청 · 비산도서관');
+    expect(minorLabel({ kind: 'unmanned', libraryId: 'uiwang-naeson', primary: false, note: null, minor: true }, name)).toBe('무인예약대출 (내손)');
+    expect(minorLabel({ kind: 'walkIn', libraryId: 'anyang-bisan', primary: false, note: null, minor: true }, name)).toBe('직접 빌리러 가기 (비산)');
   });
 });
 

@@ -239,3 +239,18 @@ describe('/api/libinfo', () => {
     expect(body.libraries.some((l) => 'siteName' in l || Object.values(l).includes(null))).toBe(false);
   });
 });
+
+describe('임시 휴관 글 중복 없애기', async () => {
+  const { closureReason, statusDetail } = await import('../web/src/libinfo-ui.ts');
+  it('이유·기간만', () => {
+    expect(closureReason('임시휴관(임시자료실 운영 종료), 2027년 재개관 예정')).toBe('임시자료실 운영 종료, 2027년 재개관 예정');
+    expect(closureReason('임시 휴관')).toBe('');
+    expect(closureReason('리모델링 공사로 임시 휴관')).toBe('리모델링 공사로');
+  });
+  it('배지와 같은 말은 안 붙임, 임시 휴관이면 이유', () => {
+    const base = lib('anyang-bisan');
+    expect(statusDetail({ state: 'closed', label: '임시 휴관', detail: '임시 휴관' }, { ...base, temporaryClosure: { from: null, until: null, note: '임시 휴관' } })).toBe('');
+    expect(statusDetail({ state: 'closed', label: '임시 휴관', detail: 'x' }, { ...base, temporaryClosure: { from: null, until: '2027', note: '임시휴관(임시자료실 운영 종료), 2027년 재개관 예정' } })).toBe('임시자료실 운영 종료, 2027년 재개관 예정');
+    expect(statusDetail({ state: 'open', label: '영업중', detail: '21:00까지' }, base)).toBe('21:00까지');
+  });
+});

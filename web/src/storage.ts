@@ -1,3 +1,4 @@
+import { markReadingVia } from '../../src/core/loanrule.ts';
 // 폰 저장 계층. 지금은 localStorage 하나지만, 나중에 서버 동기화(또는 IndexedDB)를 붙일 때
 // KeyValueStore 구현만 바꾸면 되도록 화면 코드는 Repo 만 쓴다.
 import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
@@ -287,6 +288,9 @@ export class Repo {
   }
   addApplyLog(e: ApplyLog) {
     this.store.set('apply-log', [e, ...this.applyLog()].slice(0, 200));
+    // 읽을 목록 책을 무인예약대출·대출예약으로 신청했으면 그 항목에 적어 자동 상호대차·다시 확인에서 뺀다
+    const marked = markReadingVia(this.readingList(), e);
+    if (marked) this.saveReadingList(marked);
   }
 
   /** 날짜별 캐시 (예: 주간 신청 카드 결과). 하루 지나면 무시 */

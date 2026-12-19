@@ -17,7 +17,7 @@ import { RULES } from '../../src/core/quota.ts';
 import type { AppConfig } from './api.ts';
 import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
-import { anyangSummary, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
+import { anyangSummary, autoInterloanTarget, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
 import type { AppliedBook } from '../../src/core/notify.ts';
 import { arrivalShort } from '../../src/core/arrival.ts';
 import { newId, type Repo } from './storage.ts';
@@ -77,7 +77,8 @@ export async function runWeekly(
   // 상호대차 자동 신청은 안양 계정만. 의왕 계정의 자동 신청 = 안양에서 못 받는 책을 무인예약으로 (아래)
   const enabled = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled && siteOf(a) === 'anyang');
   const uwAuto = input.accounts.filter((a) => input.autoSettings[a.id]?.enabled && siteOf(a) === 'uiwang');
-  const books = only ?? booksForWeek(input.reading, input.today);
+  // 사람이 무인예약대출·대출예약으로 신청한 책(via)은 자동 상호대차에서 뺀다
+  const books = (only ?? booksForWeek(input.reading, input.today)).filter(autoInterloanTarget);
   if ((!enabled.length && !uwAuto.length) || !books.length) {
     result.summary = !enabled.length && !uwAuto.length ? '자동 신청을 켠 계정이 없어요' : '이번 주 신청할 책이 없어요';
     return result;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { anyangSummary, businessDaysBetween, deadlineRisk, loanRule, needsRecheck, nextRecheck, recheckDue, recheckLine } from '../src/core/loanrule.ts';
+import { anyangSummary, autoInterloanTarget, markReadingVia, readingStatusLine, businessDaysBetween, deadlineRisk, loanRule, needsRecheck, nextRecheck, recheckDue, recheckLine } from '../src/core/loanrule.ts';
 import type { LibraryHolding } from '../src/core/types.ts';
+import type { ReadingItem } from '../src/core/schedule.ts';
 
 const T = '2026-12-21'; // 월요일
 const A = (state: LibraryHolding['state'], due: string | null = null): LibraryHolding => ({ libraryId: 'anyang-seoksu', state, earliestDue: due });
@@ -88,5 +89,36 @@ describe('다시 확인할 차례', () => {
     expect(recheckLine({ state: 'onLoan', due: '2026-12-23', next: '2026-12-24', checkedAt: null }, T)).toBe('대출중 · 12/23 반납예정 · 그 뒤 자동으로 다시 확인해요');
     expect(recheckLine({ state: 'onLoan', due: null, next: T, checkedAt: null }, T)).toBe('대출중 · 매일 다시 확인해요');
     expect(recheckLine(null, T)).toBeNull();
+  });
+});
+
+describe('읽을 목록 책을 다른 방법으로 신청함 (via)', () => {
+  const items: ReadingItem[] = [
+    { id: '1', title: '샬롯의 거미줄', isbn13: '9788900000001', order: 0, recheck: { state: 'onLoan' as const, due: null, next: T, checkedAt: null } },
+    { id: '2', title: '어린 왕자', isbn13: null, order: 1 },
+    { id: '3', title: '샬롯의 거미줄', isbn13: '9788900000001', order: 2, done: true },
+  ];
+  const log = (p: Partial<{ title: string; isbn13: string | null; ok: boolean; test: boolean; kind: string }>) => ({ title: '샬롯의 거미줄', isbn13: '9788900000001', ok: true, test: false, kind: 'unmanned', at: '2026-12-21T09:00:00Z', ...p });
+  it('무인예약 성공 → 그 책(안 읽은 것만)에 표시, 다시 확인 끝', () => {
+    const out = markReadingVia(items, log({}))!;
+    expect(out[0]).toMatchObject({ via: 'unmanned', viaAt: '2026-12-21', recheck: null });
+    expect(out[2]!).not.toHaveProperty('via');
+  });
+  it('제목으로도 맞춤 (ISBN 없는 항목), 대출예약', () => {
+    expect(markReadingVia(items, log({ title: '어린 왕자', isbn13: null, kind: 'reservation' }))![1]).toMatchObject({ via: 'reservation' });
+  });
+  it('상호대차·실패·같은 책 없음이면 그대로 (null)', () => {
+    expect(markReadingVia(items, log({ kind: 'interloan' }))).toBeNull();
+    expect(markReadingVia(items, log({ ok: false }))).toBeNull();
+    expect(markReadingVia(items, log({ title: '다른 책', isbn13: '1' }))).toBeNull();
+  });
+  it('자동 상호대차·다시 확인에서 빠짐', () => {
+    const it2 = markReadingVia(items, log({}))![0]!;
+    expect(autoInterloanTarget(it2)).toBe(false);
+    expect(autoInterloanTarget(items[1]!)).toBe(true);
+    expect(needsRecheck(it2, T, () => '2000-01-01', false)).toBe(false);
+  });
+  it('카드 한 줄', () => {
+    expect(readingStatusLine({ via: 'reservation', viaAt: '2026-12-21' }, T)).toBe('대출예약으로 신청함 (12/21) · 자동 상호대차 안 해요');
   });
 });
