@@ -1,3 +1,5 @@
+import { greetSituations, greetingPool, pickGreeting, rememberGreeting, seoulParts, withName } from '../../src/core/greeting.ts';
+import { GREETINGS } from './greetings.ts';
 import { bindShelfFallback, emptyShelf, shelfCovers } from './shelf.ts';
 import { bindBookTitles as bindBookTitleClicks, bookCover, bookRow, bookTitleBtn as bookTitleButton, coverLookup, type BookRowRef } from './book-row.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
@@ -438,13 +440,33 @@ function quotaLine(): string {
   return `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 가능`;
 }
 
+/**
+ * 콩이 인사 (문구 web/src/greetings.ts, 고르기 src/core/greeting.ts). 앱을 열 때·앱으로 돌아올 때 하나 골라 두고,
+ * 그 사이 다시 그릴 땐 같은 문구. 상황(오늘 반납·도착·신청일·수업일) → 명절 → 시간대·요일·계절 랜덤, 최근 문구는 피한다
+ */
+let greetLine: string | null = null;
+function newGreeting() {
+  const now = new Date();
+  const { date, weekday } = seoulParts(now);
+  const statuses = nativeUi() ? repo.accounts().map((a) => a.status).filter((x): x is NonNullable<typeof x> => !!x) : [];
+  const situations = greetSituations({
+    today: date,
+    tomorrow: new Date(Date.parse(`${date}T12:00:00Z`) + 864e5).toISOString().slice(0, 10),
+    dueDates: statuses.flatMap((st) => st.loans.map((l) => l.dueDate).filter((d): d is string => !!d)),
+    arrived: statuses.reduce((n, st) => n + homeSummary(st).arrived, 0),
+    weekday,
+    applyWeekday: routineWeekday(),
+    booksThisWeek: booksForWeek(repo.readingList().filter((i) => !isPurpleItem(i) && !i.done), date).length,
+    classDates: repo.readingList().filter((i) => !i.done && i.source?.kind === 'academy').flatMap((i) => [i.needBy ?? '', ...(i.classDates ?? [])]),
+  });
+  const recent = repo.greetRecent();
+  greetLine = pickGreeting(greetingPool(GREETINGS, now, situations), recent);
+  repo.saveGreetRecent(rememberGreeting(recent, greetLine));
+}
 function greeting(): string {
-  const h = new Date().getHours();
+  if (greetLine == null) newGreeting();
   const acc = nativeUi() ? activeAccount() : null;
-  const who = acc ? `${acc.nickname}, ` : '';
-  if (h < 11) return `${who}좋은 아침이에요`;
-  if (h < 17) return `${who}오늘은 어떤 책을 빌려 볼까요`;
-  return `${who}오늘 밤엔 무슨 책을 읽을까요`;
+  return withName(acc?.nickname, greetLine ?? '');
 }
 
 /** 남은 권수 요약 (큰 숫자) */
@@ -3597,6 +3619,8 @@ if (isNative()) {
   // 앱으로 돌아올 때: 알림·링크로 열렸는지 보고, 백그라운드 작업이 쿠키를 바꿨을 수 있으니 계정 쿠키를 다시 올리게 한다
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    // 돌아올 때 콩이 인사를 새로 (시간대가 바뀌었을 수 있음)
+    greetLine = null;
     resetActive();
     void takeLaunch();
     render();
