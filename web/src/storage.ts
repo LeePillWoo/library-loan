@@ -115,6 +115,16 @@ export interface Student {
   hash?: string | null;
   lastError?: string | null;
 }
+/** 퍼플아카데미 계정 (아이디·비밀번호는 보관함 'purple:<id>' 에만. 여기엔 별명·마지막 결과만) */
+export interface PurpleAccount {
+  id: string;
+  nickname: string;
+  /** 로그인 유지 (비밀번호를 보관함에 둠, 기본 켜짐) */
+  autoLogin: boolean;
+  lastFetchedAt?: string | null;
+  lastCount?: number | null;
+  lastError?: string | null;
+}
 export interface AcademyVersion {
   studentId: string;
   at: string;
@@ -353,6 +363,15 @@ export class Repo {
   }
   updateStudent(id: string, patch: Partial<Student>) {
     this.saveStudents(this.students().map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  }
+  purpleAccounts(): PurpleAccount[] {
+    return this.store.get<PurpleAccount[]>('purple-accounts') ?? [];
+  }
+  savePurpleAccounts(list: PurpleAccount[]) {
+    this.store.set('purple-accounts', list);
+  }
+  updatePurpleAccount(id: string, patch: Partial<PurpleAccount>) {
+    this.savePurpleAccounts(this.purpleAccounts().map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }
   academyHistory(studentId?: string): AcademyVersion[] {
     const all = this.store.get<AcademyVersion[]>('academy-history') ?? [];

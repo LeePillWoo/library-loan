@@ -65,8 +65,9 @@ public class SessionCookiesPlugin extends Plugin {
     }
 
     // ---------- 암호화 보관함 (계정별 세션 쿠키). 자동 로그인 정보(cred:*)는 JS 로 꺼낼 수 없다 ----------
+    // msc:* 학원 학생 이름·전화, purple:* 퍼플아카데미 아이디·비밀번호 (폰에서 퍼플 서버로 직접 로그인할 때만 꺼냄)
     private static boolean allowedKey(String key) {
-        return key != null && (key.startsWith("cookies:") || key.startsWith("msc:"));
+        return key != null && (key.startsWith("cookies:") || key.startsWith("msc:") || key.startsWith("purple:"));
     }
 
     @PluginMethod

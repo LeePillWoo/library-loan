@@ -49,14 +49,16 @@ interface Card {
   unsure: string[];
   /** 커리큘럼 칸 (범위·비고) */
   memo: string | null;
+  /** 출처가 붙여 준 칩 (퍼플: 복습/단계/미션·F/NF·장르·AR) */
+  badges: string[];
 }
 
 export interface BatchSource {
   title: string;
-  /** 학원 커리큘럼이면 학생 */
-  source?: { kind: 'academy'; studentId: string } | null;
-  /** 표지 (학원 사이트 imgURL) · 애매한 칸 (사진) */
-  extras?: Array<{ cover?: string | null; unsure?: string[]; classDates?: string[] }>;
+  /** 학원 커리큘럼이면 학생, 퍼플 추천이면 퍼플 계정 */
+  source?: ReadingItem['source'];
+  /** 표지 (학원 사이트 imgURL·퍼플 표지) · 애매한 칸 (사진) · 칩 (퍼플) */
+  extras?: Array<{ cover?: string | null; unsure?: string[]; classDates?: string[]; badges?: string[] }>;
   onSaved?: (items: ReadingItem[]) => void;
 }
 
@@ -105,6 +107,7 @@ export function startBatch(c: BatchCtx, entries: ListEntry[], src: BatchSource) 
     cover: src.extras?.[i]?.cover ?? null,
     unsure: src.extras?.[i]?.unsure ?? [],
     memo: e.memo ?? null,
+    badges: src.extras?.[i]?.badges ?? [],
   }));
   c.closeSheet();
   if (location.hash !== '#reading') location.hash = '#reading';
@@ -314,6 +317,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
       <div class="bcard-text">
         <span class="bstate is-${card.status}">${card.picked ? '골랐어요' : LABEL[card.status]}</span>
         ${head}
+        ${card.badges.length ? `<span class="bbadges">${card.badges.map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</span>` : ''}
         ${chip}
         ${card.reason && card.status !== 'auto' && !card.picked ? `<small class="meta">${esc(card.reason)}</small>` : ''}
         ${card.memo ? `<small class="meta">${esc(card.memo)}</small>` : ''}
@@ -584,7 +588,8 @@ function save(force: boolean) {
   }
   ctx.repo.saveReadingList([...items, ...add]);
   const now = new Date().toISOString();
-  if (src) ctx.repo.addBookEvents(add.map((i) => ({ key: titleOf(i.title), title: i.title, at: now, kind: 'curriculum' as const, text: i.needBy ? `커리큘럼에 들어옴 · 수업 ${md(i.needBy)}` : '커리큘럼에 들어옴' })));
+  const from = src?.kind === 'purple' ? '퍼플 추천도서에 들어옴' : '커리큘럼에 들어옴';
+  if (src) ctx.repo.addBookEvents(add.map((i) => ({ key: titleOf(i.title), title: i.title, at: now, kind: 'curriculum' as const, text: i.needBy ? `${from} · 수업 ${md(i.needBy)}` : from })));
   const onSaved = state.src?.onSaved;
   cancelBatch();
   document.body.classList.remove('has-batch');

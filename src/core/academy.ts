@@ -201,7 +201,7 @@ export interface ListItemLike {
   isbn13?: string | null;
   needBy?: string | null;
   classDates?: string[];
-  source?: { kind: 'academy'; studentId: string } | null;
+  source?: { kind: 'academy'; studentId: string } | { kind: string } | null;
   flag?: string | null;
   done?: boolean;
 }
@@ -218,7 +218,7 @@ export function planAcademyUpdate<T extends ListItemLike>(
   diff: AcademyDiff,
   applied: (item: T) => boolean,
 ): { updates: Array<{ id: string; patch: Partial<ListItemLike> }>; toAdd: AcademyBook[] } {
-  const mine = items.filter((i) => i.source?.kind === 'academy' && i.source.studentId === studentId && !i.done);
+  const mine = items.filter((i) => i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId && !i.done);
   const find = (b: AcademyBook) => mine.find((i) => key(i.title) === key(b.title) || (i.classDates ?? []).includes(b.classDate) && key(i.title).startsWith(key(b.title).slice(0, 4)));
   const updates: Array<{ id: string; patch: Partial<ListItemLike> }> = [];
   for (const m of diff.moved) {
