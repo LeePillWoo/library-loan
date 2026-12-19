@@ -45,3 +45,31 @@ export function isbnFromBarcode(raw: string | null | undefined): string | null {
   for (let i = 0; i < 12; i++) sum += Number(d[i]) * (i % 2 === 0 ? 1 : 3);
   return (10 - (sum % 10)) % 10 === Number(d[12]) ? d : null;
 }
+
+// ---------- 가족에게 책 링크 보내기 (ISBN·제목만) ----------
+const APP_PACKAGE = 'io.github.leepillwoo.libraryloan';
+
+/** 웹 버전 주소 + ?isbn=&t= . 앱이 깔린 폰은 그 화면의 '앱에서 열기'로 앱이 열린다 */
+export function bookShareUrl(webBase: string, isbn13: string | null, title: string): string {
+  const q = new URLSearchParams();
+  if (isbn13) q.set('isbn', isbn13);
+  q.set('t', title.slice(0, 100));
+  return `${webBase.replace(/\/+$/, '')}/?${q.toString()}`;
+}
+
+/** 링크(또는 libraryloan://book?…)의 검색값 → 책. 이상한 값은 버린다 */
+export function parseBookLink(search: string): { isbn13: string | null; title: string } | null {
+  const q = new URLSearchParams(search.replace(/^[^?]*\?/, ''));
+  const isbn13 = q.get('isbn') ? toIsbn13(q.get('isbn')!) : null;
+  const title = (q.get('t') ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 100);
+  if (!isbn13 && !title) return null;
+  return { isbn13, title };
+}
+
+/** 안드로이드 크롬에서 앱을 여는 링크 (앱이 없으면 웹 주소로) */
+export function appIntentUrl(isbn13: string | null, title: string, fallback: string): string {
+  const q = new URLSearchParams();
+  if (isbn13) q.set('isbn', isbn13);
+  q.set('t', title.slice(0, 100));
+  return `intent://book?${q.toString()}#Intent;scheme=libraryloan;package=${APP_PACKAGE};S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+}

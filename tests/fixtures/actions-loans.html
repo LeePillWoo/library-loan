@@ -1,0 +1,31 @@
+<!-- 가짜 데이터: 실제 계정 화면이 아님. 대출현황 + 반납연기 버튼 구조만 흉내 (이름·번호는 지어낸 값) -->
+<div class="myInfoBox"><p><strong>홍길동</strong>님 (회원번호 900001)</p><a href="/intro/logout.do">로그아웃</a></div>
+<input type="hidden" id="manageCode" name="manageCode" value="MA">
+<table class="tbl_list">
+  <caption>대출현황</caption>
+  <thead><tr><th>번호</th><th>서명</th><th>소장도서관</th><th>대출일</th><th>반납예정일</th><th>상태</th><th>반납연기</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td class="left"><a href="#">소년이 온다 : 한강 장편소설</a></td><td>석수도서관</td><td>2026.12.10</td><td>2026.12.24</td><td>대출중</td>
+      <td><a href="javascript:void(0);" class="btn small" onclick="fnLoanDelay('L1','EM0000000001'); return false;">반납연기</a></td></tr>
+    <tr><td>2</td><td class="left"><a href="#">늑대</a></td><td>귀인동(꿈드림)작은도서관</td><td>2026.12.01</td><td>2026.12.15</td><td>연체</td><td>-</td></tr>
+    <tr><td>3</td><td class="left"><a href="#">작별하지 않는다</a></td><td>만안도서관</td><td>2026.12.12</td><td>2026.12.26</td><td>대출중</td>
+      <td><button type="button" class="btn" onclick="javascript:fnLoanDelay(&quot;L3&quot;, 'EM0000000003');">반납연기</button></td></tr>
+  </tbody>
+</table>
+<script type="text/javascript" src="/resources/js/common.js"></script>
+<script type="text/javascript">
+  // 반납연기 (가짜)
+  function fnLoanDelay(loanKey, regNo) {
+    if (!confirm("홍길동님, 반납을 연기하시겠습니까?\n연기는 1회만 가능합니다.")) return;
+    $.ajax({
+      url: "/mypage/returnDelayProc.do",
+      type: "post",
+      dataType: "json",
+      data: { loanKey: loanKey, regNo: regNo, manageCode: $("#manageCode").val(), delayType: "1" },
+      success: function (res) {
+        alert(res.msg);
+        location.reload();
+      }
+    });
+  }
+</script>

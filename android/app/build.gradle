@@ -6,6 +6,7 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def androidxWebkitVersion = rootProject.ext.androidxWebkitVersion
 
 android {
     namespace = "io.github.leepillwoo.libraryloan"
@@ -52,6 +53,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // 백그라운드 주간 자동 신청·알림 확인 (BackgroundWorker)
+    implementation "androidx.work:work-runtime:2.10.1"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    // 책 목록 사진 → 글자 (폰 안에서만, 한국어 모델 내장)
+    implementation "com.google.mlkit:text-recognition-korean:16.0.1"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

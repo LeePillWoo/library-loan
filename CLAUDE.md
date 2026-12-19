@@ -1,6 +1,6 @@
 # library-loan — 작업 안내
 
-안양·의왕 도서관 상호대차 도우미. 기획서는 `docs/PLAN.md`, 검증 기록은 `docs/VERIFY.md`, 사용법은 `README.md`.
+콩이의 도서관(앱 이름) — 안양·의왕 도서관 상호대차 도우미. 패키지명·서명 키·저장소 이름은 그대로. 기획서는 `docs/PLAN.md`, 검증 기록은 `docs/VERIFY.md`, 사용법은 `README.md`.
 
 ## 절대 원칙
 

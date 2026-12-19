@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider 로 내보내는 곳은 업데이트 APK 를 받는 캐시 폴더 하나뿐 -->
+<!-- FileProvider 로 내보내는 곳: 업데이트 APK 를 받는 캐시 폴더, 공유용 파일을 잠깐 두는 캐시 폴더 -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="updates" path="updates/" />
+    <cache-path name="share" path="share/" />
 </paths>

@@ -71,7 +71,7 @@ export function parseRows(html: string): Row[] {
 }
 
 /** 머리글 이름 후보 중 처음 맞는 칸 값 */
-function pick(row: Row, ...patterns: RegExp[]): string | null {
+export function pick(row: Row, ...patterns: RegExp[]): string | null {
   for (const p of patterns) {
     const key = Object.keys(row).find((k) => k !== '_html' && p.test(k));
     if (key && row[key]) return row[key]!;
@@ -79,7 +79,7 @@ function pick(row: Row, ...patterns: RegExp[]): string | null {
   return null;
 }
 
-const TITLE = /서명|도서명|자료명|제목|서지/;
+export const TITLE = /서명|도서명|자료명|제목|서지/;
 
 export interface LoanItem {
   title: string;

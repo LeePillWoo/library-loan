@@ -1,0 +1,18 @@
+<!-- 가짜 데이터: 예약현황 목록형 + 취소(주소 이어 붙인 GET) 구조만 흉내 -->
+<a href="/intro/logout.do">로그아웃</a>
+<input type="hidden" id="returnUrl" value="/intro/menu/10077/program/30025/mypage/reservationStatusList.do">
+<ul class="bookList">
+  <li><div class="bookArea"><a href="#" class="book_name">급류</a>
+    <ul class="dot-list"><li><span>소장도서관</span> : 호계도서관</li><li><span>예약일</span> : 2026.12.16</li><li><span>예약상태</span> : 예약중(1순위)</li></ul>
+    <a href="javascript:fnResvCancel('R900001','MB');" class="btn">예약취소</a></div></li>
+  <li><div class="bookArea"><a href="#" class="book_name">불편한 편의점</a>
+    <ul class="dot-list"><li><span>소장도서관</span> : 비산도서관</li><li><span>예약일</span> : 2026.11.02</li><li><span>예약상태</span> : 예약취소</li></ul></div></li>
+</ul>
+<script type="text/javascript">
+  function fnResvCancel(resvKey, manageCode) {
+    if (!confirm('예약을 취소하시겠습니까?')) return false;
+    location.href = "/loan/reservationCancelProc.do?reservationKey=" + resvKey
+      + "&manageCode=" + encodeURIComponent(manageCode)
+      + "&returnUrl=" + $("#returnUrl").val();
+  }
+</script>

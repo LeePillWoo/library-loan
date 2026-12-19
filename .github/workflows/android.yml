@@ -100,13 +100,13 @@ jobs:
           tag="v${APP_VERSION_NAME}"
           {
             echo "## 바뀐 점"
-            printf '%s\n' "$COMMIT_MSG" | head -20 | grep -v '^Co-Authored-By'
+            printf '%s\n' "$COMMIT_MSG" | head -20 | grep -iv '^ *co-authored-by'
             echo
             echo "## 설치"
             echo "처음 한 번만 이 페이지에서 library-loan.apk 를 받아 설치하세요 ('출처를 알 수 없는 앱' 허용 필요). 그 다음부터는 앱의 설정 > 업데이트 확인으로 올립니다."
             echo "서명 인증서 SHA-256: $(cat cert-sha256.txt)"
           } > notes.md
           gh release create "$tag" library-loan.apk \
-            --title "도서관 상호대차 ${tag}" \
+            --title "콩이의 도서관 ${tag}" \
             --notes-file notes.md \
             --target "${GITHUB_SHA}" --latest

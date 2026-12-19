@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">도서관 상호대차</string>
-    <string name="title_activity_main">도서관 상호대차</string>
+    <string name="app_name">콩이의 도서관</string>
+    <string name="title_activity_main">콩이의 도서관</string>
     <string name="package_name">io.github.leepillwoo.libraryloan</string>
     <string name="custom_url_scheme">io.github.leepillwoo.libraryloan</string>
 </resources>

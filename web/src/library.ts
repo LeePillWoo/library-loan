@@ -30,8 +30,23 @@ import {
   parseReservations,
   type ApplyResult,
 } from '../../src/sources/anyang-mypage.ts';
+import { ACTION_NAMES, buildAction, isAnyangUrl, parseActionResult, type ActionKind, type ActionRequest } from '../../src/sources/anyang-actions.ts';
 
 export const isNative = () => Capacitor.isNativePlatform();
+
+/** 네이티브 HTTP 한 번 (앱: CapacitorHttp, 백그라운드 자동 신청: 자바 쪽 AutoHost) */
+type NativeRequest = (o: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; data?: Record<string, string> }) => Promise<{ status: number; url: string; body: string }>;
+let nativeRequest: NativeRequest = async (o) => {
+  const r = await CapacitorHttp.request({ ...o, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  return { status: r.status, url: r.url ?? o.url, body: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '') };
+};
+
+/** 백그라운드 자동 신청(화면 없는 WebView)에서 플러그인 대신 쓸 것을 끼운다 */
+export function useHost(h: { request: NativeRequest; cookies: SessionCookiesPlugin; login: AutoLoginPlugin['login'] }) {
+  nativeRequest = h.request;
+  SessionCookies = h.cookies;
+  AutoLogin = { login: h.login };
+}
 
 interface SessionCookiesPlugin {
   get(o: { url: string }): Promise<{ cookie: string }>;
@@ -41,7 +56,7 @@ interface SessionCookiesPlugin {
   vaultGet(o: { key: string }): Promise<{ value: string | null }>;
   vaultRemove(o: { key: string }): Promise<void>;
 }
-const SessionCookies = registerPlugin<SessionCookiesPlugin>('SessionCookies');
+let SessionCookies: SessionCookiesPlugin = registerPlugin<SessionCookiesPlugin>('SessionCookies');
 
 /** 세션 쿠키를 보관할 도메인: 도서관 + 안양시 통합로그인(SSO) */
 // newsso: 안양시 통합로그인 세션. 이게 살아 있으면 도서관 세션이 끊겨도 비밀번호 없이 다시 들어간다
@@ -148,7 +163,7 @@ function safePath(url: string): string {
     return url.slice(0, 80);
   }
 }
-const STEP_NAMES: Record<string, string> = { 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송' };
+const STEP_NAMES: Record<string, string> = { 'apply-popup': '신청팝업', 'apply-submit': '신청전송', reservation: '예약전송', 'action-page': '내서재 버튼 화면', 'action-send': '내서재 버튼 전송' };
 const stepName = (s: string) => STEP_NAMES[s] ?? (s.startsWith('mypage:') ? `세션확인·내서재(${s.slice(7).replace(/\.do$/, '')})` : s);
 
 async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string } = {}): Promise<LibResponse> {
@@ -161,12 +176,12 @@ async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<
   const step = opts.step ?? 'page';
   let r;
   try {
-    r = await CapacitorHttp.request({ url, method: opts.method ?? 'GET', headers, data: opts.data, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+    r = await nativeRequest({ url, method: opts.method ?? 'GET', headers, data: opts.data });
   } catch (e) {
     debugNote({ step: stepName(step), path: safePath(url), status: null, kind: 'error', length: 0, messages: [(e as Error).message] });
     throw e;
   }
-  const body = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '');
+  const body = r.body;
   const shape = describePage(step, r.url ?? url, r.status, body);
   recentPages.push(shape);
   if (recentPages.length > 12) recentPages.shift();
@@ -201,6 +216,11 @@ export async function forgetSession(accountId: string) {
     await SessionCookies.clear();
     activeId = null;
   }
+}
+
+/** 앱이 다시 앞으로 올 때: 백그라운드 작업이 쿠키를 바꿨을 수 있으니 다음 요청 때 계정 쿠키를 다시 심는다 */
+export function resetActive() {
+  activeId = null;
 }
 
 /** 계정의 세션을 앱 쿠키로 올린다 (다른 계정 쿠키는 지움) */
@@ -270,11 +290,12 @@ interface AutoLoginPlugin {
   removeCredentials(o: { accountId: string }): Promise<void>;
   login(o: { accountId: string; startUrl: string }): Promise<{ ok: boolean; reason: string; message?: string }>;
 }
-const AutoLogin = registerPlugin<AutoLoginPlugin>('AutoLogin');
+let AutoLogin: Pick<AutoLoginPlugin, 'login'> & Partial<AutoLoginPlugin> = registerPlugin<AutoLoginPlugin>('AutoLogin');
 
-export const saveAutoLogin = (accountId: string, loginId: string, password: string) => AutoLogin.saveCredentials({ accountId, loginId, password });
-export const removeAutoLogin = (accountId: string) => AutoLogin.removeCredentials({ accountId });
-export const hasAutoLogin = async (accountId: string) => (await AutoLogin.hasCredentials({ accountId })).saved;
+const AutoLoginFull = registerPlugin<AutoLoginPlugin>('AutoLogin');
+export const saveAutoLogin = (accountId: string, loginId: string, password: string) => AutoLoginFull.saveCredentials({ accountId, loginId, password });
+export const removeAutoLogin = (accountId: string) => AutoLoginFull.removeCredentials({ accountId });
+export const hasAutoLogin = async (accountId: string) => (await AutoLoginFull.hasCredentials({ accountId })).saved;
 
 export const AUTO_LOGIN_REASON: Record<string, string> = {
   no_credentials: '저장된 로그인 정보가 없어요',
@@ -491,4 +512,50 @@ export async function openPopupAndWait(account: LibraryAccount, url: string): Pr
   // 팝업에서 세션 쿠키가 바뀌었을 수 있다
   await saveSession(account.id, await captureCookies());
   debugNote({ step: '홈페이지 신청 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['사용자가 앱 안 화면을 닫음'] });
+}
+
+// ---------- 내 서재 버튼: 반납 연기, 상호대차 취소, 예약 취소 ----------
+
+/** 동작별로 버튼이 있는 내 서재 화면 */
+export const ACTION_PAGES: Record<ActionKind, string> = {
+  renew: ANYANG_MYPAGE.loans,
+  cancelInterloan: ANYANG_MYPAGE.interloans,
+  cancelReservation: ANYANG_MYPAGE.reservations,
+};
+
+export type PrepareActionResult = { ok: true; request: ActionRequest } | { ok: false; reason: string; pageUrl: string };
+
+/** 그 화면을 한 번 읽어(조회만) 홈페이지 버튼이 보낼 요청을 똑같이 만든다. 확실하지 않으면 홈페이지 화면을 열도록 */
+export async function prepareAction(account: LibraryAccount, kind: ActionKind, title: string): Promise<PrepareActionResult> {
+  await activate(account);
+  const pageUrl = ACTION_PAGES[kind];
+  const r = await http(pageUrl, { referer: `${ANYANG_HOST}/intro/index.do`, step: 'action-page' });
+  if (isLoginRequired(r.body) || r.url.includes('memberLogin.do')) {
+    debugDecision('로그인 풀림 → 다시 로그인');
+    throw new SessionExpired();
+  }
+  keepForm(`${ACTION_NAMES[kind]} 화면`, r.body);
+  const built = buildAction(r.body, title, kind, pageUrl);
+  if (!built.ok) {
+    debugDecision(`${ACTION_NAMES[kind]}: 앱이 못 만듦 → 홈페이지 화면으로 (${built.reason})`);
+    return { ok: false, reason: built.reason, pageUrl };
+  }
+  debugDecision(`${ACTION_NAMES[kind]} 준비 됨: ${built.request.method} ${safePath(built.request.url)} (값 ${Object.keys(built.request.fields).length}개)`);
+  return built;
+}
+
+/** 실제로 보낸다 (사용자가 확인을 누른 뒤에만) */
+export async function runAction(account: LibraryAccount, req: ActionRequest): Promise<ApplyResult> {
+  if (!isAnyangUrl(req.url)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
+  await activate(account);
+  const url = req.method === 'GET' ? `${req.url}?${new URLSearchParams(req.fields).toString()}` : req.url;
+  const r = await http(url, { method: req.method, data: req.method === 'POST' ? req.fields : undefined, referer: ACTION_PAGES[req.kind], ajax: req.method === 'POST', step: 'action-send' });
+  if (r.status >= 400) {
+    debugDecision(`서버 오류 ${r.status}`);
+    return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  }
+  const res = parseActionResult(r.body);
+  debugDecision(res.ok ? `${ACTION_NAMES[req.kind]} 성공으로 판단` : `${ACTION_NAMES[req.kind]} 실패로 판단: ${res.message}`);
+  await saveSession(account.id, await captureCookies());
+  return res;
 }
