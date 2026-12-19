@@ -451,7 +451,7 @@ async function checkRoutine() {
 const hasUiwang = () => repo.settings().myLibraryIds.some((id) => lib(id)?.city === 'uiwang');
 
 function candidatesHtml(cands: BookCandidate[]) {
-  if (!cands.length) return '<p class="note">찾은 책이 없어요. 다른 검색어로 해 보세요.</p>';
+  if (!cands.length) return '<p class="note empty">찾은 책이 없어요. 다른 검색어로 해 보세요.</p>';
   return `<p class="note">${cands.length > 1 ? `${cands.length}권 찾았어요. 어떤 책인가요?` : '이 책이 맞나요?'}</p>
     <ul class="rows">${cands
       .map(
@@ -939,7 +939,7 @@ function renderReading(view: HTMLElement) {
       <div class="row"><label class="field grow"><span>읽을 주</span><input name="week" type="date" /></label>
       <button class="btn primary" type="submit">넣기</button></div>
     </form>
-    ${groups.length ? '' : '<p class="note">아직 없어요. 찾기 화면에서 읽을 목록에 넣거나 위에 제목을 적어 넣으세요.</p>'}
+    ${groups.length ? '' : '<p class="note empty">아직 없어요. 찾기 화면에서 읽을 목록에 넣거나 위에 제목을 적어 넣으세요.</p>'}
     ${groups
       .map(
         (g) => `<section class="group ${g.week === thisWeek ? 'now' : ''}">
@@ -1297,7 +1297,7 @@ function manualRecordsHtml(): string {
     </section>
     <div class="group-head"><h3>진행 중</h3><button class="btn small" data-act="manual">직접 추가</button></div>
     <div id="manual"></div>
-    ${active.length ? `<ul class="rows">${active.map(recordHtml).join('')}</ul>` : '<p class="note">진행 중인 기록이 없어요.</p>'}
+    ${active.length ? `<ul class="rows">${active.map(recordHtml).join('')}</ul>` : '<p class="note empty">진행 중인 기록이 없어요.</p>'}
     ${past.length ? `<details><summary>지난 기록 ${past.length}건</summary><ul class="rows">${past.map(recordHtml).join('')}</ul></details>` : ''}`;
   return nativeUi() ? `<details class="group"><summary><h3>직접 적는 기록</h3></summary>${inner}</details>` : inner;
 }
