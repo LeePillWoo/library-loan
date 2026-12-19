@@ -70,21 +70,29 @@ describe('반복 방지', () => {
   it('연속으로 열어도 같은 문구가 바로 다시 안 나온다', () => {
     let recent: string[] = [];
     let last = '';
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 200; i++) {
       const line = pickGreeting(GREETINGS.slot.morning, recent);
+      // 최근 20개 안에 있던 문구는 안 나온다
+      expect(recent).not.toContain(line);
       expect(line).not.toBe(last);
       recent = rememberGreeting(recent, line);
       last = line;
     }
-    expect(recent).toHaveLength(6);
+    expect(recent).toHaveLength(20);
   });
 });
 
 describe('문구 데이터', () => {
   const all = [...Object.values(GREETINGS.slot).flat(), ...Object.values(GREETINGS.weekday).flat(), ...GREETINGS.season.flatMap((s) => s.lines), ...GREETINGS.holiday.flatMap((s) => s.lines), ...Object.values(GREETINGS.situation).flat()];
-  it('시간대마다 10개 이상, 요일 7개', () => {
-    for (const lines of Object.values(GREETINGS.slot)) expect(lines.length).toBeGreaterThanOrEqual(10);
+  it('시간대마다 40개 이상, 요일마다 8개 이상, 모두 250개 이상', () => {
+    for (const lines of Object.values(GREETINGS.slot)) expect(lines.length).toBeGreaterThanOrEqual(40);
     expect(Object.keys(GREETINGS.weekday)).toHaveLength(7);
+    for (const lines of Object.values(GREETINGS.weekday)) expect(lines.length).toBeGreaterThanOrEqual(8);
+    for (const lines of Object.values(GREETINGS.situation)) expect(lines.length).toBeGreaterThanOrEqual(5);
+    expect(all.length).toBeGreaterThanOrEqual(250);
+  });
+  it('같은 문구가 두 번 없다', () => {
+    expect(new Set(all).size).toBe(all.length);
   });
   it('짧게(별명 붙여도 한 줄), 이모지·느낌표 없이', () => {
     for (const l of all) {
