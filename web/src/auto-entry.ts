@@ -32,7 +32,8 @@ import { anyangSummary, loanRule, needsRecheck, recheckDue } from '../../src/cor
 import { titleKey, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
 import { libraryById } from '../../src/core/libraries.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
-import { SessionExpired, readMyLibrary, useHost, withSession } from './library.ts';
+import { SessionExpired, readMyLibrary, takeLoginProblem, useHost, withSession } from './library.ts';
+import { loginProblemNotice, nextLoginProblem } from '../../src/core/login-failure.ts';
 import { LocalStorageStore, Repo } from './storage.ts';
 import { usePurpleHost } from './purple-client.ts';
 import { refreshPurple } from './purple-sync.ts';
@@ -181,7 +182,7 @@ async function main() {
       try {
         const prev = a.status?.interloans;
         const r = await withSession(a, () => readMyLibrary(a, day));
-        repo.updateAccount(a.id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString() });
+        repo.updateAccount(a.id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString(), loginProblem: nextLoginProblem(a.loginProblem, 'ok', takeLoginProblem(a.id)) });
         synced = true;
         if (s.notify.due) notes.push(...dueNotices(a.nickname, r.status.loans, day));
         if (s.notify.arrival) {
@@ -191,8 +192,11 @@ async function main() {
         pickupNotes(a, r.status, true);
       } catch (e) {
         if (e instanceof SessionExpired) {
-          repo.updateAccount(a.id, { sessionState: 'expired' });
-          notes.push({ key: `login:${a.id}:${day}`, at: day, title: `${a.nickname} · 앱 열어 로그인해 주세요`, text: e.autoLoginFailed ?? '로그인이 풀렸어요', target: `login:${a.id}` });
+          // 비밀번호가 바뀌었거나 변경이 필요하면 그 계정에만 그 안내 (다시 시도하지 않음: 계정 잠김 방지)
+          const problem = nextLoginProblem(a.loginProblem, 'expired', e.loginProblem ?? takeLoginProblem(a.id));
+          repo.updateAccount(a.id, { sessionState: 'expired', loginProblem: problem });
+          if (problem) notes.push(loginProblemNotice(a, problem, day));
+          else notes.push({ key: `login:${a.id}:${day}`, at: day, title: `${a.nickname} · 앱 열어 로그인해 주세요`, text: e.autoLoginFailed ?? '로그인이 풀렸어요', target: `login:${a.id}` });
         }
       }
     }

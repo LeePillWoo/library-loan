@@ -1014,3 +1014,11 @@ input, select, textarea { max-width: 100%; }
 .src-tags .tag { margin-left: 0; font-size: 0.6875rem; padding: 1px 7px; }
 .tag.src-msc { background: var(--coral-weak); color: var(--coral); }
 .tag.src-purple { background: var(--lemon-weak); color: var(--lemon); }
+
+/* 비밀번호가 바뀌었거나 변경이 필요한 계정 안내 (web/src/login-problem-ui.ts) */
+.login-problem { margin: 12px 0; display: grid; gap: 8px; }
+.login-problem-item { background: var(--coral-weak); color: #5a1d14; border-radius: 16px; padding: 14px 16px; }
+.login-problem-item p { margin: 0 0 10px; line-height: 1.5; }
+.login-problem-item b { color: var(--coral); }
+.login-problem-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.login-problem-actions .btn { min-height: 44px; }

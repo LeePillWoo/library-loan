@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
 import { accountsToRecheck, trySilentFirst, updateLoginNotice, versionChanged } from '../src/core/session.ts';
+import { shouldAutoRelogin, vaultKeys } from '../src/core/login-failure.ts';
 
 const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/upgrade/v0.3.38-store.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 
@@ -89,5 +90,47 @@ describe('업데이트 뒤 로그인 다시 확인', () => {
     expect(trySilentFirst({ autoLogin: true }, true)).toBe(true);
     expect(trySilentFirst({ autoLogin: true }, false)).toBe(false);
     expect(trySilentFirst({ autoLogin: false }, true)).toBe(false);
+  });
+});
+
+// 0.3.74: 의왕 계정(site: uiwang)이 있는 폰. 로그인 문제 칸(loginProblem)이 새로 생겨도 계정·사이트·로그인 유지가 그대로
+const FIXTURE_74 = JSON.parse(readFileSync(new URL('./fixtures/upgrade/v0.3.74-store.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+function store74() {
+  const store = new MemoryStore();
+  for (const [k, v] of Object.entries(FIXTURE_74)) if (!k.startsWith('_')) store.set(k, structuredClone(v));
+  return store;
+}
+
+describe('0.3.74(의왕 계정 있음) → 지금 판 업데이트', () => {
+  it('안양·의왕 계정의 사이트·로그인 유지가 그대로', () => {
+    const repo = new Repo(store74());
+    expect(repo.accounts().map((a) => [a.id, a.site ?? 'anyang', a.sessionState, !!a.autoLogin, a.loginProblem ?? null])).toEqual([
+      ['acc1', 'anyang', 'ok', true, null],
+      ['uw1', 'uiwang', 'expired', true, null],
+    ]);
+  });
+
+  it('업데이트 뒤 다시 확인에 의왕 계정도 들어가고, 예전 계정은 조용한 재로그인을 막지 않는다', () => {
+    const accs = new Repo(store74()).accounts();
+    expect(accountsToRecheck(accs).map((a) => a.id)).toEqual(['acc1', 'uw1']);
+    expect(accs.every((a) => shouldAutoRelogin(a))).toBe(true);
+  });
+
+  it('로그인 문제를 적었다 지워도 다른 칸(사이트·내 서재·로그인 유지)은 그대로', () => {
+    const store = store74();
+    const repo = new Repo(store);
+    repo.updateAccount('uw1', { loginProblem: { kind: 'password_change', at: '2026-12-19T06:00:00.000Z', url: null } });
+    let uw = new Repo(store).accounts().find((a) => a.id === 'uw1')!;
+    expect(uw).toMatchObject({ site: 'uiwang', autoLogin: true, loginProblem: { kind: 'password_change' } });
+    expect(shouldAutoRelogin(uw)).toBe(false);
+    repo.updateAccount('uw1', { loginProblem: null, sessionState: 'ok' });
+    uw = new Repo(store).accounts().find((a) => a.id === 'uw1')!;
+    expect(uw).toMatchObject({ site: 'uiwang', autoLogin: true, sessionState: 'ok', loginProblem: null });
+    expect(new Repo(store).accounts()[0]?.status?.loans[0]?.title).toBe('가짜 그림책');
+  });
+
+  it('보관함 열쇠는 계정 id 로만 (안양·의왕 계정이 서로 다른 열쇠, 예전 판과 같은 이름)', () => {
+    expect(vaultKeys('acc1')).toEqual({ cookies: 'cookies:acc1', credentials: 'cred:acc1' });
+    expect(vaultKeys('uw1').cookies).not.toBe(vaultKeys('acc1').cookies);
   });
 });

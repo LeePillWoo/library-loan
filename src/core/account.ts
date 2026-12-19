@@ -1,4 +1,5 @@
 // 도서관 계정(가족 여러 명)별 내 서재 상태 → 남은 권수·신청 막기·중복 경고. 순수 함수.
+import type { LoginProblem } from './login-failure.ts';
 import type { InterloanItem, LoanItem, ReservationItem } from '../sources/anyang-mypage.ts';
 import { RULES, type Rules } from './quota.ts';
 
@@ -16,6 +17,8 @@ export interface LibraryAccount {
   status?: MyLibraryStatus | null;
   /** 어느 도서관 회원 계정인지 (없으면 안양). 의왕은 의왕시 도서관 자체 회원 */
   site?: 'anyang' | 'uiwang';
+  /** 자동 로그인이 비밀번호 틀림·정기 변경·보안문자로 막힘 (사람이 다시 로그인하면 지움). src/core/login-failure.ts */
+  loginProblem?: LoginProblem | null;
 }
 
 export interface MyLibraryStatus {

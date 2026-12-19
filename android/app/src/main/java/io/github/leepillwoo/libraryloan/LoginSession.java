@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.graphics.Bitmap;
 import android.webkit.JsResult;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -17,6 +18,9 @@ import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
@@ -52,6 +56,18 @@ final class LoginSession {
     private boolean done = false;
     private boolean uiwang = false;
     private int waits = 0;
+    /** 의왕: 로그인 버튼(fnLoginProc)을 눌렀나, 그 뒤 처리 화면(memberLoginProc.do)으로 넘어갔나 */
+    private boolean submitted = false;
+    private boolean procSeen = false;
+    /** 지나간 화면 경로 (진단용, 호스트·쿼리 없이 마지막 조각만) */
+    private final List<String> trail = new ArrayList<>();
+    /** 로그인 뒤 '비밀번호를 바꿀 때가 됐어요' 같은 안내가 떴나 (로그인은 될 수 있음) */
+    @Nullable private String pwNotice = null;
+
+    /** 비밀번호 바꾸라는 안내 문구 (틀림이 아니라 정기 변경) */
+    static final Pattern PW_CHANGE_TEXT = Pattern.compile("비밀번호.{0,30}(변경.{0,12}(필요|하셔야|해\\s*주|바랍|권장|안내|하시기|하세요|대상)|경과|지났|만료)|\\d+\\s*(개월|일)\\s*(이상|동안|이)?.{0,20}(변경|경과)");
+    /** 비밀번호 변경 화면 주소 */
+    static final Pattern PW_CHANGE_URL = Pattern.compile("(?i)(pw|pwd|passw(or)?d)[^?]*(chg|change|modify|update|expire)|(chg|change|modify|update|expire)[^?]*(pw|pwd|passw(or)?d)");
 
     /**
      * 한 번에 하나만 로그인한다 (메인 스레드에서만 만짐). 쿠키 저장소가 하나라, 업데이트 직후처럼 앱 화면과
@@ -145,8 +161,19 @@ final class LoginSession {
             }
 
             @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (url != null && url.contains("memberLoginProc.do")) procSeen = true;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 if (done || url == null) return;
+                note(url);
+                if (attempts > 0 && isPwChangeUrl(url)) {
+                    // 비밀번호 정기 변경 화면으로 넘어감 → 사람이 바꿔야 한다 (그 화면 주소를 돌려줘 앱 안 브라우저로 연다)
+                    finish(false, "password_change", pageAddress(url));
+                    return;
+                }
                 if (uiwang) {
                     onUiwangPage(view, url);
                     return;
@@ -159,7 +186,7 @@ final class LoginSession {
                             if (r != null && !r.contains("ok")) finish(false, "structure", "memberLogin");
                         });
                     } else if (attempts > 0) {
-                        finish(false, "login_failed", null);
+                        finish(false, "login_failed", "경로 " + String.join(">", trail));
                     }
                 } else if (url.startsWith(LIB_HOST) && (url.contains("/mypage/myInfo.do") || attempts > 0)) {
                     // 로그인 뒤 도서관으로 돌아옴. 화면에 로그아웃 표시가 있을 때만 성공으로 본다
@@ -172,7 +199,8 @@ final class LoginSession {
                         attempts++;
                         fill(view);
                     } else {
-                        finish(false, "login_failed", null);
+                        // 통합로그인 화면이 다시 뜸: 비밀번호 틀림·보안문자·변경 안내를 화면 문구로 찾는다
+                        afterLoginPage(view);
                     }
                 }
             }
@@ -181,12 +209,26 @@ final class LoginSession {
             @Override
             public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
                 result.confirm();
+                if (attempts == 0) return true;
+                // 비밀번호 정기 변경 안내는 로그인이 된 뒤에도 뜬다 → 기억만 하고 다음 화면을 본다
+                if (message != null && PW_CHANGE_TEXT.matcher(message).find()) {
+                    pwNotice = message;
+                    return true;
+                }
                 // 로그인 버튼을 누른 뒤 뜬 알림창 = 아이디·비밀번호 오류 등
-                if (attempts > 0) finish(false, "alert", message);
+                finish(false, "alert", message);
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                // '지금 비밀번호를 바꿀까요?' 같은 물음: 자동 로그인은 '나중에'(취소)로 넘기고 안내만 기억한다
+                if (message != null && PW_CHANGE_TEXT.matcher(message).find()) pwNotice = message;
+                result.cancel();
                 return true;
             }
         });
-        handler.postDelayed(() -> finish(false, "timeout", null), 30000);
+        handler.postDelayed(() -> finish(false, "timeout", "경로 " + String.join(">", trail)), 30000);
         if (dialog != null) dialog.show();
         web.loadUrl(startUrl);
     }
@@ -198,33 +240,107 @@ final class LoginSession {
             "if(/로그아웃|memberLogout|logout\\.do/i.test(h))return 'in';" +
             "if(/로그인\\s*후\\s*이용|로그인이\\s*필요|redirectForm/.test(h))return 'out';return 'unknown';})()",
             r -> {
-                if ("\"in\"".equals(r)) finish(true, "ok", null);
+                if ("\"in\"".equals(r)) finish(true, "ok", pwNotice != null ? "pw_notice: " + pwNotice : null);
                 else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
                 // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
                 else finish(true, "ok", "unverified");
             });
     }
 
-    /** 의왕: 로그인 화면(memberLogin.do)에서 아이디·비밀번호를 넣고 홈페이지의 fnLoginProc() 를 부른다 */
+    /**
+     * 의왕: 로그인 화면(memberLogin.do)에서 아이디·비밀번호를 넣고 홈페이지의 fnLoginProc() 를 부른다.
+     * - 같은 로그인 화면의 onPageFinished 가 두 번 오는 일이 있다 → 버튼을 누르기 전·처리 화면을 보기 전이면 실패로 보지 않는다.
+     * - 처리 화면(memberLoginProc.do)이 성공 뒤 history.back() 으로 로그인 화면에 돌려보낼 수 있다
+     *   → 돌아온 로그인 화면에 로그아웃 표시가 있으면 성공, 없으면 화면 문구로 이유를 찾아 실패.
+     */
     private void onUiwangPage(WebView view, String url) {
         if (!url.startsWith(UW_HOST)) return;
+        if (url.contains("memberLoginProc.do")) {
+            procSeen = true;
+            // 로그인 처리 중 (다음 화면을 기다림)
+            return;
+        }
         if (url.contains("memberLogin.do")) {
-            if (loginId == null) finish(false, "need_password", null);
-            else if (attempts == 0) {
+            if (loginId == null) {
+                finish(false, "need_password", null);
+            } else if (!submitted) {
+                if (attempts > 0) return; // 채우는 중에 같은 화면이 한 번 더 끝남
                 attempts++;
                 String js =
-                    "(function(){var f=document.loginForm||document.getElementById('loginForm');var i=document.getElementById('userId'),p=document.getElementById('password');" +
+                    "(function(){var f=document.loginForm||document.getElementById('loginForm');var i=document.getElementById('userId')||(f&&f.userId),p=document.getElementById('password')||(f&&f.password);" +
                     "if(!f||!i||!p)return 'nofield';i.value=" + JSONObject.quote(loginId) + ";p.value=" + JSONObject.quote(password) + ";" +
                     "if(typeof fnLoginProc==='function'){fnLoginProc();return 'ok';}return 'nofn';})()";
                 view.evaluateJavascript(js, r -> {
-                    if (r != null && !r.contains("ok")) finish(false, "structure", r);
+                    if (r != null && r.contains("ok")) submitted = true;
+                    else finish(false, "structure", r);
                 });
-            } else finish(false, "login_failed", null);
-        } else if (url.contains("memberLoginProc.do")) {
-            // 로그인 처리 중 (다음 화면을 기다림)
-        } else if (url.contains("/mypage/") || attempts > 0) {
-            checkLoggedIn(view);
+            } else if (procSeen) {
+                // 처리 화면을 지나 로그인 화면으로 돌아옴: 로그인이 됐는지 화면으로 판단
+                afterLoginPage(view);
+            }
+            // 버튼은 눌렀는데 처리 화면을 아직 못 봄 → 같은 화면이 한 번 더 끝난 것. 기다린다 (30초 제한)
+            return;
         }
+        if (url.contains("/mypage/") || attempts > 0 || !url.startsWith(startUrl.split("\\?")[0])) checkLoggedIn(view);
+    }
+
+    /** 로그인 처리 뒤 다시 로그인 화면: 로그아웃 표시가 있으면 성공, 없으면 화면 문구(비밀번호·보안문자·변경 안내)를 이유로 실패 */
+    private void afterLoginPage(WebView view) {
+        view.evaluateJavascript(
+            "(function(){var h=document.documentElement?document.documentElement.innerHTML:'';" +
+            "if(/로그아웃|memberLogout|logout\\.do/i.test(h))return 'in';" +
+            "var t=(document.body&&document.body.innerText)||'';" +
+            "var l=t.split(/\\n+/).map(function(s){return s.trim();}).filter(function(s){return s.length>3&&s.length<120&&/(비밀번호|보안문자|자동입력|잠금|잠겼|일치|올바르지|오류|실패|횟수)/.test(s)&&!/(찾기|재설정|\\(홈페이지\\)|\\(회원증\\)|입력하세요)/.test(s);});" +
+            "var cap=!!document.querySelector('img[src*=captcha],img[src*=Captcha],input[name*=captcha],input[name*=Captcha]');" +
+            "return (cap?'[보안문자] ':'')+l.slice(0,2).join(' / ');})()",
+            r -> {
+                if ("\"in\"".equals(r)) {
+                    finish(true, "ok", pwNotice != null ? "pw_notice: " + pwNotice : null);
+                    return;
+                }
+                String hint = jsString(r);
+                if (pwNotice != null) hint = pwNotice + (hint.isEmpty() ? "" : " / " + hint);
+                finish(false, "login_failed", (hint.isEmpty() ? "" : hint + " · ") + "경로 " + String.join(">", trail));
+            });
+    }
+
+    /** evaluateJavascript 결과(JSON 문자열) → 글자 */
+    private static String jsString(@Nullable String r) {
+        if (r == null || "null".equals(r)) return "";
+        try {
+            Object v = new org.json.JSONTokener(r).nextValue();
+            return v instanceof String ? (String) v : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 지나간 화면 기록 (진단용): 주소의 마지막 조각만, 쿼리 없이 */
+    private void note(String url) {
+        try {
+            String path = Uri.parse(url).getPath();
+            String last = path == null ? "" : path.substring(path.lastIndexOf('/') + 1);
+            if (last.isEmpty()) last = "/";
+            if (trail.isEmpty() || !trail.get(trail.size() - 1).equals(last)) trail.add(last);
+            while (trail.size() > 8) trail.remove(0);
+        } catch (Exception ignored) {}
+    }
+
+    static boolean isPwChangeUrl(String url) {
+        try {
+            String path = Uri.parse(url).getPath();
+            return path != null && PW_CHANGE_URL.matcher(path).find();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 앱 안 브라우저로 다시 열 주소: https + 허용한 사이트, 쿼리 없이 */
+    @Nullable
+    private String pageAddress(String url) {
+        Uri u = Uri.parse(url);
+        if (!allowed(u)) return null;
+        return "https://" + u.getHost() + (u.getPath() == null ? "/" : u.getPath());
     }
 
     private boolean allowed(Uri u) {
