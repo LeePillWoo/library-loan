@@ -6,6 +6,8 @@ import { weekdayName } from '../../src/core/libraries.ts';
 import { STAGE_LABEL, satLabel, stageCounts, weekPlan, type BookStage, type PlanBook, type PlanWeek } from '../../src/core/weekplan.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { Repo } from './storage.ts';
+import { mergeGapWeeks } from '../../src/core/academy-gaps.ts';
+import { scheduleGapDates, scheduleGapRows } from './academy-weeks.ts';
 
 export interface ScheduleCtx {
   repo: Repo;
@@ -71,7 +73,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
   const title = w.saturday ? satLabel(w.saturday) : '날짜 미정';
   const tags = sourceTagger(ctx.repo);
   return `<section class="group sched-week ${w.current ? 'now' : ''} ${w.past ? 'past' : ''}" id="sw-${idx}" aria-label="${esc(title)}">
-    <div class="group-head"><h3>${esc(title)}${w.current ? '<span class="tag accent">이번 주</span>' : ''}${w.estimated ? '<span class="tag">예상</span>' : ''}</h3><span class="meta num">${w.books.length}권</span></div>
+    <div class="group-head"><h3>${esc(title)}${w.current ? '<span class="tag accent">이번 주</span>' : ''}${w.estimated ? '<span class="tag">예상</span>' : ''}</h3><span class="meta num">${w.books.length ? `${w.books.length}권` : '책 없음'}</span></div>
     <p class="meta sched-sum">${esc(summary)}</p>
     <ul class="rows sched-grid">${w.books
       .map((b) => {
@@ -87,13 +89,14 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
           ${b.stage.stage === 'before' && !b.item.done ? `<button class="btn small" data-sch="find" data-id="${esc(b.item.id)}">찾기</button>` : ''}
         </li>`;
       })
-      .join('')}</ul></section>`;
+      .join('')}${scheduleGapRows(w.saturday, ctx.repo, esc, today)}</ul></section>`;
 }
 
 /** 스케줄 보기 본문 (읽을 목록 탭 안) */
 export function scheduleHtml(ctx: ScheduleCtx): string {
   const { esc } = ctx;
-  const weeks = planFor(ctx);
+  // 학원 책 없는 주(테스트 주간 등)도 빈 칸으로
+  const weeks = mergeGapWeeks(planFor(ctx), scheduleGapDates(ctx.repo, ctx.today()), ctx.today()) as PlanWeek[];
   if (!weeks.length) return emptyShelf('읽을 목록에 책을 넣으면 주별 일정이 보여요');
   const past = weeks.filter((w) => w.past);
   const shown = weeks.map((w, i) => ({ w, i })).filter(({ w }) => showPast || !w.past);
@@ -103,7 +106,7 @@ export function scheduleHtml(ctx: ScheduleCtx): string {
       const c = stageCounts(w.books);
       const pending = w.books.filter((b) => b.stage.stage === 'before' && !b.item.done).length;
       return `<a class="wk-chip ${w.current ? 'on' : ''}" href="#sw-${i}" data-sch="jump" data-idx="${i}" ${w.current ? 'aria-current="true"' : ''}>
-        <b class="num">${md(w.saturday!)}</b><small>${pending ? `신청 ${pending}` : c.arrived ? `도착 ${c.arrived}` : `${w.books.length}권`}</small></a>`;
+        <b class="num">${md(w.saturday!)}</b><small>${pending ? `신청 ${pending}` : c.arrived ? `도착 ${c.arrived}` : w.books.length ? `${w.books.length}권` : '책 없음'}</small></a>`;
     })
     .join('');
   return `<div class="wk-strip" role="navigation" aria-label="수업 주 바로가기">${strip}</div>

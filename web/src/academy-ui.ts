@@ -24,6 +24,8 @@ import {
   type AcademyDiff,
 } from '../../src/core/academy.ts';
 import { titleKey } from '../../src/core/account.ts';
+import { academyGaps, gapNote, upcomingGaps, type AcademyGap } from '../../src/core/academy-gaps.ts';
+import { ensurePairs } from './academy-weeks.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import { fetchCurriculum, forgetStudentName, loadStudentNames, phoneDigits, rememberStudentName, removeStudentSecret, renameStudentSecret, saveStudentSecret, studentName } from './academy-client.ts';
 import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
@@ -196,9 +198,12 @@ async function check(id: string) {
   const now = new Date().toISOString();
   let books: AcademyBook[];
   let resp;
+  let gaps: AcademyGap[];
   try {
     resp = await fetchCurriculum(id);
     books = academyBooks(academyWeeks(resp));
+    // 책 없는 주(테스트 주간·휴강 등)는 빼지 않고 빈 칸으로 기억 (읽을 목록·스케줄에 이유와 함께)
+    gaps = academyGaps(resp);
   } catch (e) {
     checking.delete(id);
     repo.updateStudent(id, { lastCheckedAt: now, lastError: (e as Error).message });
@@ -217,9 +222,12 @@ async function check(id: string) {
   // 시즌: 다음 시즌 시작일 (바뀌면 알림 다시)
   const last = books.flatMap((b) => b.classDates).sort().pop() ?? null;
   const start = nextSeasonStart(last, resp);
-  repo.updateStudent(id, { lastCheckedAt: now, lastError: null, ...(start !== s.seasonStart ? { seasonStart: start, seasonSent: [] } : {}) });
+  repo.updateStudent(id, { lastCheckedAt: now, lastError: null, gaps, ...(start !== s.seasonStart ? { seasonStart: start, seasonSent: [] } : {}) });
 
   const t = ctx.today();
+  gapMsg = gapNote(upcomingGaps(gaps, t));
+  // 2주 연속 책: 이미 담긴 책에도 둘째 주 항목을 맞춘다
+  ensurePairs(repo, t, ctx.routineWeekday());
   const { upcoming: future, past } = splitPast(books, t);
   const upcoming = (list: AcademyBook[]) => splitPast(list, t).upcoming;
   if (!s.hash || !prevApplied) {
@@ -240,16 +248,20 @@ async function check(id: string) {
  * 사이트는 그대로여도 읽을 목록에 없는 커리큘럼 책(지운 책 포함)이 있으면 '다시 담기'를 권한다.
  * 없으면 토스트만
  */
+/** 마지막 확인에서 본 책 없는 주 (확인 결과에 한 줄로) */
+let gapMsg = '';
+
 function missingOrToast(s: Student, books: AcademyBook[], hash: string, msg: string) {
   const { esc } = ctx;
   const { upcoming, past } = splitPast(books, ctx.today());
   const missing = missingFromList(upcoming, ctx.repo.readingList(), s.id);
   ctx.render();
-  if (!missing.length) return ctx.toast(msg);
+  if (!missing.length) return ctx.toast(gapMsg ? `${msg} · ${gapMsg}` : msg);
   ctx.openSheet(
     `<h2>${esc(msg.replace('바뀐 내용 없어요', '바뀐 내용은 없어요'))}</h2>
     <p>읽을 목록에 없는 커리큘럼 책 <b class="num">${missing.length}</b>권이 있어요</p>
     <ul class="plain-list">${missing.map((b) => `<li>${esc(b.title)} <small class="meta">수업 ${md(b.classDate)}</small></li>`).join('')}</ul>
+    ${gapMsg ? `<p class="meta">${esc(gapMsg)}</p>` : ''}
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-ac-readd>다시 담기</button></div>`,
     { center: true },
   );
@@ -264,17 +276,19 @@ function openCards(s: Student, books: AcademyBook[], hash: string, past = 0) {
     publisher: b.publisher,
     isbn13: null,
     needBy: b.classDate,
-    memo: b.classDates.length > 1 ? `${b.classDates.length}주 나눠 읽기` : null,
+    memo: b.classDates.length > 1 ? `${b.classDates.length}주 나눠 읽기 · 둘째 주 분은 다른 도서관에서 따로 신청` : null,
   }));
   startBatch(ctx, entries, {
     title: `${displayName(s)} 커리큘럼 ${books.length}권`,
-    note: pastNote(past) || undefined,
+    note: [pastNote(past), gapMsg].filter(Boolean).join(' · ') || undefined,
     source: { kind: 'academy', studentId: s.id },
     extras: books.map((b) => ({ cover: b.cover, classDates: b.classDates })),
     // 다시 담은 책은 지운 표시에서 뺀다 (담은 뒤 저장이 끝나 지운 표시가 새로 생기지 않게 마지막에)
     onSaved: () => {
       const cur = ctx.repo.students().find((x) => x.id === s.id);
       ctx.repo.updateStudent(s.id, { hash, dismissed: undismiss(cur?.dismissed, books) });
+      // 2주 연속 책은 둘째 주 항목을 하나 더 (첫 주와 다른 도서관에서 따로 신청)
+      ensurePairs(ctx.repo, ctx.today(), ctx.routineWeekday());
     },
   });
 }
@@ -293,6 +307,7 @@ function diffSheet(s: Student, d: AcademyDiff, hash: string, books: AcademyBook[
   const li = (t: string) => `<li>${t}</li>`;
   ctx.openSheet(`<h2>${esc(displayName(s))} 커리큘럼이 바뀌었어요</h2>
     <p class="meta">${esc(diffSummary(d))}</p>
+    ${gapMsg ? `<p class="meta">${esc(gapMsg)}</p>` : ''}
     <ul class="plain-list diff">
       ${d.added.map((b) => li(`<b>추가</b> ${esc(b.title)} <small class="meta">수업 ${md(b.classDate)}</small>`)).join('')}
       ${d.replaced.map((r) => li(`<b>바뀜</b> ${md(r.classDate)} ${esc(r.from.title)} → ${esc(r.to.title)}`)).join('')}
@@ -315,6 +330,7 @@ function diffSheet(s: Student, d: AcademyDiff, hash: string, books: AcademyBook[
     // 날짜가 바뀐 책은 신청 주도 다시
     for (const it of list) if (!it.week && it.needBy) it.week = weekOf(it.needBy);
     repo.saveReadingList(list);
+    ensurePairs(repo, ctx.today(), ctx.routineWeekday());
     repo.addBookEvents(events);
     ctx.closeSheet();
     if (plan.toAdd.length) openCards(s, plan.toAdd, hash);

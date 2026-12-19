@@ -19,9 +19,11 @@ import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, s
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
 import { anyangSummary, autoInterloanTarget, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
 import { isPurpleItem } from '../../src/core/purple.ts';
+import { isContinueNote, isSecondCopy, secondCopyInfo } from '../../src/core/twoweek.ts';
 import type { AppliedBook } from '../../src/core/notify.ts';
 import { arrivalShort } from '../../src/core/arrival.ts';
 import { newId, type Repo } from './storage.ts';
+import { ensurePairs } from './academy-weeks.ts';
 
 export interface AutoRunInput {
   today: string;
@@ -31,7 +33,7 @@ export interface AutoRunInput {
   pickupId: string;
   savedPickupId: string | null;
   myLibraryIds: string[];
-  applyLog: { accountId: string; accountName: string; title: string; isbn13?: string | null; ok: boolean; test: boolean; at: string; kind: 'interloan' | 'reservation' | 'unmanned' }[];
+  applyLog: { accountId: string; accountName: string; title: string; isbn13?: string | null; ok: boolean; test: boolean; at: string; kind: 'interloan' | 'reservation' | 'unmanned'; libraryName?: string | null }[];
   rules: Rules;
   apiBase: string;
 }
@@ -121,7 +123,9 @@ export async function runWeekly(
           }
         }
       }
-      inputs.push({ itemId: b.id, title: b.title, isbn13: isbn, needsChoice: b.needsChoice ?? null, advice: av.advice, holdings: av.holdings });
+      // 2주 연속 책의 둘째 주 분: 첫 주 책을 보낸 도서관은 빼고 (twoweek.ts)
+      const secondCopy = isSecondCopy(b) ? secondCopyInfo(b, family, input.applyLog, input.today) : null;
+      inputs.push({ itemId: b.id, title: b.title, isbn13: isbn, needsChoice: b.needsChoice ?? null, advice: av.advice, holdings: av.holdings, secondCopy });
     } catch (e) {
       result.rows.push({ itemId: b.id, title: b.title, isbn13: b.isbn13, done: 'failed', note: `소장 확인 실패: ${(e as Error).message}` });
     }
@@ -209,6 +213,8 @@ export async function runWeekly(
 
 /** 저장된 설정으로 이번 주 실행 입력 만들기 (백그라운드와 앱 화면 공용) */
 export function weeklyInputFrom(repo: Repo, day: string, apiBase: string): AutoRunInput {
+  // 2주 연속 학원 책의 둘째 주 항목을 먼저 맞춘다 (둘째 수업 기준 신청 주)
+  ensurePairs(repo, day, repo.settings().routineWeekday ?? repo.cachedConfig<AppConfig>()?.pickup.defaultRoutineWeekday ?? 2);
   const s = repo.settings();
   const config = repo.cachedConfig<AppConfig>();
   const accounts = repo.accounts();
@@ -289,6 +295,11 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?
     const it = reading.find((i) => i.id === row.itemId);
     // 신청됐으면 다시 확인 끝, 안 됐으면 반납예정일 뒤에 다시 확인
     if (it && (row.done === 'applied' || row.done === 'unmanned')) it.recheck = null;
+    // 둘째 주 분을 첫 주 책으로 이어 읽기로 했으면 카드에 그 안내를 남긴다
+    if (it && isSecondCopy(it) && row.done === 'skipped' && isContinueNote(row.note)) {
+      it.flag = row.note;
+      it.recheck = null;
+    }
     else if (it && (row.done === 'deferred' || row.done === 'failed' || row.done === 'walkIn' || row.done === 'notice')) markRecheck(it, opt.holdings?.[row.itemId], result.ranAt.slice(0, 10), result.ranAt);
     if (moveItems && row.done === 'deferred' && row.deferTo) {
       const item = reading.find((i) => i.id === row.itemId);

@@ -9,6 +9,7 @@ import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { AutoApplySettings } from '../../src/core/autoapply.ts';
 import { addDismissed, removedAcademyItems, type AcademyBook, type DismissedBook, type SeasonAlert } from '../../src/core/academy.ts';
+import type { AcademyGap } from '../../src/core/academy-gaps.ts';
 import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
 import { mergeLoanHistory, type HistoryEntry } from '../../src/core/history.ts';
 import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
@@ -120,6 +121,8 @@ export interface Student {
   seasonSent?: SeasonAlert[];
   /** 사람이 읽을 목록에서 지운 커리큘럼 책 (다음 자동 반영에서 뺌, '다시 담기'로는 담음) */
   dismissed?: DismissedBook[];
+  /** 책 없는 주 (테스트 주간·휴강 등, 마지막 확인 기준). 읽을 목록·스케줄에 빈 칸으로 */
+  gaps?: AcademyGap[];
   hash?: string | null;
   lastError?: string | null;
 }

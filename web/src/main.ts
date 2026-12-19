@@ -35,6 +35,7 @@ import { App } from '@capacitor/app';
 import { bindReadingRows, exitReadingSelection, readingRow, readingEditor, selectionBar } from './reading-row.ts';
 import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
+import { ensurePairs, readingGapRows, withGapGroups } from './academy-weeks.ts';
 import { setPurpleHooks } from './purple-ui.ts';
 import { isPurpleItem } from '../../src/core/purple.ts';
 import { sourceTagger } from './source-tags.ts';
@@ -1541,6 +1542,7 @@ function renderReading(view: HTMLElement) {
   if (batchActive()) return renderBatch(view, batchCtx());
   document.body.classList.remove('has-batch');
   academyCtxReady(batchCtx());
+  ensurePairs(repo, today(), routineWeekday());
   const items = repo.readingList();
   const count = `<span class="meta num">${items.filter((i) => !i.done).length}권</span>`;
   if (readingView() === 'schedule') {
@@ -1548,7 +1550,7 @@ function renderReading(view: HTMLElement) {
     return bindSchedule(view, scheduleCtx(), render);
   }
   if (!items.some(i => i.id === editingId)) editingId = null;
-  const groups = groupByWeek(items);
+  const groups = withGapGroups(groupByWeek(items), repo, today(), routineWeekday());
   const thisWeek = weekStart(today());
   view.innerHTML = `
     ${tabHeader('읽을 목록', count + (items.length && !editingId ? '<button class="btn small card-entry" data-read-select>선택</button>' : ''), selectionBar)}
@@ -1572,7 +1574,7 @@ function renderReading(view: HTMLElement) {
       .map(
         (g) => `<section class="group ${g.week === thisWeek ? 'now' : ''}">
         <div class="group-head"><h3>${esc(g.label)}</h3>${g.week === thisWeek ? '<span class="tag accent">이번 주</span>' : ''}</div>
-        <ul class="rows">${g.items.map((i) => editingId === i.id ? readingEditor(i, esc, icon) : readingRow(i, { esc, icon, needLine, today: today() })).join('')}</ul></section>`,
+        <ul class="rows">${g.items.map((i) => editingId === i.id ? readingEditor(i, esc, icon) : readingRow(i, { esc, icon, needLine, today: today() })).join('')}${readingGapRows(g.week, repo, esc, today(), routineWeekday())}</ul></section>`,
       )
       .join('')}`;
   const form = $<HTMLFormElement>('#add-form', view);

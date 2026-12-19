@@ -37,6 +37,7 @@ import { LocalStorageStore, Repo } from './storage.ts';
 import { usePurpleHost } from './purple-client.ts';
 import { refreshPurple } from './purple-sync.ts';
 import { isPurpleItem, purpleNoticeText } from '../../src/core/purple.ts';
+import { continueNote, isSecondCopy, secondCopyInfo, secondCopySettled, withoutLibraries } from '../../src/core/twoweek.ts';
 
 interface AutoHostApi {
   request(id: number, json: string): void;
@@ -250,6 +251,8 @@ async function main() {
 
 /** 신청이 됐는지: 이 폰의 신청 기록(성공) 또는 가족 계정 내 서재의 진행 중 상호대차·대출·무인예약 */
 function appliedFor(item: ReadingItem, accounts: LibraryAccount[]): boolean {
+  // 2주 연속 책의 둘째 주 분: 같은 책 신청이 2건이어야 신청됨 (twoweek.ts)
+  if (isSecondCopy(item)) return secondCopyInfo(item, accounts, repo.applyLog(), today()).done;
   const k = titleKey(item.title);
   const log = repo.applyLog().some((l) => l.ok && !l.test && ((item.isbn13 && l.isbn13 === item.isbn13) || titleKey(l.title) === k) && (!item.week || l.at.slice(0, 10) >= item.week));
   if (log) return true;
@@ -267,7 +270,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   const now = new Date();
   const reading = repo.readingList();
   // 퍼플 책은 상호대차하지 않으니 다시 확인하지 않는다
-  const due = reading.filter((i) => !isPurpleItem(i) && needsRecheck(i, day, applyDateOf, appliedFor(i, accounts)) && recheckDue(i.recheck, now)).slice(0, 5);
+  const due = reading.filter((i) => !isPurpleItem(i) && !secondCopySettled(i) && needsRecheck(i, day, applyDateOf, appliedFor(i, accounts)) && recheckDue(i.recheck, now)).slice(0, 5);
   // 신청된 책은 다시 확인 끝
   for (const i of reading) if (i.recheck && appliedFor(i, accounts)) i.recheck = null;
   const ready: ReadingItem[] = [];
@@ -276,10 +279,19 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
     try {
       const av = await api.availability({ isbn: item.isbn13!, title: item.title, pickup: pickupId, savedPickup: s.defaultPickupId, uiwang: true });
       holdings[item.id] = av.holdings;
-      markRecheck(item, av.holdings, day, now.toISOString());
-      const rule = loanRule({ holdings: av.holdings, reading: true, needBy: item.needBy, today: day, pickupId });
+      // 둘째 주 분은 첫 주 책을 보낸 도서관을 빼고 본다
+      const info = isSecondCopy(item) ? secondCopyInfo(item, accounts, repo.applyLog(), day) : null;
+      const hs = info ? withoutLibraries(av.holdings, info.excludeLibraryIds) : av.holdings;
+      // 첫 주 도서관에만 있으면 첫 주 책을 이어 읽기 (더 묻지 않음)
+      if (info?.first && !hs.some((h) => libraryById(h.libraryId)?.city === 'anyang')) {
+        item.flag = continueNote(info);
+        item.recheck = null;
+        continue;
+      }
+      markRecheck(item, hs, day, now.toISOString());
+      const rule = loanRule({ holdings: hs, reading: true, needBy: item.needBy, today: day, pickupId });
       const sent = item.recheck!.sent ?? [];
-      if (anyangSummary(av.holdings, day).state === 'available') ready.push(item);
+      if (anyangSummary(hs, day).state === 'available') ready.push(item);
       if (item.needBy && (rule.deadline === 'tight' || rule.deadline === 'late') && !sent.includes(`late:${item.needBy}`)) {
         notes.push(lateNotice(item.title, item.needBy, rule.alternatives, day));
         item.recheck!.sent = [...sent, `late:${item.needBy}`];
