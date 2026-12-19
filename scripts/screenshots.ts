@@ -70,7 +70,7 @@ async function seed(page: Page) {
   })()`);
 }
 
-for (const size of SIZES) {
+for (const size of SIZES.filter((s) => !process.env.ONLY || s.name === process.env.ONLY)) {
   const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/#search`);
@@ -80,6 +80,7 @@ for (const size of SIZES) {
   // 주간 신청 카드: 이번 주 책 확인 (실제 도서관 조회)
   await page.click('[data-act="routine-check"]');
   await page.waitForSelector('.rline.go, .rline.wait, .rline.none, .rline.error', { timeout: 60000 });
+  await page.waitForTimeout(500);
   await page.waitForFunction('!document.querySelector(\'[data-act="routine-check"][disabled]\')', null, { timeout: 60000 });
   await page.screenshot({ path: `${OUT}/${size.name}-1-home.png`, fullPage: true });
 

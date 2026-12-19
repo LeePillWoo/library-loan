@@ -13,6 +13,7 @@ import { LINKS, anyangSearchUrl } from '../../src/core/urls.ts';
 import { interloanPopupUrl } from '../../src/sources/anyang-mypage.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
 import { SessionExpired, isNative, loginInApp, openPopupInApp, prepareApply, readMyLibrary, submitApply, type ApplyPlan } from './library.ts';
+import { mascot } from './mascot.ts';
 import { LocalStorageStore, Repo, newId } from './storage.ts';
 
 const repo = new Repo(new LocalStorageStore());
@@ -169,17 +170,22 @@ const search: SearchState = {
 function renderSearch(view: HTMLElement) {
   const s = search;
   const result = !s.loading && s.availability && s.chosen;
+  const home = !s.loading && !s.candidates && !s.availability;
   view.innerHTML = `
-    <header class="page-head"><h1>책 찾기</h1>${sourceBadge()}</header>
-    <form id="search-form" class="search-bar" role="search">
-      <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
-      <button class="btn primary" type="submit" aria-label="찾기">${icon('search')}</button>
-    </form>
+    <header class="hero ${home ? 'home' : 'compact'}">
+      <div class="hero-top"><span class="brand">콩이의 도서관</span>${sourceBadge()}</div>
+      ${home ? `<div class="hero-greet"><p class="hero-title">${esc(greeting())}</p><p class="hero-sub">${esc(libName(currentPickupId()))}에서 받아요</p></div>${mascot('read', 112)}` : ''}
+      <form id="search-form" class="search-bar" role="search">
+        ${icon('search', 'search-i')}
+        <input name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="책 제목, 저자, ISBN" value="${esc(s.query)}" autocomplete="off" aria-label="검색어" />
+        <button class="btn primary" type="submit">찾기</button>
+      </form>
+    </header>
     ${s.error ? `<p class="note error">${esc(s.error)}</p>` : ''}
-    ${s.loading ? '<p class="note">도서관 홈페이지에서 확인하는 중</p>' : ''}
+    ${s.loading ? `<div class="loading">${mascot('read', 88)}<p>도서관 서가를 살펴보는 중이에요</p></div>` : ''}
     ${result ? availabilityHtml(s.chosen!, s.availability!) : ''}
     ${!s.loading && !s.availability && s.candidates ? candidatesHtml(s.candidates) : ''}
-    ${!s.loading && !s.candidates && !s.availability ? homeHtml() : ''}
+    ${home ? homeHtml() : ''}
   `;
   document.body.classList.toggle('has-action', !!result);
   const form = $<HTMLFormElement>('#search-form', view);
@@ -217,14 +223,51 @@ function quotaLine(): string {
   return `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 더 가능`;
 }
 
+function greeting(): string {
+  const h = new Date().getHours();
+  const acc = nativeUi() ? activeAccount() : null;
+  const who = acc ? `${acc.nickname}, ` : '';
+  if (h < 11) return `${who}좋은 아침이에요`;
+  if (h < 17) return `${who}오늘은 어떤 책을 빌려 볼까요`;
+  return `${who}오늘 밤엔 무슨 책을 읽을까요`;
+}
+
+/** 남은 권수 요약 (큰 숫자) */
+function quotaFigures(): string {
+  const acc = nativeUi() ? activeAccount() : null;
+  const r = config.rules;
+  let il: number, rs: number, loans: number, who: string;
+  if (acc?.status) {
+    const q = accountQuota(acc.status, today(), config.rules);
+    [il, rs, loans, who] = [q.interloanLeft, q.reservationLeft, q.loans, acc.nickname];
+  } else {
+    const q = computeQuota(repo.records(), repo.settings().loansNow, config.rules);
+    [il, rs, loans, who] = [q.interloanLeft, q.reservationLeft, q.loansNow, '나'];
+  }
+  return `<section class="card summary-card">
+    <div class="card-head"><h2>${esc(who)}의 남은 권수</h2><a class="link" href="#records">내 서재 ${icon('arrow')}</a></div>
+    <div class="big-figures">
+      <div class="fig rose"><b class="num">${il}</b><span>상호대차</span><small>최대 ${r.interloanMax}권</small></div>
+      <div class="fig lilac"><b class="num">${rs}</b><span>예약</span><small>최대 ${r.reservationMax}권</small></div>
+      <div class="fig peach"><b class="num">${loans}<small>/${r.loanMax}</small></b><span>빌린 책</span><small>대출 한도</small></div>
+    </div>
+  </section>`;
+}
+
 function homeHtml() {
+  const reading = repo.readingList().filter((i) => !i.done).length;
+  const acc = nativeUi() ? accounts().length : 0;
+  const tile = (href: string, ic: string, tone: string, title: string, sub: string) =>
+    `<a class="tile ${tone}" href="${href}"><span class="tile-icon">${icon(ic)}</span><b>${title}</b><small>${sub}</small></a>`;
   return `
     ${routineCardHtml()}
-    <section class="plain">
-      <p class="kv"><span>받는 곳</span><b>${esc(libName(currentPickupId()))}</b></p>
-      <p class="kv"><span>남은 권수</span><b>${quotaLine()}</b></p>
-    </section>
-    <p class="note">책을 고르면 도서관마다 지금 빌릴 수 있는지 보여 줘요. 빌릴 수 있는 도서관을 누르고 아래 버튼으로 신청하세요.</p>`;
+    <nav class="tiles" aria-label="바로 가기">
+      ${tile('#reading', 'book', 'rose', '읽을 목록', `${reading}권 담겨 있어요`)}
+      ${tile('#records', 'shelf', 'lilac', '내 서재', nativeUi() ? `가족 계정 ${acc}개` : '신청 기록')}
+      ${tile('#libraries', 'building', 'mint', '도서관', '내 도서관·받는 곳')}
+      ${tile('#settings', 'settings', 'peach', '설정', `${weekdayName(routineWeekday())}요일 신청`)}
+    </nav>
+    ${quotaFigures()}`;
 }
 
 // ---------- 주간 신청 카드 (기본 매주 수요일) ----------
@@ -616,7 +659,7 @@ function renderConfirm() {
   if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b>`]);
   if (q) rows.push(['남은 권수', `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 <span class="meta">(대출 ${q.loans}권)</span>`]);
   const canSend = !!acc && !!copy && !blocks.length && !c.busy && acc.sessionState !== 'expired' && !c.expired;
-  let body = `<h2 tabindex="-1" autofocus>${what} 신청 확인</h2>
+  let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2 tabindex="-1" autofocus>${what} 신청 확인</h2></div></div>
     <dl class="confirm">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${sessionNote}
     ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}
