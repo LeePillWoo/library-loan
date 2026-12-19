@@ -288,7 +288,7 @@ input:not([type='checkbox']), select {
 .stepper b { min-width: 2ch; text-align: center; font-size: 1.25rem; font-weight: 500; }
 .record { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 16px; display: grid; gap: 4px; }
 .record b { font-weight: 500; }
-.record select { width: auto; min-height: 44px; padding: 4px 8px; }
+.record select { width: auto; min-height: 44px; padding-block: 4px; }
 .dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 8px 12px; margin: 8px 0 0; }
 .dates dt { font-size: 0.75rem; color: var(--muted); }
 .dates dd { margin: 0; font-weight: 500; }
@@ -449,7 +449,7 @@ li:nth-child(3n) .cover.blank { background: var(--coral-weak); border-color: #f7
 .note a, .meta a { display: inline-block; min-height: 44px; align-content: center; }
 .tag, .lib-state { max-width: 100%; white-space: normal; }
 .action-bar { max-height: 40dvh; overflow-y: auto; }
-.action-bar:has(.link) .action-sub { padding: 0; }
+.action-choice + .action-sub { min-height: 0; padding: 0 0 8px; text-align: left; font-size: 0.8125rem; }
 .action-bar .btn.wide { display: flex; padding-block: 10px; }
 input::placeholder { color: var(--muted); opacity: 1; }
 @media (max-width: 380px) {
@@ -482,3 +482,74 @@ input::placeholder { color: var(--muted); opacity: 1; }
   .lib-row:not(.pick) .lib-name { grid-column: 1 / -1; }
   .lib-state { grid-column: 2; justify-self: start; }
 }
+
+/* 선택 목록은 OS의 키보드·접근성 동작과 option 값을 그대로 사용한다. */
+select {
+  appearance: none; padding-right: 42px; text-overflow: ellipsis;
+  background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23e2f7ef'/%3E%3Cpath d='m8 10 4 4 4-4' fill='none' stroke='%2308654f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 10px center no-repeat;
+}
+select:focus { border-color: var(--accent); }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select, ::picker(select) { appearance: base-select; }
+  select::picker-icon { display: none; }
+  select:open { border-color: var(--accent); }
+  ::picker(select) {
+    max-height: min(48dvh, 25rem); max-width: calc(100vw - 24px); margin-block: 5px;
+    padding: 6px; background: white; color: var(--text); border: 1px solid var(--line);
+    border-radius: 20px; box-shadow: 0 8px 28px #123f3030; overscroll-behavior: contain;
+  }
+  optgroup { color: var(--mint); font-size: 0.875rem; }
+  option {
+    min-height: 46px; padding: 9px 12px; border-radius: 14px; color: var(--text);
+    font-size: 1rem; white-space: normal; word-break: keep-all;
+  }
+  option:checked { background: var(--accent-weak); color: var(--mint); font-weight: 700; }
+  option::checkmark { order: 1; margin-left: auto; color: var(--mint); }
+  option:focus-visible { outline-offset: -2px; }
+  html:has(select:open) { overflow: hidden; }
+}
+@media (forced-colors: active) {
+  select { appearance: auto; background-image: none; }
+}
+
+/* 목록 머리글과 펼친 정보 */
+details > summary { position: relative; padding-right: 25px; scroll-margin-block: 12px calc(var(--tab-h) + 16px); }
+details > summary::after {
+  content: ''; position: absolute; right: 8px; top: calc(50% - 6px);
+  width: 8px; height: 8px; border: solid var(--accent); border-width: 0 2px 2px 0;
+  transform: rotate(45deg); border-radius: 1px;
+}
+details[open] > summary::after { transform: translateY(4px) rotate(225deg); }
+details[open] > summary { color: var(--mint); }
+details > summary:focus-visible { border-radius: 10px; }
+details.group > summary, .group > details > summary {
+  padding: 12px 40px 12px 16px; background: white; border-radius: 18px; box-shadow: var(--shadow);
+}
+details.group > summary::after, .group > details > summary::after { right: 18px; }
+details.group[open] > summary { background: var(--accent-weak); }
+details.group[open] > summary h3 { color: var(--mint); }
+details[open] > summary + .rows { margin-top: 10px; }
+.lib:has(details[open]) { border-color: var(--accent); box-shadow: var(--shadow); }
+/* 펼친 정보는 별과 순서 버튼 아래까지 카드 너비를 모두 쓴다. */
+.lib { container-type: inline-size; }
+.lib .info { margin: 8px 0 10px 10px; width: calc(100cqi - 16px); padding-top: 12px; border-top: 1px solid var(--line); }
+.lib .star + details .info { margin-left: -38px; }
+@container (max-width: 17rem) {
+  .lib .info div { grid-template-columns: 1fr; gap: 2px; }
+}
+.info div { grid-template-columns: 3.8em minmax(0, 1fr); align-items: baseline; }
+.info dt { color: var(--mint); font-weight: 600; }
+.info dd a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 3px; }
+.info dd:has(.btn) { display: flex; flex-wrap: wrap; gap: 6px; }
+.info .btn { padding-inline: 8px; }
+
+/* 모달이 열린 동안 배경 스크롤과 시트 끝의 스크롤 전파를 차단한다. */
+html:has(.sheet[open]) { overflow: hidden; }
+.sheet-body { overscroll-behavior: contain; max-height: 92dvh; }
+.sheet h2:focus { outline: none; }
+.sheet .sheet-kicker { font-size: 0.875rem; }
+.sheet-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.sheet-actions { gap: 10px; }
+.action-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; }
+.action-choice .link { margin-left: auto; }
+.action-choice .lib-state { padding: 2px 9px; }

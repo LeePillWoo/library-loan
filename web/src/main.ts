@@ -227,6 +227,7 @@ function updateCardHtml(): string {
 function render() {
   renderNav();
   const view = $('#view');
+  view.style.minHeight = '';
   const tab = currentTab();
   if (tab === 'search') renderSearch(view);
   if (tab === 'reading') renderReading(view);
@@ -622,7 +623,14 @@ function renderActionBar() {
   }
   bar.hidden = false;
   const change = mode === 'interloan' ? ' <button class="link inline" data-act="change-pickup">받는 곳 바꾸기</button>' : '';
-  bar.innerHTML = `<p class="action-sub">${sub}${change}</p>${main}`;
+  const source = a.holdings.find((h) => h.libraryId === selected);
+  let choice = '';
+  if (source) {
+    const [label, tone] = STATE_LABEL[source.state];
+    choice = `<div class="action-choice" aria-live="polite"><b>${esc(libName(source.libraryId))}</b>
+      <span class="lib-state ${tone}"><i class="dot ${tone}"></i>${label}</span>${change}</div>`;
+  }
+  bar.innerHTML = `${choice}<p class="action-sub">${sub}${choice ? '' : change}</p>${main}`;
   bar.querySelector<HTMLElement>('[data-act="change-pickup"]')?.addEventListener('click', () => {
     const sel = document.querySelector<HTMLSelectElement>('select[name="pickup"]');
     sel?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -706,9 +714,24 @@ function recordFromAvailability(kind: RecordKind) {
 // ---------- 신청 확인 화면 (APK) ----------
 function openSheet(html: string) {
   const d = $<HTMLDialogElement>('#sheet');
+  const previous = d.open && d.contains(document.activeElement) ? document.activeElement?.id : '';
+  const scroll = d.querySelector('.sheet-body')?.scrollTop ?? 0;
   d.innerHTML = `<div class="sheet-body">${html}</div>`;
+  const title = $('h2', d);
+  title.id = 'sheet-title';
+  title.tabIndex = -1;
+  title.autofocus = true;
+  d.setAttribute('aria-labelledby', title.id);
   d.querySelectorAll<HTMLElement>('[data-sheet="close"]').forEach((b) => (b.onclick = closeSheet));
-  if (!d.open) d.showModal();
+  if (!d.open) {
+    // showModal은 배경을 비활성화하고 닫을 때 호출한 버튼으로 포커스를 돌려준다.
+    d.showModal();
+  } else {
+    // 계정·시험 모드 변경으로 시트를 다시 그려도 조작하던 곳을 유지한다.
+    const control = previous && d.querySelector<HTMLElement>(`#${CSS.escape(previous)}`);
+    if (control) $('.sheet-body', d).scrollTop = scroll;
+    (control || title).focus({ preventScroll: true });
+  }
 }
 function closeSheet() {
   const d = $<HTMLDialogElement>('#sheet');
@@ -765,14 +788,14 @@ function renderConfirm() {
         ? '<p class="meta">이 계정의 내 서재를 아직 읽지 않아 남은 권수를 몰라요.</p>'
         : '';
   const rows: Array<[string, string]> = [
-    ['계정', `<select id="confirm-account">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
+    ['계정', `<select id="confirm-account" aria-label="계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
     ['책', `<b>${esc(book.title)}</b><span class="meta num">ISBN ${esc(a.isbn13)}</span>`],
     [c.kind === 'interloan' ? '책 있는 곳' : '예약할 곳', `<b>${esc(libName(c.libraryId))}</b>${copy ? `<span class="meta">${copy.callNo ? `<span class="spine">${esc(copy.callNo)}</span> ` : ''}<span class="num">${esc(copy.regNo)}</span></span>` : '<span class="warn-line">이 도서관 책의 등록번호를 못 찾았어요</span>'}`],
   ];
   if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b>`]);
   if (q) rows.push(['남은 권수', `상호대차 ${q.interloanLeft}권, 예약 ${q.reservationLeft}권 <span class="meta">(대출 ${q.loans}권)</span>`]);
   const canSend = !!acc && !!copy && !blocks.length && !c.busy && acc.sessionState !== 'expired' && !c.expired;
-  let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2 tabindex="-1" autofocus>${what} 신청 확인</h2></div></div>
+  let body = `<div class="sheet-head">${mascot(c.result && !c.result.test ? (c.result.ok ? 'happy' : 'sleepy') : 'read', 64)}<div><p class="sheet-kicker">${esc(book.title)}</p><h2>${what} 신청 확인</h2></div></div>
     <dl class="confirm">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${sessionNote}
     ${blocks.map((b) => `<p class="block-line">${esc(b)}</p>`).join('')}
@@ -1226,6 +1249,8 @@ function bindAccounts(view: HTMLElement) {
       repo.saveAccounts([...accounts(), a]);
       repo.saveSettings({ activeAccountId: a.id });
       render();
+      // render가 방금 누른 버튼을 교체하므로 새 버튼을 시트의 복귀 지점으로 둔다.
+      $('#add-account button', view).focus({ preventScroll: true });
       void loginAccount(a.id);
     };
   view.querySelectorAll<HTMLElement>('[data-acc]').forEach((b) => {
@@ -1532,6 +1557,31 @@ function renderSettings(view: HTMLElement) {
 }
 
 // ---------- 시작 ----------
+// 기본 details의 키보드 조작과 접힌 본문의 탭 제외를 유지한다.
+const pageView = $('#view');
+pageView.addEventListener('click', (event) => {
+  const header = event.target instanceof Element ? event.target.closest('summary') : null;
+  if (!header || !(header.parentElement instanceof HTMLDetailsElement)) return;
+  const top = header.getBoundingClientRect().top;
+  header.focus({ preventScroll: true });
+  // 페이지 끝에서 접을 때 브라우저가 스크롤 범위를 먼저 줄이지 않도록 한다.
+  if (header.parentElement.open) pageView.style.minHeight = `${Math.ceil(scrollY + innerHeight)}px`;
+  requestAnimationFrame(() => {
+    if (!header.isConnected || document.activeElement !== header) return;
+    const delta = header.getBoundingClientRect().top - top;
+    if (Math.abs(delta) >= 1) window.scrollBy(0, delta);
+  });
+});
+window.addEventListener('scroll', () => {
+  // 위로 돌아갈 때 임시 여백도 함께 줄인다.
+  if (pageView.style.minHeight && scrollY + innerHeight < parseFloat(pageView.style.minHeight)) {
+    pageView.style.minHeight = scrollY ? `${Math.ceil(scrollY + innerHeight)}px` : '';
+  }
+}, { passive: true });
+new ResizeObserver(() => {
+  document.body.style.setProperty('--action-h', `${$('#action').offsetHeight}px`);
+}).observe($('#action'));
+
 async function loadConfig() {
   try {
     config = await api.config();
