@@ -24,6 +24,8 @@ export interface Library {
   /** 정기 휴관 요일 등 (예: ["월"], ["금"]) */
   closedDays: string[] | null;
   temporaryClosure: TemporaryClosure | null;
+  /** 정보나루 libSrch 의 휴관일 안내 원문 (예: "매주 월요일, 법정공휴일") */
+  closedText?: string | null;
   /** false 면 수령처로 못 씀 (스마트도서관 등). 기본 true */
   pickup?: boolean;
 }

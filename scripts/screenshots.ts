@@ -1,0 +1,81 @@
+// 갤럭시 세로 화면 크기로 스크린샷 찍기 (설치된 Edge/Chrome 사용, 브라우저 다운로드 없음).
+// 먼저 `npm run dev` 로 서버를 띄운 뒤: npm run screenshots  → docs/screenshots/*.png
+// 아이콘 PNG(web/public/icon-192.png, icon-512.png)도 icon.svg 로부터 함께 만든다.
+import { mkdirSync, readFileSync } from 'node:fs';
+import { chromium, type Page } from 'playwright-core';
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:8787';
+const OUT = 'docs/screenshots';
+const SIZES = [
+  { name: '360x800', width: 360, height: 800 },
+  { name: '412x915', width: 412, height: 915 },
+];
+
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
+mkdirSync(OUT, { recursive: true });
+
+// 아이콘 PNG
+const svg = readFileSync('web/public/icon.svg', 'utf8');
+for (const px of [192, 512]) {
+  const p = await browser.newPage({ viewport: { width: px, height: px } });
+  await p.setContent(`<style>html,body{margin:0}svg{width:${px}px;height:${px}px;display:block}</style>${svg}`);
+  await p.screenshot({ path: `web/public/icon-${px}.png`, omitBackground: true });
+  await p.close();
+}
+
+async function seed(page: Page) {
+  // 화면 확인용 샘플 데이터 (개인정보 아님)
+  // tsx 가 함수에 __name 을 끼워 넣어 브라우저에서 깨지므로 문자열로 넘긴다
+  await page.evaluate(`(() => {
+    const set = (k, v) => localStorage.setItem('ll:v1:' + k, JSON.stringify(v));
+    const mon = (d) => {
+      const x = new Date(d);
+      x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+      return x.toISOString().slice(0, 10);
+    };
+    const now = new Date();
+    const next = new Date(now.getTime() + 7 * 864e5);
+    set('settings', { myLibraryIds: ['anyang-gwiin-small', 'anyang-manan', 'anyang-seoksu', 'uiwang-global'], loansNow: 2 });
+    set('reading', [
+      { id: 'r1', title: '소년이 온다', isbn13: '9788936434120', week: mon(now), order: 0 },
+      { id: 'r2', title: '작별하지 않는다', isbn13: '9788954682152', week: mon(now), order: 1, done: true },
+      { id: 'r3', title: '불편한 편의점', isbn13: '9791161571188', week: mon(next), order: 2 },
+      { id: 'r4', title: '세이노의 가르침', week: null, order: 3, memo: '천천히' },
+    ]);
+    const iso = (d) => d.toISOString().slice(0, 10);
+    set('records', [
+      { id: 'k1', kind: 'interloan', title: '채식주의자', libraryId: 'anyang-seoksu', pickupId: 'anyang-gwiin-small', status: 'requested', requestedAt: iso(new Date(now.getTime() - 864e5)) },
+      { id: 'k2', kind: 'reservation', title: '소년이 온다', libraryId: 'anyang-manan', status: 'requested', requestedAt: iso(now) },
+      { id: 'k3', kind: 'interloan', title: '불편한 편의점', libraryId: 'anyang-hogye', pickupId: 'anyang-gwiin-small', status: 'borrowed', requestedAt: iso(new Date(now.getTime() - 10 * 864e5)), borrowedAt: iso(new Date(now.getTime() - 5 * 864e5)) },
+    ]);
+  })()`);
+}
+
+for (const size of SIZES) {
+  const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/#search`);
+  await seed(page);
+  await page.reload();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/${size.name}-1-home.png` });
+
+  await page.fill('input[name=q]', '한강');
+  await page.click('button[type=submit]');
+  await page.waitForSelector('[data-pick]');
+  await page.screenshot({ path: `${OUT}/${size.name}-2-candidates.png` });
+
+  await page.click('[data-pick="0"]');
+  await page.waitForSelector('.advice');
+  await page.screenshot({ path: `${OUT}/${size.name}-3-status.png`, fullPage: true });
+
+  for (const [tab, n] of [['reading', 4], ['records', 5], ['libraries', 6], ['settings', 7]] as const) {
+    await page.click(`a[href="#${tab}"]`);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${OUT}/${size.name}-${n}-${tab}.png`, fullPage: true });
+  }
+  await ctx.close();
+}
+
+await browser.close();
+console.log(`스크린샷 저장: ${OUT}`);

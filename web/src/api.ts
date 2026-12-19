@@ -1,0 +1,39 @@
+import type { resolvePickup } from '../../src/core/pickup.ts';
+import type { Rules } from '../../src/core/quota.ts';
+import type { AvailabilityResult, BookCandidate, Library } from '../../src/core/types.ts';
+
+export interface AppConfig {
+  libraries: Library[];
+  pickup: { defaultPickupId: string; defaultIsProvisional: boolean; provisionalNote: string; maxFavorites: number };
+  rules: Rules;
+  links: Record<string, string>;
+  mock: { book: boolean; holdings: boolean };
+}
+
+export type Availability = AvailabilityResult & { pickupDecision: ReturnType<typeof resolvePickup> };
+
+/** 서버 주소는 설정값 (APK 로 감싸면 정적 파일과 서버가 다른 곳에 있게 됨) */
+export class Api {
+  constructor(private base: () => string) {}
+
+  private async get<T>(path: string, params: Record<string, string | null | undefined> = {}): Promise<T> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) qs.set(k, v);
+    const base = this.base().replace(/\/$/, '');
+    const url = `${base}${path}${qs.size ? `?${qs}` : ''}`;
+    const res = await fetch(url);
+    const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) throw new Error(body.error ?? `서버 오류 (${res.status})`);
+    return body;
+  }
+
+  config() {
+    return this.get<AppConfig>('/api/config');
+  }
+  search(q: string) {
+    return this.get<{ source: string; candidates: BookCandidate[] }>('/api/search', { q });
+  }
+  availability(isbn: string, pickup: string | null, savedPickup: string | null) {
+    return this.get<Availability>('/api/availability', { isbn, pickup, savedPickup });
+  }
+}

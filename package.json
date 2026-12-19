@@ -12,17 +12,17 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "fetch:libraries": "tsx --env-file-if-exists=.env scripts/fetch-libraries.ts",
-    "verify:anyang": "tsx scripts/verify-anyang.ts"
+    "verify:anyang": "tsx scripts/verify-anyang.ts",
+    "screenshots": "tsx scripts/screenshots.ts"
   },
-
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "hono": "^5.0.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",

@@ -4,7 +4,8 @@ export const LINKS = rulesJson.links;
 
 /**
  * 안양시 도서관 홈페이지 검색 결과 페이지 주소.
- * ISBN 으로 만드는 게 원칙: 한글 검색어는 서버가 깨진 문자로 받아 결과 0건이 나오는 것을 확인함 (docs/VERIFY.md).
+ * ISBN 으로 만드는 게 원칙 (정확히 1건). 한글 검색어는 URLSearchParams 인코딩(공백=+)일 때만 결과가 나왔고,
+ * curl 의 %20 인코딩으로는 0건이었다 (docs/VERIFY.md). 그래서 반드시 이 함수로 만든다.
  * 사용자는 이 페이지에서 '소장정보' → '상호대차' 버튼을 직접 누른다.
  */
 export function anyangSearchUrl(keyword: string): string {
