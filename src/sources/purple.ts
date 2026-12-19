@@ -1,7 +1,7 @@
 // 퍼플아카데미 추천도서 (비공식 API 응답 파서, 순수 함수).
 // 요청은 앱(APK)이 폰에서 직접 보낸다(web/src/purple-client.ts). 여기서는 응답을 읽고, 디버그 기록에 남길 "구조"만 뽑는다.
 // 응답 모양: { data: { list: [{ kplbn, title, author: "Last, First", type: FICTION|NON_FICTION, genre: { name }, ar, lexile,
-//   coverImageUrl, recommend: 1 복습 | 2 단계 | 3 미션, seriesBadgeNames, insertedAt }] } }
+//   wordCount, coverImageUrl, recommend: 1 복습 | 2 단계 | 3 미션, seriesBadgeNames, insertedAt }] } }
 // ISBN·출판사가 없어서 도서관 책은 제목 + 저자 성으로 찾는다(src/core/batch.ts).
 import { mask } from './diagnose.ts';
 
@@ -24,6 +24,8 @@ export interface PurpleBook {
   genre: string | null;
   ar: number | null;
   lexile: string | null;
+  /** 단어 수 (API wordCount). 옛 저장값엔 없을 수 있다 */
+  wordCount?: number | null;
   cover: string | null;
   kind: PurpleKind | null;
   series: string[];
@@ -103,6 +105,7 @@ export function parsePurpleList(body: unknown): PurpleBook[] {
       genre,
       ar: num(r.ar),
       lexile: str(r.lexile),
+      wordCount: wordCountOf(r.wordCount ?? r.word_count ?? r.wordcount),
       cover: cover && /^https:\/\//.test(cover) ? cover : null,
       kind: KIND[num(r.recommend) ?? 0] ?? null,
       series: badges,
@@ -112,7 +115,16 @@ export function parsePurpleList(body: unknown): PurpleBook[] {
   return out;
 }
 
-/** 카드에 붙일 칩: 복습/단계/미션 · F/NF · 장르 · AR */
+/** 단어 수: 양의 정수만 ('1,234' 글자도 읽는다) */
+export function wordCountOf(v: unknown): number | null {
+  const n = num(typeof v === 'string' ? v.replace(/,/g, '') : v);
+  return n != null && n > 0 ? Math.round(n) : null;
+}
+
+/** 'WC 1,234' */
+export const wcLabel = (n: number) => `WC ${n.toLocaleString('en-US')}`;
+
+/** 카드에 붙일 칩: 복습/단계/미션 · F/NF · 장르 · AR · Lexile · WC */
 export function purpleBadges(b: PurpleBook): string[] {
   return [
     b.kind ? KIND_LABEL[b.kind] : null,
@@ -120,6 +132,7 @@ export function purpleBadges(b: PurpleBook): string[] {
     b.genre,
     b.ar != null ? `AR ${b.ar}` : null,
     b.lexile ? `Lexile ${b.lexile}` : null,
+    b.wordCount ? wcLabel(b.wordCount) : null,
   ].filter((x): x is string => !!x);
 }
 

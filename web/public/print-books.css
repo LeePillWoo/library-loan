@@ -1,0 +1,39 @@
+/* ===== 인쇄: 책 카드 (퍼플·MSC 공용, web/src/print-books.ts) =====
+ * 학원노트 인쇄와 같은 방식: 화면에선 숨겨 두고 인쇄할 때만 .print-sheet 를 보여 준다. 앱 화면은 인쇄에서 뺀다.
+ * A4 세로, 한 줄 두 권. 줄(.pb-row)마다 페이지를 넘기지 않아 카드가 잘리지 않는다. 흑백에서도 읽히게 색 대신 선·기호·굵기. */
+.print-sheet { display: none; }
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  :root { font-size: 10pt; background: #fff; }
+  html, body { background: #fff !important; }
+  body > *:not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; color: #111; font-family: 'Noto Sans KR', system-ui, sans-serif; }
+
+  .pb-head { border-bottom: 0.6mm solid #111; padding-bottom: 2.5mm; margin-bottom: 4mm; }
+  .pb-head h1 { margin: 0; font: 17pt/1.25 'Jua', 'Noto Sans KR', sans-serif; }
+  .pb-head p { margin: 1mm 0 0; font-size: 9pt; color: #333; }
+  .pb-legend i { font-style: normal; margin-left: 2mm; }
+  .pb-legend i:first-child { margin-left: 0; }
+
+  .pb-group { margin-bottom: 3mm; }
+  .pb-group h2 { margin: 3mm 0 2mm; padding: 1mm 2.5mm; font: 11.5pt/1.3 'Jua', 'Noto Sans KR', sans-serif; border-left: 1.2mm solid #111; break-after: avoid; page-break-after: avoid; }
+  .pb-row { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin-bottom: 3mm; break-inside: avoid; page-break-inside: avoid; }
+  .pb-card { display: grid; grid-template-columns: 22mm minmax(0, 1fr); gap: 3mm; padding: 3mm; border: 0.35mm solid #555; border-radius: 3mm; break-inside: avoid; page-break-inside: avoid; }
+  .pb-cover { width: 22mm; height: 31mm; object-fit: cover; border: 0.25mm solid #999; border-radius: 1mm; display: block; }
+  .pb-cover.blank { display: flex; align-items: center; justify-content: center; font-size: 7.5pt; color: #555; background: #f2f2f2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pb-body { display: flex; flex-direction: column; gap: 1mm; min-width: 0; }
+  .pb-title { font-size: 10.5pt; line-height: 1.3; overflow-wrap: anywhere; }
+  .pb-author { font-size: 8.5pt; color: #333; }
+  .pb-chips { display: flex; flex-wrap: wrap; gap: 1mm; }
+  .pb-chips span { font-size: 7.5pt; line-height: 1.4; padding: 0 1.5mm; border: 0.25mm solid #777; border-radius: 2mm; white-space: nowrap; }
+  .pb-lines { list-style: none; margin: 0.5mm 0 0; padding: 0; font-size: 8pt; line-height: 1.45; }
+  .pb-lines li { overflow-wrap: anywhere; }
+  .pb-mark { font-style: normal; display: inline-block; width: 3.5mm; }
+  .pb-name { font-weight: 700; }
+  .pb-text { color: #222; }
+  .pb-more { color: #444; padding-left: 3.5mm; }
+  .pb-note { font-size: 8.5pt; font-weight: 700; border: 0.25mm dashed #555; border-radius: 1.5mm; padding: 0.5mm 1.5mm; align-self: flex-start; }
+  .pb-gap { margin: 0 0 3mm; padding: 2mm 3mm; border: 0.3mm dashed #555; border-radius: 3mm; font-size: 9pt; break-inside: avoid; }
+  .pb-foot { margin-top: 4mm; font-size: 7.5pt; color: #555; text-align: right; }
+}
