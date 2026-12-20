@@ -53,14 +53,22 @@ final class Vault {
         prefs(ctx).edit().putString(name, packed).apply();
     }
 
-    /**
-     * 없거나 풀 수 없으면 null.
-     * 정말 못 푸는 값(키가 바뀌어 인증 태그가 안 맞음·모양이 깨짐)만 지운다. 키스토어가 잠깐 바쁜 것 같은
-     * 일시 오류에는 지우지 않는다 (지우면 업데이트 직후 같은 때 한 번의 오류로 다시 로그인해야 한다).
-     */
     static String get(Context ctx, String name) {
+        return read(ctx, name).value();
+    }
+
+    record ReadResult(String value, String error) {}
+
+    // 자격증명은 직접 덮어쓰거나 명시적으로 지울 때까지 보존한다.
+    static ReadResult invalid(String name, String reason, Runnable discard) {
+        if (name.startsWith("cred:")) return new ReadResult(null, reason);
+        discard.run();
+        return new ReadResult(null, null);
+    }
+
+    static ReadResult read(Context ctx, String name) {
         String packed = prefs(ctx).getString(name, null);
-        if (packed == null) return null;
+        if (packed == null) return new ReadResult(null, null);
         String[] parts = packed.split(":", 2);
         byte[] iv;
         byte[] enc;
@@ -69,19 +77,17 @@ final class Vault {
             iv = Base64.decode(parts[0], Base64.NO_WRAP);
             enc = Base64.decode(parts[1], Base64.NO_WRAP);
         } catch (IllegalArgumentException e) {
-            remove(ctx, name);
-            return null;
+            return invalid(name, "vault_format", () -> remove(ctx, name));
         }
         try {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
-            return new String(c.doFinal(enc), StandardCharsets.UTF_8);
+            return new ReadResult(new String(c.doFinal(enc), StandardCharsets.UTF_8), null);
         } catch (AEADBadTagException e) {
-            remove(ctx, name);
-            return null;
+            return invalid(name, "vault_auth_tag", () -> remove(ctx, name));
         } catch (Exception e) {
             // 일시 오류: 값은 그대로 두고 이번만 못 읽음
-            return null;
+            return new ReadResult(null, null);
         }
     }
 
