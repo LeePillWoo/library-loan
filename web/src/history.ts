@@ -19,14 +19,14 @@ export interface HistoryCtx {
 const state: { sort: HistorySort; filter: HistoryFilter; reader: string | null } = { sort: 'date', filter: { state: null, accountId: null, site: null, q: null }, reader: null };
 const md = (iso: string | null | undefined) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '-');
 
-/** 내 서재 화면의 입구 카드 */
+/** 기록 탭의 전체 대출 내역 */
 export function historyEntryHtml(ctx: HistoryCtx): string {
   const list = ctx.repo.loanHistory();
   const s = historySummary(list, ctx.today());
   const line = list.length
     ? [`빌리는 중 ${s.open}권`, s.overdue ? `연체 ${s.overdue}권` : '', s.nextDue ? `다음 반납 ${md(s.nextDue)}` : '', `반납 ${s.returned}권`].filter(Boolean).join(' · ')
     : '내 서재를 읽으면 가족 대출 기록이 여기 쌓여요';
-  return `<button class="card result-link history-link" data-act="loan-history"><b>가족 대출 이력</b><span class="meta ${s.overdue ? 'late-text' : ''}">${ctx.esc(line)}</span></button>`;
+  return `<button class="card result-link history-link" data-act="loan-history"><b>가족 대출 이력 ›</b><span class="meta ${s.overdue ? 'late-text' : ''}">${ctx.esc(line)}</span></button>`;
 }
 
 export function openHistory(ctx: HistoryCtx) {
@@ -57,7 +57,7 @@ export function openHistory(ctx: HistoryCtx) {
       const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
       const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
       // 표지·제목을 누르면 책 정보 (book-row.ts)
-      return bookRow({ title: e.title, cover: cover(e.title) }, esc, {
+      return bookRow({ ...e, cover: e.cover ?? cover(e.title) }, esc, {
         cls: `hist-row ${st}`,
         sub: `${tags(e)}${reads(e)}<small class="meta">${avatar(e.accountId, name(e.accountId))}${esc(sub)}</small>${dueLine}`,
         side: `<span class="due-chip ${st}">${esc(dueText(e, today))}</span>`,
@@ -78,8 +78,8 @@ export function openHistory(ctx: HistoryCtx) {
     </div>
     <input id="hist-q" type="search" placeholder="제목·도서관으로 찾기" value="${esc(state.filter.q ?? '')}" aria-label="제목이나 도서관으로 찾기" autocomplete="off" />
     ${rows ? `<ul class="hist-list">${rows}</ul>` : emptyShelf(all.length ? '조건에 맞는 기록이 없어요' : '빌린 책이 여기에 쌓여요')}
-    <p class="meta">반납일은 내 서재 목록에서 빠진 걸 처음 본 날이에요. 기록은 이 폰에만 있어요</p>
-    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+    <p class="meta">사이트에 반납일이 없으면 반납을 처음 확인한 날을 표시해요. 기록은 이 폰에만 있어요</p>
+    <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`, { center: true });
   const d = document.getElementById('sheet')!;
   const q = d.querySelector<HTMLInputElement>('#hist-q');
   if (q && document.activeElement === q) q.setSelectionRange(q.value.length, q.value.length);

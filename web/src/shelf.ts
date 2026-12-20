@@ -44,7 +44,7 @@ export async function findLoanCover(api: CoverApi, title: string, isbn?: string)
 }
 
 // 등록번호는 같은 제목의 다른 소장본을 구분하는 기기 내 캐시 키로만 쓴다.
-export function loadLoanCovers(view: HTMLElement, api: CoverApi, esc: Escape) {
+export function loadLoanCovers(view: HTMLElement, api: CoverApi, esc: Escape, remember?: (title: string, isbn: string | undefined, url: string) => void) {
   const rows = Array.from(view.querySelectorAll<HTMLElement>('[data-loan-cover]'));
   async function next() {
     for (let row = rows.shift(); row?.isConnected; row = rows.shift()) {
@@ -64,6 +64,7 @@ export function loadLoanCovers(view: HTMLElement, api: CoverApi, esc: Escape) {
       if (url && row.isConnected) {
         row.dataset.biCover = url;
         row.innerHTML = bookCover(url, esc, 'sm');
+        remember?.(title, biIsbn, url);
       }
     }
   }

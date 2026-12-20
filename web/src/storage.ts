@@ -4,6 +4,7 @@ import { markReadingVia } from '../../src/core/loanrule.ts';
 // (바꿔야 하면 읽을 때 옮기고 tests/upgrade.test.ts 에 그 판 fixture 를 더한다).
 // 폰 저장 계층. 지금은 localStorage 하나지만, 나중에 서버 동기화(또는 IndexedDB)를 붙일 때
 // KeyValueStore 구현만 바꾸면 되도록 화면 코드는 Repo 만 쓴다.
+import { titleKey } from '../../src/core/account.ts';
 import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
 import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
@@ -300,8 +301,33 @@ export class Repo {
   loanHistory(): HistoryEntry[] {
     return this.store.get<HistoryEntry[]>('loan-history') ?? [];
   }
+  rememberLoanCover(title: string, isbn: string | undefined, cover: string) {
+    const list = this.loanHistory();
+    let changed = false;
+    for (const e of list) {
+      if (e.cover || e.title !== title || (isbn && e.isbn13 && e.isbn13 !== isbn)) continue;
+      e.cover = cover;
+      changed = true;
+    }
+    if (changed) this.store.set('loan-history', list);
+  }
   saveLoanHistory(list: HistoryEntry[]) {
-    this.store.set('loan-history', list);
+    // 사이트 목록에 없는 서지 정보는 기기에 있는 책에서만 보충한다.
+    const books = new Map<string, Pick<HistoryEntry, 'authors' | 'isbn13' | 'cover'>>();
+    for (const week of this.purpleWeeks()) {
+      for (const { book } of week.entries) {
+        books.set(titleKey(book.title), { authors: book.author ? [book.author] : undefined, cover: book.cover });
+      }
+    }
+    for (const item of this.readingList()) {
+      const key = titleKey(item.title);
+      books.set(key, { authors: item.authors ?? books.get(key)?.authors, isbn13: item.isbn13, cover: item.cover ?? books.get(key)?.cover });
+    }
+    this.store.set('loan-history', list.map(e => {
+      const book = books.get(titleKey(e.title));
+      if (!book || (book.isbn13 && e.isbn13 && book.isbn13 !== e.isbn13)) return e;
+      return { ...e, authors: e.authors ?? book.authors, isbn13: e.isbn13 ?? book.isbn13, cover: e.cover ?? book.cover };
+    }));
   }
   /** 지운 계정의 이력도 지운다 */
   forgetLoanHistory(accountId: string) {

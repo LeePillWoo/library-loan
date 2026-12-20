@@ -3,7 +3,7 @@ import { GREETINGS } from './greetings.ts';
 import { bindShelfFallback, emptyShelf, shelfCovers, loadLoanCovers } from './shelf.ts';
 import { bindBookTitles as bindBookTitleClicks, bookCover, bookRow, bookTitleBtn as bookTitleButton, coverLookup, type BookRowRef } from './book-row.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
-// 웹앱 진입점. 화면 5개(찾기·읽을 목록·내 서재·도서관·설정)를 하단 탭으로 오간다.
+// 웹앱 진입점. 화면 6개(찾기·읽을 목록·내 서재·기록·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
 import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, titleKey, type LibraryAccount } from '../../src/core/account.ts';
@@ -61,7 +61,8 @@ import { cardOpen, closeCard, openCardLink, openMemberCards, type CardCtx, type 
 import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
 import type { BookAction } from '../../src/core/bookinfo.ts';
 import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
-import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
+import { renderJournal } from './journal.ts';
+import type { HistoryCtx } from './history.ts';
 import { bindReadTags, closeReadPick, openTagManager, readBadges, readingDoneChanged, readMarker, readPickOpen, tagManagerCardHtml } from './read-tags.ts';
 import { bookInfoExtras } from './bookinfo.ts';
 import { seedLoanHistory } from '../../src/core/history.ts';
@@ -126,6 +127,7 @@ function ro(word: string): string {
 const ICONS: Record<string, string> = {
   search: 'M10.5 18a7.5 7.5 0 1 1 5.3-2.2L21 21',
   book: 'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3',
+  history: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',
   shelf: 'M4 20h16M6 20V6M10 20V4M14 20V8l3-1 3 13',
   building: 'M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6',
   settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4',
@@ -199,11 +201,12 @@ function activeAccount(): LibraryAccount | null {
 }
 
 // ---------- 라우터 ----------
-type Tab = 'search' | 'reading' | 'records' | 'libraries' | 'settings';
+type Tab = 'search' | 'reading' | 'records' | 'history' | 'libraries' | 'settings';
 const TABS: Array<[Tab, string, string]> = [
   ['search', '찾기', 'search'],
   ['reading', '읽을 목록', 'book'],
   ['records', '내 서재', 'shelf'],
+  ['history', '기록', 'history'],
   ['libraries', '도서관', 'building'],
   ['settings', '설정', 'settings'],
 ];
@@ -334,6 +337,7 @@ function render() {
   if (tab === 'search') renderSearch(view);
   if (tab === 'reading') renderReading(view);
   if (tab === 'records') renderRecords(view);
+  if (tab === 'history') renderJournal(view, historyCtx(), tabHeader('기록'));
   if (tab === 'libraries') renderLibraries(view);
   if (tab === 'settings') renderSettings(view);
   if (tab !== 'settings') mountLoginProblemBanner(view, accounts(), loginProblemHooks);
@@ -1640,7 +1644,7 @@ const batchCtx = (): BatchCtx => ({ repo, api, esc, icon, openSheet, closeSheet,
 const scheduleCtx = (): ScheduleCtx => ({ repo, esc, icon, today, routineWeekday, openBook: (i) => timelineSheet(i), findBook: (i) => searchFor(i) });
 const historyCtx = (): HistoryCtx => ({ repo, esc, today, openSheet });
 // 빌린 책 읽음 체크·읽은 사람 태그 (web/src/read-tags.ts)
-bindReadTags({ repo, esc, toast, openSheet, readingChanged: () => currentTab() === 'reading' && render() });
+bindReadTags({ repo, esc, toast, openSheet, historyChanged: () => currentTab() === 'history' && render(), readingChanged: () => currentTab() === 'reading' && render() });
 bookInfoExtras.push((b) => readMarker(repo, esc)(b));
 /** 읽을 목록 탭: 목록 / 스케줄 (#reading?view=schedule) */
 const readingView = () => (location.hash.includes('view=schedule') ? 'schedule' : 'list');
@@ -2300,19 +2304,17 @@ function renderRecords(view: HTMLElement) {
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
     ${waitingHtml()}
-    ${nativeUi() || repo.loanHistory().length ? historyEntryHtml(historyCtx()) : ''}
     ${applyLogHtml()}
     ${manualRecordsHtml()}`;
   bindAccounts(view);
   bindManualRecords(view);
   bindNotices(view);
-  loadLoanCovers(view, api, esc);
+  loadLoanCovers(view, api, esc, (title, isbn, cover) => repo.rememberLoanCover(title, isbn, cover));
   view.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((button) => {
     button.onclick = () => view.querySelector(`[data-shelf="${button.dataset.jump}"]`)?.scrollIntoView({
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
   });
-  view.querySelector<HTMLElement>('[data-act="loan-history"]')?.addEventListener('click', () => openHistory(historyCtx()));
   view.querySelector<HTMLElement>('[data-act="cards"]')?.addEventListener('click', () => openMemberCards(cardCtx()));
   view.querySelectorAll<HTMLElement>('[data-unwatch]').forEach((b) => {
     b.onclick = () => {
