@@ -1,3 +1,4 @@
+import { parseDetailRef, type UiwangDetailRef } from './uiwang.ts';
 import { toIsbn13 } from '../core/urls.ts';
 // 안양시 도서관 로그인 후 화면(내 서재) 파서. 순수 함수 — 폰(APK)에서 세션으로 받아 온 HTML 을 읽는다.
 // 실제 계정 화면은 저장소에 없다(개인정보). 화면 구조를 모르므로 "머리글 → 값" 으로 표·목록을 일반적으로 읽고,
@@ -201,6 +202,8 @@ export const TITLE = /서명|도서명|자료명|제목|서지/;
 export interface LoanItem {
   isbn13?: string;
   regNo?: string;
+  detail?: UiwangDetailRef;
+  authors?: string[];
   renewReason?: string;
   title: string;
   library: string | null;
@@ -217,6 +220,8 @@ export function parseLoans(html: string, todayIso: string): LoanItem[] {
       const dueDate = dotDate(pick(r, /반납예정|반납기한|반납일/));
       const isbn13 = toIsbn13(pick(r, /^ISBN/i) ?? '');
       const regNo = pick(r, /^등록번호$/)?.match(/^[A-Za-z0-9-]{4,24}$/)?.[0];
+      const detail = parseDetailRef(r._html);
+      const author = pick(r, /^저자|^지은이/);
       const reason = [pick(r, /반납연기|연장/), pick(r, /상태/)].find((v) => v && /불가|할 수 없|이미|연장완료|연기완료|예약자/.test(v));
       const overdueCell = pick(r, /연체/);
       const fromCell = Number(overdueCell?.match(/(\d+)\s*일?/)?.[1] ?? 0);
@@ -228,6 +233,8 @@ export function parseLoans(html: string, todayIso: string): LoanItem[] {
         dueDate,
         ...(isbn13 && { isbn13 }),
         ...(regNo && { regNo }),
+        ...(detail && { detail }),
+        ...(author && { authors: [author] }),
         ...(reason && { renewReason: reason }),
         overdueDays: Math.max(fromCell, fromDate),
         status: pick(r, /상태/),

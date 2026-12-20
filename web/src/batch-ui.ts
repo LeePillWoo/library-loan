@@ -11,7 +11,7 @@ import { libraryById, weekdayName } from '../../src/core/libraries.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Api } from './api.ts';
 import { newId, type Repo } from './storage.ts';
-import { bookCover } from './book-row.ts';
+import { bookCover, type BookRowRef } from './book-row.ts';
 import { dragSort, moveButtons } from './drag-sort.ts';
 
 export interface BatchCtx {
@@ -272,8 +272,8 @@ function edition(t: string): string {
   return m ? m[1]! : '';
 }
 
-function coverHtml(src: string | null, alt: string): string {
-  return bookCover(src, ctx.esc, 'md', { mood: alt === 'none' ? 'sleepy' : 'read' });
+function coverHtml(src: string | null, alt: string, ref: BookRowRef): string {
+  return bookCover(src, ctx.esc, 'md', { ref, mood: alt === 'none' ? 'sleepy' : 'read' });
 }
 
 function metaLine(b: BookCandidate): string {
@@ -300,7 +300,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
             ? `<ul class="bcands">${card.ranked
                 .map(
                   (r, i) => `<li><button class="bcand ${b && b.isbn13 === r.book.isbn13 && b.title === r.book.title ? 'on' : ''}" data-b="pick" data-k="${card.key}" data-i="${i}">
-                    ${coverHtml(r.book.thumbnail, '')}<span><b>${titleHtml(r.book.title)}</b><small>${metaLine(r.book)}${r.book.isbn13 ? '' : ' · ISBN 없음'}</small></span></button></li>`,
+                    ${coverHtml(r.book.thumbnail, '', r.book)}<span><b>${titleHtml(r.book.title)}</b><small>${metaLine(r.book)}${r.book.isbn13 ? '' : ' · ISBN 없음'}</small></span></button></li>`,
                 )
                 .join('')}</ul>`
             : ''
@@ -314,7 +314,7 @@ function cardHtml(card: Card, week: string | undefined, index: number): string {
       : '';
   return `<li class="bcard is-${card.status}${card.picked ? ' picked' : ''}" data-card="${card.key}" data-sort-id="${card.key}">
     <div class="bcard-main">
-      ${coverHtml(b?.thumbnail ?? card.cover, card.status)}
+      ${coverHtml(b?.thumbnail ?? card.cover, card.status, b ?? { title: card.entry.title ?? card.entry.raw })}
       <div class="bcard-text">
         <span class="bstate is-${card.status}">${card.picked ? '골랐어요' : LABEL[card.status]}</span>
         ${head}

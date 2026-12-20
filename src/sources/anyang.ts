@@ -36,7 +36,7 @@ export function parseAnyangSearch(html: string): { total: number; items: AnyangB
       publisher: cleanPublisher(field('발행처')),
       year: field('발행년도'),
       isbn13: isbnOf(field('ISBN')) ?? isbnOf(detail[2]),
-      thumbnail: img && img.startsWith('http') ? img : null,
+      thumbnail: img && /^https?:\/\//.test(img) && !/img_none|noimg/i.test(img) ? img.replace(/&amp;/g, '&') : null,
       speciesKey: detail[1]!,
       pubFormCode: detail[3]!,
     });

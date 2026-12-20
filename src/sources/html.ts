@@ -1,12 +1,15 @@
 // 아주 작은 HTML 도우미 (Workers 에서도 돌도록 DOM 파서 없이 문자열로 처리)
 
-const ENTITIES: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&middot;': '·' };
+const ENTITIES: Record<string, string> = { '&apos;': "'", '&rsquo;': '’', '&lsquo;': '‘', '&ldquo;': '“', '&rdquo;': '”', '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&middot;': '·' };
 
 export function text(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/g, ' ')
     .replace(/<[^>]*>/g, ' ')
-    .replace(/&[a-z#0-9]+;/gi, (e) => ENTITIES[e] ?? ' ')
+    .replace(/&[a-z#0-9]+;/gi, (e) => {
+      const n = Number(e.slice(2, -1).replace(/^x/i, '0x'));
+      return /^&#(?:x[\da-f]+|\d+);$/i.test(e) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ENTITIES[e.toLowerCase()] ?? ' ';
+    })
     .replace(/\s+/g, ' ')
     .trim();
 }

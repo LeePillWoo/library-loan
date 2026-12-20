@@ -30,7 +30,7 @@ export function refreshBtnHtml(o: { attr: string; action: string; id: string; bu
 
 /** 책 카드 한 장 (li.pbook). 표지·제목은 책 한 줄 공용(book-row.ts) 그대로: ref 가 있으면 누르면 책 정보. chips 는 [글, 꾸밈 class] 쌍 */
 export function bookCardHtml(c: { cover: string | null | undefined; title: string; author: string | null; chips: Array<[string, string?]>; body?: string; ref?: BookRowRef }, esc: Esc): string {
-  const cover = bookCover(c.cover, esc, 'lg');
+  const cover = bookCover(c.cover ?? c.ref?.cover, esc, 'lg', { ref: c.ref ?? { title: c.title, authors: c.author ? [c.author] : [] } });
   return `<li class="pbook">
     ${c.ref ? `<span class="pbook-cover" ${bookInfoData(c.ref, esc)}>${cover}</span>` : `<span class="pbook-cover">${cover}</span>`}
     <div class="pbook-text">

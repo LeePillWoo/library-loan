@@ -144,12 +144,12 @@ describe('책 소개 (키 없이: 안양시립도서관 책소개)', () => {
     expect(ok.headers.get('cache-control')).toContain('86400');
     expect(((await ok.json()) as { description: string }).description).toContain('샘플');
   });
-  it('/api/cover: ISBN 만, 일주일 캐시, 샘플이면 표지 없음', async () => {
+  it('/api/cover: 빈 결과는 1분 캐시, 샘플이면 표지 없음', async () => {
     const { createApp } = await import('../src/server/app.ts');
     const app = createApp();
     expect((await app.request('/api/cover?isbn=abc', {}, { MOCK: '1' } as never)).status).toBe(400);
     const ok = await app.request('/api/cover?isbn=9788936434120&title=%EC%86%8C%EB%85%84', {}, { MOCK: '1' } as never);
-    expect(ok.headers.get('cache-control')).toContain('604800');
+    expect(ok.headers.get('cache-control')).toContain('max-age=60');
     expect(await ok.json()).toEqual({ url: null, source: null });
   });
 });

@@ -31,16 +31,13 @@ const seenHoldings = new Map<string, PurpleHolding[] | 'loading' | 'error'>();
 /** 열자마자 소장을 확인할 후보 수 (도서관 사이트 요청을 적게) */
 const AUTO_CHECK = 4;
 
-function coverHtml(ctx: BatchCtx, src: string | null | undefined): string {
-  return bookCover(src, ctx.esc, 'md');
-}
 
 /** 위: 퍼플 원래 책 (표지·제목·저자·칩) — 아래 후보와 견주어 고른다 */
 function origHtml(ctx: BatchCtx, e: PurpleEntry): string {
   const { esc } = ctx;
   const b = e.book;
   return `<div class="psim-orig">
-    ${coverHtml(ctx, b.cover)}
+    ${bookCover(b.cover, esc, 'md', { ref: { title: b.title, authors: b.author ? [b.author] : [] } })}
     <span class="psim-orig-text"><small class="psim-label">퍼플 책</small><b>${esc(b.title)}</b>
       ${b.author ? `<small>${esc(b.author)}</small>` : ''}
       ${b.series.length ? `<small>${esc(b.series.join(', '))}</small>` : ''}
@@ -53,7 +50,7 @@ function cardHtml(ctx: BatchCtx, s: PurpleSuggestion, current: string | null): s
   const c = similarCard(s);
   const chip = similarChip(seenHoldings.get(s.isbn13));
   return `<li><button type="button" class="bcand psim-cand ${s.isbn13 === current ? 'on' : ''}" data-ps="pick" data-isbn="${esc(s.isbn13)}">
-    ${coverHtml(ctx, s.thumbnail)}
+    ${bookCover(s.thumbnail, esc, 'md', { ref: s })}
     <span>
       ${c.series ? `<small class="psim-series">${esc(c.series)}${c.vol ? ` <span class="vol">${esc(c.vol)}</span>` : ''}</small>` : ''}
       <b>${esc(c.title)}${!c.series && c.vol ? ` <span class="vol">${esc(c.vol)}</span>` : ''}</b>

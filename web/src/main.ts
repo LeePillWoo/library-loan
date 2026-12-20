@@ -1,6 +1,7 @@
+import { observeCovers } from './cover-loader.ts';
 import { greetSituations, greetingPool, pickGreeting, rememberGreeting, seoulParts, withName } from '../../src/core/greeting.ts';
 import { GREETINGS } from './greetings.ts';
-import { bindShelfFallback, emptyShelf, shelfCovers, loadLoanCovers } from './shelf.ts';
+import { emptyShelf, shelfCovers } from './shelf.ts';
 import { bindBookTitles as bindBookTitleClicks, bookCover, bookRow, bookTitleBtn as bookTitleButton, coverLookup, type BookRowRef } from './book-row.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
 // 웹앱 진입점. 화면 6개(찾기·읽을 목록·내 서재·기록·도서관·설정)를 하단 탭으로 오간다.
@@ -70,12 +71,12 @@ import { openAnyangReserve, type AyReserveDeps } from './anyang-reserve-ui.ts';
 import { sendAnyangReserve } from './anyang-reserve-client.ts';
 
 bindAvatars();
-bindShelfFallback();
 const repo = new Repo(new LocalStorageStore());
 /** 계정·앱 안 신청 화면을 보일지. APK 이거나, 스크린샷용 미리보기(localStorage ll:v1:ui-preview)일 때 */
 const nativeUi = () => isNative() || localStorage.getItem('ll:v1:ui-preview') === 'true';
 /** 서버 주소: 설정값 > (APK) config.js 의 기본값 > (웹) 이 웹앱과 같은 주소 */
 const api = new Api(() => repo.settings().apiBase || (isNative() ? ((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '') : ''));
+observeCovers((r, skip) => api.cover(r.isbn13 ?? '', r.title, r, skip), (title, isbn, url) => repo.rememberLoanCover(title, isbn, url));
 
 const FALLBACK_CONFIG: AppConfig = { libraries: LIBRARIES, pickup: PICKUP_CONFIG, rules: RULES, links: LINKS, source: 'site' };
 /** 서버(또는 예전 캐시)가 준 도서관에 운영 시간·휴관 요일이 비어 있으면 앱에 든 값으로 채운다 (의왕 '오늘' 배지가 빠지지 않게) */
@@ -619,7 +620,7 @@ function candidatesHtml(cands: BookCandidate[]) {
 }
 
 function cover(b: BookCandidate, cls = '') {
-  return bookCover(b.thumbnail, esc, cls === 'big' ? 'xl' : 'sm');
+  return bookCover(b.thumbnail, esc, cls === 'big' ? 'xl' : 'sm', { ref: b });
 }
 
 const STATE_LABEL: Record<HoldingState, [string, string]> = {
@@ -963,7 +964,7 @@ function bookInfoCtx(withFull: boolean): BookInfoCtx {
     },
     run: runBookAction,
     bookIntro: (isbn, title) => api.bookIntro(isbn, title),
-    bookCover: (isbn, title) => api.cover(isbn, title),
+    bookCover: (isbn, title, ref) => api.cover(isbn, title, ref),
     openSearch: (title) => {
       location.hash = '#search';
       void doSearch(title);
@@ -2309,7 +2310,6 @@ function renderRecords(view: HTMLElement) {
   bindAccounts(view);
   bindManualRecords(view);
   bindNotices(view);
-  loadLoanCovers(view, api, esc, (title, isbn, cover) => repo.rememberLoanCover(title, isbn, cover));
   view.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((button) => {
     button.onclick = () => view.querySelector(`[data-shelf="${button.dataset.jump}"]`)?.scrollIntoView({
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',

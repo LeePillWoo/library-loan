@@ -1,7 +1,10 @@
+import type { BookRowRef } from './book-row.ts';
 import type { PICKUP_CONFIG, resolvePickup } from '../../src/core/pickup.ts';
 import type { Rules } from '../../src/core/quota.ts';
 import type { LibInfoDoc } from '../../src/core/libinfo.ts';
 import type { AvailabilityResult, BookCandidate, Library } from '../../src/core/types.ts';
+
+type CoverResult = { url: string | null; source: string | null; isbn13?: string | null };
 
 export interface AppConfig {
   libraries: Library[];
@@ -24,7 +27,7 @@ export class Api {
     const base = this.base().replace(/\/$/, '');
     const url = `${base}${path}${qs.size ? `?${qs}` : ''}`;
     // 느린 망에서 화면이 기다리지 않게 8초에서 끊는다 (실패하면 화면은 이전 데이터 그대로)
-    const res = await fetch(url, { signal: AbortSignal.timeout(path === '/api/availability' ? 20000 : 8000) }).catch((e: Error) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(path === '/api/availability' || path === '/api/cover' ? 20000 : 8000) }).catch((e: Error) => {
       throw new Error(e.name === 'TimeoutError' ? '서버 응답이 늦어요' : '인터넷 연결을 확인해 주세요');
     });
     const body = (await res.json().catch(() => ({}))) as T & { error?: string };
@@ -40,8 +43,19 @@ export class Api {
     return this.get<{ description: string | null; source: string | null; url: string | null }>('/api/bookintro', title ? { isbn, title } : { isbn });
   }
   /** 목록에 표지가 없는 책: 안양 → 의왕 → Open Library */
-  cover(isbn: string, title?: string | null) {
-    return this.get<{ url: string | null; source: string | null }>('/api/cover', title ? { isbn, title } : { isbn });
+  private covers = new Map<string, { until: number; request: Promise<CoverResult> }>();
+  cover(isbn: string, title?: string | null, ref?: BookRowRef, skip?: string) {
+    const d = ref?.detail;
+    const params = { isbn, title, author: ref?.authors?.[0], reg: !isbn ? ref?.regNo : undefined, detail: !isbn && d ? [d.speciesKey, d.bookKey, d.pubFormCode].join(':') : undefined, skip };
+    const key = JSON.stringify([this.base(), params]);
+    const cached = this.covers.get(key);
+    if (cached && cached.until > Date.now()) return cached.request;
+    const request = this.get<CoverResult>('/api/cover', params);
+    const entry = { until: Date.now() + 60_000, request };
+    if (this.covers.size >= 200) this.covers.delete(this.covers.keys().next().value!);
+    this.covers.set(key, entry);
+    request.then(r => { if (r.url) entry.until = Date.now() + 3_600_000; }, () => this.covers.delete(key));
+    return request;
   }
   libinfo() {
     return this.get<LibInfoDoc>('/api/libinfo');
