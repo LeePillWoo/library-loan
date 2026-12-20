@@ -132,7 +132,7 @@ final class LoginSession {
             LinearLayout box = new LinearLayout(activity);
             box.setOrientation(LinearLayout.VERTICAL);
             TextView label = new TextView(activity);
-            label.setText(loginId == null ? "도서관 로그인을 이어 가는 중이에요" : "도서관에 자동으로 로그인하는 중이에요");
+            label.setText(loginId == null ? "도서관 로그인을 이어 가는 중이에요. 몇 초만 기다려 주세요 (화면은 누르지 않아도 돼요)" : "자동으로 로그인하는 중이에요. 몇 초만 기다려 주세요 (화면은 누르지 않아도 돼요)");
             label.setTextSize(16);
             label.setPadding(48, 48, 48, 24);
             box.addView(label);
