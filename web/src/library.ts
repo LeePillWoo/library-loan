@@ -406,7 +406,7 @@ interface AutoLoginPlugin {
   hasCredentials(o: { accountId: string }): Promise<{ saved: boolean }>;
   removeCredentials(o: { accountId: string }): Promise<void>;
   login(o: { accountId: string; startUrl: string }): Promise<{ ok: boolean; reason: string; message?: string; steps?: string }>;
-  savedLoginId(o: { accountId: string }): Promise<{ loginId: string | null }>;
+  savedLoginId(o: { accountId: string }): Promise<{ loginId: string | null; error?: string }>;
 }
 let AutoLogin: Pick<AutoLoginPlugin, 'login'> & Partial<AutoLoginPlugin> = registerPlugin<AutoLoginPlugin>('AutoLogin');
 
@@ -417,7 +417,9 @@ export const hasAutoLogin = async (accountId: string) => (await AutoLoginFull.ha
 /** 저장된 아이디 (비밀번호가 바뀌었을 때 로그인 칸 채우기). 이전 판 플러그인·못 읽으면 null */
 export const savedLoginId = async (accountId: string): Promise<string | null> => {
   try {
-    return (await AutoLoginFull.savedLoginId({ accountId })).loginId ?? null;
+    const { loginId, error } = await AutoLoginFull.savedLoginId({ accountId });
+    if (error === 'vault_format' || error === 'vault_auth_tag') debugDecision(`저장된 로그인 정보 읽기: ${error}`);
+    return loginId ?? null;
   } catch {
     return null;
   }
@@ -472,6 +474,8 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
   busy: '다른 로그인이 끝나지 않았어요',
   password_change: '도서관이 비밀번호를 바꾸라고 해요',
   vault_busy: '저장된 로그인 정보를 잠깐 읽지 못했어요',
+  vault_format: '저장된 로그인 정보를 읽지 못했어요. 직접 로그인해 주세요',
+  vault_auth_tag: '저장된 로그인 정보를 확인하지 못했어요. 직접 로그인해 주세요',
 };
 
 // 의왕은 사이트의 알림·화면 원문 대신 네이티브에서 정한 단계명과 결과 코드만 기록한다.
@@ -510,7 +514,7 @@ function bumpRelogin(field: 'ok' | 'fail', reason?: string) {
 export const reloginStats = () => localStorage.getItem(RELOGIN_KEY) ?? '{}';
 
 /** 다시 해 봐도 소용없는 실패 (사람이 손대야 함): 비밀번호 틀림·변경, 보안문자·본인인증, 통합로그인도 끊김(정보 없음) */
-const NEEDS_PERSON = new Set(['alert', 'login_failed', 'need_password', 'no_credentials', 'cancelled', 'password_change']);
+const NEEDS_PERSON = new Set(['alert', 'login_failed', 'need_password', 'no_credentials', 'cancelled', 'password_change', 'vault_format', 'vault_auth_tag']);
 
 /** 조용히 다시 로그인 (최대 3번, 1·2·4초 쉬고). 성공이면 null, 아니면 사용자에게 보여 줄 이유 한 줄 */
 async function reloginNow(account: LibraryAccount): Promise<string | null> {

@@ -110,7 +110,12 @@ final class LoginSession {
         running = this;
         uiwang = startUrl.startsWith(UW_HOST);
         // 저장된 정보가 없으면 '통합로그인 세션만으로' 다시 들어가 본다 (비밀번호 화면이 나오면 실패)
-        String raw = Vault.get(ctx, credKey(accountId));
+        Vault.ReadResult credentials = Vault.read(ctx, credKey(accountId));
+        if (credentials.error() != null) {
+            report(false, credentials.error(), null);
+            return;
+        }
+        String raw = credentials.value();
         if (raw == null && Vault.has(ctx, credKey(accountId))) {
             // 저장돼 있는데 지금 못 읽음 (키스토어 일시 오류). 비밀번호 없이 들어가 '비밀번호 필요'로 끝내지 않는다
             report(false, "vault_busy", null);

@@ -62,15 +62,17 @@ public class AutoLoginPlugin extends Plugin {
     public void savedLoginId(PluginCall call) {
         String accountId = call.getString("accountId");
         String id = null;
+        JSObject ret = new JSObject();
         if (validId(accountId)) {
-            String raw = Vault.get(getContext(), credKey(accountId));
+            Vault.ReadResult credentials = Vault.read(getContext(), credKey(accountId));
+            if (credentials.error() != null) ret.put("error", credentials.error());
+            String raw = credentials.value();
             if (raw != null) {
                 try {
                     id = new JSONObject(raw).optString("id", null);
                 } catch (Exception ignored) {}
             }
         }
-        JSObject ret = new JSObject();
         ret.put("loginId", id);
         call.resolve(ret);
     }
