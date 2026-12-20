@@ -2492,10 +2492,17 @@ async function takeLaunch() {
 function accountsHtml(): string {
   const list = accounts();
   const acc = activeAccount();
-  const chips = list
-    .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${avatar(a.id,a.nickname)}${esc(a.nickname)}${siteOf(a) === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
-    .join('');
   if (!acc) return `<section class="group">${emptyShelf('오른쪽 위 + 버튼으로 도서관 계정을 추가해 주세요')}</section>`;
+  const chips = (['anyang', 'uiwang'] as const).map((site) => {
+    const members = list.filter((a) => siteOf(a) === site);
+    if (!members.length) return '';
+    const label = site === 'anyang' ? '안양' : '의왕';
+    const buttons = members.map((a) => {
+      const name = esc(`${a.nickname} · ${label}`);
+      return `<button class="chip" data-acc="pick" data-id="${esc(a.id)}" aria-pressed="${a.id === acc.id}" aria-label="${name}" title="${name}">${avatar(a.id, a.nickname, 32)}</button>`;
+    }).join('');
+    return `<div class="row" role="group" aria-label="${label}"><span class="meta small">${label}</span>${buttons}</div>`;
+  }).join('');
   const st = acc.status;
   const q = st ? accountQuota(st, today(), rulesOf(acc)) : null;
   const r = config.rules;
@@ -2506,7 +2513,7 @@ function accountsHtml(): string {
       : acc.sessionState === 'expired'
         ? '<span class="warn-line">로그인이 끊겼어요</span>'
         : '<span class="meta">아직 로그인 안 함</span>';
-  return `<div class="chips" role="group" aria-label="도서관 계정">${chips}</div>
+  return `<div class="chips shelf-accounts" role="group" aria-label="도서관 계정">${chips}</div>
     <section class="card account">
       <div class="row-between"><h2>${avatar(acc.id,acc.nickname,48)}${esc(acc.nickname)}</h2>${session}</div>
       <form id="edit-family" data-family-name="${esc(acc.nickname)}" data-id="${esc(acc.id)}">${avatarPicker(acc.id,acc.nickname)}</form>
@@ -2717,8 +2724,28 @@ function bindAccounts(view: HTMLElement) {
     };
   });
   view.querySelectorAll<HTMLElement>('[data-acc]').forEach((b) => {
-    b.onclick = () => accountAction(b.dataset.acc!, b.dataset.id!);
+    let held = false;
+    b.onclick = (e) => {
+      if (!held || !e.detail) void accountAction(b.dataset.acc!, b.dataset.id!);
+    };
+    if (b.dataset.acc !== 'pick') return;
+    let timer: number;
+    b.onpointerdown = (e) => {
+      held = false;
+      if (!e.isPrimary || e.button !== 0) return;
+      timer = window.setTimeout(() => {
+        held = true;
+        if (b.isConnected) toast(b.title);
+      }, 500);
+    };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(timer);
+    b.oncontextmenu = (e) => e.preventDefault();
   });
+  const strip = view.querySelector<HTMLElement>('.shelf-accounts');
+  const selected = strip?.querySelector<HTMLElement>('[aria-pressed=true]');
+  if (strip && selected && selected.getBoundingClientRect().right > strip.getBoundingClientRect().right) {
+    strip.scrollLeft = selected.getBoundingClientRect().right - strip.getBoundingClientRect().right;
+  }
 }
 
 async function accountAction(act: string, id: string): Promise<void> {

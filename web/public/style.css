@@ -335,6 +335,10 @@ li:nth-child(3n) .bk-cover, .bk-cover.coral { --spine: #f78f79; background: var(
 .chip { min-height: 44px; padding: 0 14px; border-radius: 24px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; white-space: nowrap; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; position: relative; }
 .chip::before { content: ''; position: absolute; inset: -2px 0; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.shelf-accounts .row { flex: none; align-items: center; }
+.shelf-accounts .chip { width: 44px; padding: 0; justify-content: center; border: 2px solid transparent; background: transparent; }
+.shelf-accounts .chip[aria-pressed=true] { border-color: var(--accent); }
+.shelf-accounts .family-face { margin: 0; }
 .chip .dot { margin: 0 0 0 4px; }
 .figures { display: grid; grid-template-columns: repeat(3, 1fr); margin: 16px 0 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .figures > div { padding: 12px 8px; display: grid; gap: 2px; }
