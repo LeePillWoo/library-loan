@@ -20,6 +20,22 @@ export interface VaultCleanup {
 
 const AVATARS = 'family-avatars';
 
+/** 추가 폼에서 저장하기 전에 같은 도서관의 보관함 아이디만 확인한다. */
+export async function existingLibraryLogin(
+  accounts: LibraryAccount[],
+  site: 'anyang' | 'uiwang',
+  loginId: string,
+  readId: (id: string) => Promise<string | null>,
+) {
+  if (!loginId.trim()) return;
+  const key = loginKeyText(site, loginId);
+  for (const a of accounts) {
+    if ((a.site ?? 'anyang') !== site || !a.autoLogin) continue;
+    const saved = await readId(a.id);
+    if (saved && loginKeyText(site, saved) === key) return a;
+  }
+}
+
 /** 도서관 계정 중 합칠 것. ids: 계정 id → 보관함에 저장된 아이디(자동 로그인 켠 계정만 있음). 같은 도서관끼리만 */
 export function libraryMergePlan(accounts: LibraryAccount[], ids: Record<string, string | null>): MergeStep[] {
   const score = (a: LibraryAccount) => (a.sessionState === 'ok' ? 2 : 0) + (a.status ? 1 : 0);

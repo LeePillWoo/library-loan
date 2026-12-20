@@ -2,9 +2,27 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
-import { applyMerge, libraryMergePlan, secretMergePlan } from '../web/src/account-dedupe.ts';
+import { applyMerge, existingLibraryLogin, libraryMergePlan, secretMergePlan } from '../web/src/account-dedupe.ts';
 import { duplicateGroups, groupPeople, maskLoginId, mergeAvatarGroups, movePerson, sameNameIds, sortByPeople, type Identity } from '../src/core/people.ts';
 import { accountLoginStatus, checkedText, purpleFailNotice, purpleLoginIssue, purpleLoginStatus } from '../src/core/session.ts';
+
+describe('도서관 계정 추가 전 중복 확인', () => {
+  const first = { id: 'a', nickname: '첫째', sessionState: 'expired' as const, autoLogin: true };
+  const read = async () => '  DemoUser ';
+  it('기존 안양 계정은 사이트가 생략돼도 공백과 대소문자를 무시해 찾는다', async () => {
+    expect(await existingLibraryLogin([first], 'anyang', ' demouSER ', read)).toBe(first);
+  });
+  it('같은 아이디라도 도서관이 다르면 허용하고 의왕에서는 의왕 계정만 찾는다', async () => {
+    const other = { ...first, id: 'b', site: 'uiwang' as const };
+    expect(await existingLibraryLogin([first], 'uiwang', 'demouser', read)).toBeUndefined();
+    expect(await existingLibraryLogin([first, other], 'uiwang', 'demouser', read)).toBe(other);
+  });
+  it('다른 아이디, 직접 로그인, 보관함 값이 없는 경우는 차단하지 않는다', async () => {
+    expect(await existingLibraryLogin([first], 'anyang', 'other', read)).toBeUndefined();
+    expect(await existingLibraryLogin([first], 'anyang', ' ', read)).toBeUndefined();
+    expect(await existingLibraryLogin([first], 'anyang', 'demo', async () => null)).toBeUndefined();
+  });
+});
 
 describe('로그인 상태', () => {
   it('계정 상태 칩', () => {

@@ -41,6 +41,7 @@ import { bindReadingRows, exitReadingSelection, readingRow, readingEditor, selec
 import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
 import { accountsCardHtml, accountsViewHtml, bindAccountsView, claimLibraryLogin, dedupeOnStart, setAccountsHooks } from './accounts-ui.ts';
+import { existingLibraryLogin } from './account-dedupe.ts';
 import { ensurePairs, readingGapRows, withGapGroups } from './academy-weeks.ts';
 import { setPurpleHooks } from './purple-ui.ts';
 import { isPurpleItem } from '../../src/core/purple.ts';
@@ -1147,7 +1148,6 @@ function notifyApplied(items: AppliedBook[]) {
 
 // ---------- 안양 대출예약 (APK) ----------
 // 안양 '대출중' 줄(읽을 목록 책 아님)·하단 예약 버튼·책 정보 '대출예약' → 의왕 예약과 같은 모양의 시트 (web/src/anyang-reserve-ui.ts)
-let afterAnyangAccount: (() => void) | null = null;
 function ayDeps(): AyReserveDeps {
   return {
     esc,
@@ -1170,16 +1170,11 @@ function ayDeps(): AyReserveDeps {
     openSite: (acc, url) => void openInApp(acc, url).catch((e) => toast(`화면을 열지 못했어요: ${(e as Error).message}`)),
     addAccount: () => {
       const lib = lastAyLib;
-      addSiteDefault = 'anyang';
-      // 로그인하고 나면 찾기 화면의 그 시트로 돌아온다
-      afterAnyangAccount = lib
-        ? () => {
-            location.hash = '#search';
-            ayReserve(lib);
-          }
-        : null;
-      location.hash = '#records';
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#add-account input[name="nickname"]')?.focus());
+      addLibraryAccount('anyang', () => {
+        if (!lib) return;
+        location.hash = '#search';
+        ayReserve(lib);
+      });
     },
     isSessionExpired: (e): e is SessionExpired => e instanceof SessionExpired,
     newId,
@@ -1231,14 +1226,11 @@ function renderUwSheet() {
       <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="add">의왕 계정 추가</button></div>`, { center: true });
     $('#sheet').querySelector<HTMLElement>('[data-uw-act="add"]')!.onclick = () => {
       closeSheet();
-      addSiteDefault = 'uiwang';
       const { kind, libraryId } = st;
-      afterUiwangAccount = () => {
+      addLibraryAccount('uiwang', () => {
         location.hash = '#search';
         uwSheet(kind, libraryId);
-      };
-      location.hash = '#records';
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#add-account input[name="nickname"]')?.focus());
+      });
     };
     return;
   }
@@ -1962,19 +1954,89 @@ function loginAccount(id: string, silentFirst = true): Promise<void> {
   if (!acc) return Promise.resolve();
   // 로그인 유지 정보가 남아 있으면 비밀번호를 묻기 전에 먼저 조용히 다시 로그인해 본다 (업데이트·잠깐의 오류로 풀린 경우)
   if (silentFirst && isNative() && acc.autoLogin && !acc.loginProblem) return silentLogin(acc).then((ok) => (ok ? undefined : loginAccount(id, false)));
+  return libraryLoginSheet(acc, false);
+}
+
+function addLibraryAccount(site: 'anyang' | 'uiwang', back?: () => void) {
+  location.hash = '#records';
+  requestAnimationFrame(() => {
+    const draft: LibraryAccount = { id: newId(), nickname: '', sessionState: 'none', site };
+    void libraryLoginSheet(draft, true).then(() => {
+      if (draft.nickname && siteOf(draft) === site) back?.();
+    });
+  });
+}
+
+function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> {
+  let id = acc.id;
   return new Promise((resolve) => {
-    openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>
+    openSheet(`${adding ? '<h2>계정 추가</h2>' : `<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>도서관 로그인</h2></div></div>`}
       <form id="login-form" class="stack">
-        <label class="field"><span>${siteOf(acc) === 'uiwang' ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디'}</span><input name="loginId" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-        ${siteOf(acc) === 'uiwang' ? '<p class="meta">의왕시 도서관 홈페이지 회원이에요 (안양 통합회원과 달라요). 안양 회원증으로 빌리려면 의왕 도서관에서 책이음 회원 등록을 한 번 해야 해요</p>' : ''}
+        ${adding ? `<label class="field"><span>계정 이름</span><input name="nickname" placeholder="예: 엄마, 첫째" maxlength="12" pattern=".*\\S.*" required /></label>
+          ${avatarPicker()}
+          <label class="field"><span>도서관</span><select name="site"><option value="anyang">안양</option><option value="uiwang" ${siteOf(acc) === 'uiwang' ? 'selected' : ''}>의왕</option></select></label>` : ''}
+        <label class="field"><span data-id-label aria-live="polite">${siteOf(acc) === 'uiwang' ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디'}</span><input name="loginId" ${siteOf(acc) === 'uiwang' ? 'aria-describedby="uw-member-note"' : ''} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <p class="meta" id="uw-member-note" ${siteOf(acc) === 'uiwang' ? '' : 'hidden'}>안양 통합회원과 별도예요. 안양 회원증으로 빌리려면 의왕에서 책이음 회원 등록이 필요해요.</p>
         <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" /></label>
         <label class="toggle sw"><span class="sw-text">로그인 유지 (자동 로그인)<small class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</small></span><input type="checkbox" role="switch" class="switch" name="keep" checked /></label>
-        <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">나중에</button><button class="btn primary">로그인</button></div>
-        <button type="button" class="link inline" data-login="manual">도서관 로그인 화면에서 직접 하기 (비밀번호 저장 안 함)</button>
+        <button type="button" class="link inline" data-login="manual">직접 로그인 (비밀번호 저장 안 함)</button>
+        <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">${adding ? '취소' : '나중에'}</button><button class="btn primary">${adding ? '저장하고 로그인' : '로그인'}</button></div>
       </form>`, { center: true });
     let going = false;
     $('#sheet').addEventListener('close', () => !going && resolve(), { once: true });
     const f = $<HTMLFormElement>('#login-form', $('#sheet'));
+    const site = f.querySelector<HTMLSelectElement>('select[name=site]');
+    if (adding) {
+      // 키보드가 뜨거나 다음 칸으로 이동해도 고정된 저장 버튼 위에 입력칸을 둔다.
+      const revealField = () => requestAnimationFrame(() => {
+        const field = f.querySelector('.field :focus');
+        field?.scrollIntoView({ block: 'center' });
+      });
+      f.addEventListener('focusin', revealField);
+      window.visualViewport?.addEventListener('resize', revealField);
+      $('#sheet').addEventListener('close', () => window.visualViewport?.removeEventListener('resize', revealField), { once: true });
+    }
+    if (site) site.onchange = () => {
+      const uw = site.value === 'uiwang';
+      $('[data-id-label]', f).textContent = uw ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디';
+      $('#uw-member-note', f).hidden = !uw;
+      const input = $('[name=loginId]', f);
+      if (uw) input.setAttribute('aria-describedby', 'uw-member-note');
+      else input.removeAttribute('aria-describedby');
+    };
+    let checking = false;
+    async function prepareAccount(fd: FormData) {
+      if (!adding) return true;
+      if (checking || !f.reportValidity()) return false;
+      const selected = fd.get('site') === 'uiwang' ? 'uiwang' : 'anyang';
+      checking = true;
+      f.inert = true;
+      const existing = await existingLibraryLogin(accounts(), selected, String(fd.get('loginId') ?? ''), savedLoginId);
+      checking = false;
+      f.inert = false;
+      if (!f.closest('dialog[open]')) return false;
+      if (existing) {
+        if (await ask({
+          title: '이미 등록된 계정이에요',
+          body: `‘${existing.nickname}’ 계정으로 등록되어 있어요. 비밀번호는 계정 관리에서 변경할 수 있어요.`,
+          ok: '계정 관리',
+          cancel: '다시 입력',
+        })) {
+          f.reset();
+          closeSheet();
+          location.hash = '#settings?view=accounts';
+        } else $('[name=loginId]', f).focus();
+        return false;
+      }
+      acc.nickname = String(fd.get('nickname')).trim();
+      if (selected === 'uiwang') acc.site = 'uiwang';
+      else delete acc.site;
+      repo.saveAccounts([...accounts(), acc]);
+      saveAvatar(fd, id);
+      repo.saveSettings({ activeAccountId: id });
+      render();
+      return true;
+    }
     // 저장된 아이디를 채운다 (비밀번호가 바뀌었을 때 새 비밀번호만 넣으면 되게)
     if (isNative() && acc.autoLogin)
       void savedLoginId(id).then((v) => {
@@ -1985,7 +2047,9 @@ function loginAccount(id: string, silentFirst = true): Promise<void> {
         }
       });
     const manual = async () => {
+      if (!(await prepareAccount(new FormData(f)))) return;
       going = true;
+      f.reset();
       closeSheet();
       try {
         await loginInApp(id, siteOf(acc));
@@ -2004,9 +2068,10 @@ function loginAccount(id: string, silentFirst = true): Promise<void> {
       const loginId = String(fd.get('loginId') ?? '').trim();
       const password = String(fd.get('password') ?? '');
       const keep = fd.get('keep') === 'on';
-      f.reset();
       if (!keep) return void manual();
       if (!loginId || !password) return toast('아이디와 비밀번호를 넣어 주세요');
+      if (!(await prepareAccount(fd))) return;
+      f.reset();
       going = true;
       closeSheet();
       try {
@@ -2210,7 +2275,10 @@ function bindPullRefresh() {
 function renderRecords(view: HTMLElement) {
   document.body.classList.remove('has-action');
   const notices = repo.notices();
-  view.innerHTML = `${tabHeader('내 서재', nativeUi() && accounts().length ? memberButton() : '')}
+  const tools = nativeUi() ? `${accounts().length ? memberButton() : ''}
+    <a class="icon-btn" href="#settings?view=accounts" aria-label="계정 관리" title="계정 관리">${icon('settings')}</a>
+    <button class="icon-btn" data-act="add-account" aria-label="계정 추가" title="계정 추가">${icon('plus')}</button>` : '';
+  view.innerHTML = `${tabHeader('내 서재', tools)}
     ${nativeUi() && accounts().length ? `<p class="meta sync-line" aria-live="polite">${esc(syncLabel())}</p>` : ''}
     ${missedRunHtml()}
     ${noticesHtml(notices)}
@@ -2420,26 +2488,20 @@ async function takeLaunch() {
   }
 }
 
-/** 의왕 신청 화면에서 '의왕 계정 추가'를 눌렀을 때: 계정 추가 칸을 의왕으로, 로그인 뒤 돌아갈 곳 */
-let addSiteDefault: 'anyang' | 'uiwang' = 'anyang';
-let afterUiwangAccount: (() => void) | null = null;
-
 function accountsHtml(): string {
   const list = accounts();
   const acc = activeAccount();
   const chips = list
     .map((a) => `<button class="chip ${a.id === acc?.id ? 'on' : ''}" data-acc="pick" data-id="${a.id}" aria-pressed="${a.id === acc?.id}">${avatar(a.id,a.nickname)}${esc(a.nickname)}${siteOf(a) === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}${a.sessionState === 'expired' ? ' <small class="chip-note">로그인 필요</small>' : ''}</button>`)
     .join('');
-  const add = `<form class="add-account" id="add-account"><input name="nickname" placeholder="이름 (예: 엄마, 첫째)" maxlength="12" required aria-label="계정 이름" />
-    <select name="site" aria-label="어느 도서관 회원"><option value="anyang">안양</option><option value="uiwang" ${addSiteDefault === 'uiwang' ? 'selected' : ''}>의왕</option></select><button class="btn">${icon('plus')} 계정</button>${avatarPicker()}</form>`;
-  if (!acc) return `<section class="group">${emptyShelf('도서관 계정을 추가하면 빌린 책이 보여요')}<p class="note">로그인은 도서관 화면에서 직접 하고, 앱은 비밀번호를 저장하지 않아요.</p>${add}</section>`;
+  if (!acc) return `<section class="group">${emptyShelf('오른쪽 위 + 버튼으로 도서관 계정을 추가해 주세요')}</section>`;
   const st = acc.status;
   const q = st ? accountQuota(st, today(), rulesOf(acc)) : null;
   const r = config.rules;
   const busy = refreshing.has(acc.id);
   const session =
     acc.sessionState === 'ok'
-      ? `<span class="meta">로그인됨${st ? ` · ${new Date(st.fetchedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 읽음` : ''}</span>`
+      ? `<span class="meta">로그인됨${st ? ` · ${new Date(st.fetchedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 읽음` : ''}${acc.autoLogin ? `<small class="small" data-login-id="${esc(acc.id)}"></small>` : ''}</span>`
       : acc.sessionState === 'expired'
         ? '<span class="warn-line">로그인이 끊겼어요</span>'
         : '<span class="meta">아직 로그인 안 함</span>';
@@ -2471,9 +2533,8 @@ function accountsHtml(): string {
       ${autoApplyRowHtml(acc)}
     </section>
     ${st ? myLibraryListsHtml(st, acc) : ''}
-    ${add}
     ${lastReadError?.id === acc.id ? `<p class="block-line">${esc(lastReadError.message)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
-    <div class="row wrap"><a class="link inline" href="#settings?view=accounts">가족 계정 로그인 관리 ${icon('chevron')}</a><button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button></div>`;
+    <div class="row wrap"><button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button></div>`;
 }
 
 /** 의왕 계정: 빌린 책(도서관마다 5권)·무인예약(1인 3권)·예약(1인 2권). 규정은 config/rules.json uiwang 칸 */
@@ -2627,6 +2688,10 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
 }
 
 function bindAccounts(view: HTMLElement) {
+  const login = view.querySelector<HTMLElement>('[data-login-id]');
+  if (login && isNative()) void savedLoginId(login.dataset.loginId!).then((value) => {
+    if (value && login.isConnected) login.textContent = value;
+  });
   view.querySelectorAll<HTMLElement>('[data-my]').forEach((b) => {
     b.onclick = () => void myAction(b.dataset.id!, b.dataset.my as ActionKind, b.dataset.title ?? '', b as HTMLButtonElement);
   });
@@ -2643,31 +2708,7 @@ function bindAccounts(view: HTMLElement) {
     saveAvatar(new FormData(editFamily), editFamily.dataset.id!);
     render();
   };
-  const f = view.querySelector<HTMLFormElement>('#add-account');
-  if (f)
-    f.onsubmit = (e) => {
-      e.preventDefault();
-      const fd = new FormData(f);
-      const nickname = String(fd.get('nickname') ?? '').trim();
-      if (!nickname) return;
-      const site = fd.get('site') === 'uiwang' ? 'uiwang' : 'anyang';
-      const a: LibraryAccount = { id: newId(), nickname, sessionState: 'none', ...(site === 'uiwang' ? { site } : {}) };
-      addSiteDefault = 'anyang';
-      repo.saveAccounts([...accounts(), a]);
-      saveAvatar(fd,a.id);
-      repo.saveSettings({ activeAccountId: a.id });
-      render();
-      // render가 방금 누른 버튼을 교체하므로 새 버튼을 시트의 복귀 지점으로 둔다.
-      $('#add-account button', view).focus({ preventScroll: true });
-      void loginAccount(a.id).then(() => {
-        // 의왕 신청 화면에서 계정을 만들러 왔으면 로그인 뒤 그 화면으로 돌아간다
-        const back = site === 'uiwang' ? afterUiwangAccount : afterAnyangAccount;
-        afterUiwangAccount = null;
-        afterAnyangAccount = null;
-        if (back) back();
-      });
-    };
-  // 켜기/끄기 스위치: 같은 동작으로 보내고, 취소되면 화면을 다시 그려 원래 상태로
+  view.querySelector<HTMLElement>('[data-act=add-account]')?.addEventListener('click', () => addLibraryAccount('anyang'));
   view.querySelectorAll<HTMLInputElement>('[data-acc-sw]').forEach((el) => {
     el.onchange = () => {
       accountAction(el.dataset.accSw!, el.dataset.id!);
@@ -3219,9 +3260,7 @@ setAccountsHooks({
   autoOff: (id) => void accountAction('auto-off', id),
   remove: (id) => accountAction('remove', id),
   addLibrary: (site) => {
-    addSiteDefault = site;
-    location.hash = '#records';
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#add-account input[name="nickname"]')?.focus());
+    addLibraryAccount(site);
   },
 });
 
