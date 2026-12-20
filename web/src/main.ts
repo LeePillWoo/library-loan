@@ -1985,6 +1985,16 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
     $('#sheet').addEventListener('close', () => !going && resolve(), { once: true });
     const f = $<HTMLFormElement>('#login-form', $('#sheet'));
     const site = f.querySelector<HTMLSelectElement>('select[name=site]');
+    if (adding) {
+      // 키보드가 뜨거나 다음 칸으로 이동해도 고정된 저장 버튼 위에 입력칸을 둔다.
+      const revealField = () => requestAnimationFrame(() => {
+        const field = f.querySelector('.field :focus');
+        field?.scrollIntoView({ block: 'center' });
+      });
+      f.addEventListener('focusin', revealField);
+      window.visualViewport?.addEventListener('resize', revealField);
+      $('#sheet').addEventListener('close', () => window.visualViewport?.removeEventListener('resize', revealField), { once: true });
+    }
     if (site) site.onchange = () => {
       const uw = site.value === 'uiwang';
       $('[data-id-label]', f).textContent = uw ? '의왕시 도서관 아이디' : '안양시 통합회원 아이디';
