@@ -317,20 +317,21 @@ final class AutoHost {
     @JavascriptInterface
     public void login(int id, String accountId, String startUrl) {
         if (!LoginSession.validId(accountId) || !LoginSession.validStart(startUrl)) {
-            reply(id, loginResult(false, "invalid", null));
+            reply(id, loginResult(false, "invalid", null, ""));
             return;
         }
         main.post(() -> {
             if (closed) return;
-            new LoginSession(ctx, null, accountId, startUrl, (ok, reason, message) -> reply(id, loginResult(ok, reason, message))).start();
+            new LoginSession(ctx, null, accountId, startUrl, (ok, reason, message, steps) -> reply(id, loginResult(ok, reason, message, steps))).start();
         });
     }
 
-    private static JSONObject loginResult(boolean ok, String reason, @Nullable String message) {
+    private static JSONObject loginResult(boolean ok, String reason, @Nullable String message, String steps) {
         JSONObject o = new JSONObject();
         try {
             o.put("ok", ok);
             o.put("reason", reason);
+            if (!steps.isEmpty()) o.put("steps", steps);
             if (message != null) o.put("message", message);
         } catch (Exception ignored) {}
         return o;

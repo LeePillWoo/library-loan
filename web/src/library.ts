@@ -404,7 +404,7 @@ interface AutoLoginPlugin {
   saveCredentials(o: { accountId: string; loginId: string; password: string }): Promise<void>;
   hasCredentials(o: { accountId: string }): Promise<{ saved: boolean }>;
   removeCredentials(o: { accountId: string }): Promise<void>;
-  login(o: { accountId: string; startUrl: string }): Promise<{ ok: boolean; reason: string; message?: string }>;
+  login(o: { accountId: string; startUrl: string }): Promise<{ ok: boolean; reason: string; message?: string; steps?: string }>;
   savedLoginId(o: { accountId: string }): Promise<{ loginId: string | null }>;
 }
 let AutoLogin: Pick<AutoLoginPlugin, 'login'> & Partial<AutoLoginPlugin> = registerPlugin<AutoLoginPlugin>('AutoLogin');
@@ -463,6 +463,8 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
   login_failed: '로그인 화면에서 넘어가지 못했어요 (보안문자나 비밀번호 변경일 수 있어요)',
   alert: '도서관이 로그인을 거절했어요',
   structure: '로그인 화면 모양이 예상과 달라요',
+  site_error: '의왕도서관 로그인 화면을 불러오지 못했어요',
+  site_timeout: '의왕도서관에서 응답이 오지 않아요',
   timeout: '30초 안에 끝나지 않았어요',
   cancelled: '취소했어요',
   not_logged_in: '로그인 뒤에도 도서관 화면에 로그인 표시가 없어요',
@@ -470,6 +472,12 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
   password_change: '도서관이 비밀번호를 바꾸라고 해요',
   vault_busy: '저장된 로그인 정보를 잠깐 읽지 못했어요',
 };
+
+// 의왕은 사이트의 알림·화면 원문 대신 네이티브에서 정한 단계명과 결과 코드만 기록한다.
+function loginMessages(site: Site, r: Awaited<ReturnType<AutoLoginPlugin['login']>>) {
+  if (site === 'uiwang') return [r.steps ?? '', r.reason].filter(Boolean);
+  return [r.ok ? `성공${r.message ? ` (${maskNames(r.message)})` : ''}` : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`];
+}
 
 /** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */
 export function autoLogin(accountId: string, keepCookies = false, site: Site = 'anyang'): Promise<string | null> {
@@ -479,7 +487,7 @@ export function autoLogin(accountId: string, keepCookies = false, site: Site = '
       activeId = null;
     }
     const r = await AutoLogin.login({ accountId, startUrl: loginStart(site) });
-    debugNote({ step: '로그인', path: `${loginPath(site)} (자동, 처음)`, status: null, kind: 'login', length: 0, messages: [r.ok ? `성공${r.message ? ` (${maskNames(r.message)})` : ''}` : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`] });
+    debugNote({ step: '로그인', path: `${loginPath(site)} (자동, 처음)`, status: null, kind: 'login', length: 0, messages: loginMessages(site, r) });
     noteLoginResult(accountId, site, r);
     if (!r.ok) return [AUTO_LOGIN_REASON[r.reason] ?? r.reason, r.message && !/^https:/.test(r.message) ? r.message : null].filter(Boolean).join(': ');
     await keepLoggedInSession(accountId, site);
@@ -519,7 +527,7 @@ async function reloginNow(account: LibraryAccount): Promise<string | null> {
     await activate(account, true);
     const site = siteOf(account);
     const r = await AutoLogin.login({ accountId: account.id, startUrl: loginStart(site) });
-    debugNote({ step: '로그인', path: `${loginPath(site)} (자동)`, status: null, kind: 'login', length: 0, messages: [r.ok ? `성공${r.message ? ` (${maskNames(r.message)})` : ''}` : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`] });
+    debugNote({ step: '로그인', path: `${loginPath(site)} (자동)`, status: null, kind: 'login', length: 0, messages: loginMessages(site, r) });
     const problem = noteLoginResult(account.id, site, r);
     if (r.ok) {
       await keepLoggedInSession(account.id, site);

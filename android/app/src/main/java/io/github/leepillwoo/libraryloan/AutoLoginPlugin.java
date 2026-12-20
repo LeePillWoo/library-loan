@@ -91,7 +91,7 @@ public class AutoLoginPlugin extends Plugin {
             return;
         }
         // 실제 로그인 과정은 LoginSession (백그라운드 자동 신청과 같이 씀). 여기서는 앱 안 창으로 보여 준다
-        getActivity().runOnUiThread(() -> new LoginSession(getContext(), getActivity(), accountId, startUrl, (ok, reason, message) -> {
+        getActivity().runOnUiThread(() -> new LoginSession(getContext(), getActivity(), accountId, startUrl, (ok, reason, message, steps) -> {
             if ("cred_unreadable".equals(reason)) {
                 call.reject("저장된 로그인 정보를 읽지 못했어요");
                 return;
@@ -103,6 +103,7 @@ public class AutoLoginPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("ok", ok);
             ret.put("reason", reason);
+            if (!steps.isEmpty()) ret.put("steps", steps);
             if (message != null) ret.put("message", message);
             call.resolve(ret);
         }).start());
