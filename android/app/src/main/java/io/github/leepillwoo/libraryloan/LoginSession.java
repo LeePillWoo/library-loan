@@ -163,7 +163,6 @@ final class LoginSession {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (uiwang && url != null && url.startsWith(UW_HOST) && "memberLoginProc.do".equals(Uri.parse(url).getLastPathSegment())) {
-                    if (!procSeen && attempts == 0) handler.postDelayed(LoginSession.this::verifyUiwang, 15000);
                     procSeen = true;
                     step("처리 시작");
                 }
@@ -182,6 +181,7 @@ final class LoginSession {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (done || url == null) return;
+                if (uiwang && !url.equals(view.getUrl())) return;
                 if (!uiwang) note(url);
                 if ((attempts > 0 || procSeen) && isPwChangeUrl(url)) {
                     // 비밀번호 정기 변경 화면으로 넘어감 → 사람이 바꿔야 한다 (그 화면 주소를 돌려줘 앱 안 브라우저로 연다)
@@ -227,7 +227,7 @@ final class LoginSession {
                     finish(false, "not_logged_in", null);
                     return true;
                 }
-                if (attempts == 0 && !procSeen && !filling) return true;
+                if (attempts == 0 && !procSeen) return true;
                 // 비밀번호 정기 변경 안내는 로그인이 된 뒤에도 뜬다 → 기억만 하고 다음 화면을 본다
                 if (message != null && PW_CHANGE_TEXT.matcher(message).find()) {
                     pwNotice = message;
@@ -253,10 +253,7 @@ final class LoginSession {
         }, 30000);
         if (dialog != null) dialog.show();
         web.loadUrl(startUrl);
-        if (uiwang) {
-            step("화면 요청");
-            handler.postDelayed(this::tryUiwangForm, 350);
-        }
+        step("화면 요청");
     }
 
     /** 로그인 뒤 돌아온 화면에 로그아웃 표시가 있으면 성공 */
@@ -274,47 +271,19 @@ final class LoginSession {
             });
     }
 
-    // 외부 리소스 때문에 onPageFinished가 늦어져도 폼과 함수가 준비되면 한 번만 제출한다.
-    private boolean filling;
+    // 이동 중 다른 문서에 입력하지 않도록 실제 문서의 출처와 경로도 확인한다.
     private static final String UW_SUBMIT = """
         (function(id, pw) {
-            if (location.origin !== 'https://www.uwlib.or.kr' || !location.pathname.endsWith('/memberLogin.do')) return 'wait';
+            if (location.origin !== 'https://www.uwlib.or.kr' || !location.pathname.endsWith('/memberLogin.do')) return 'structure';
             var f = document.loginForm || document.getElementById('loginForm');
             if (!f || !f.userId || !f.password || typeof fnLoginProc !== 'function')
-                return document.readyState === 'complete' ? 'structure' : 'wait';
-            if (id === null) return 'need_password';
+                return 'structure';
             f.userId.value = id;
             f.password.value = pw;
             fnLoginProc();
             return 'ok';
         })
         """;
-
-    private void tryUiwangForm() {
-        if (done || attempts > 0 || procSeen) return;
-        String url = web.getUrl();
-        if (url == null || !url.startsWith(UW_HOST) || !"memberLogin.do".equals(Uri.parse(url).getLastPathSegment())) {
-            handler.postDelayed(this::tryUiwangForm, 350);
-            return;
-        }
-        filling = true;
-        String args = loginId == null ? "null,null" : JSONObject.quote(loginId) + "," + JSONObject.quote(password);
-        web.evaluateJavascript(UW_SUBMIT + "(" + args + ")", r -> {
-            filling = false;
-            if (done || procSeen) return;
-            switch (jsString(r)) {
-                case "wait": handler.postDelayed(this::tryUiwangForm, 350); break;
-                case "need_password": finish(false, "need_password", null); break;
-                case "ok":
-                    attempts++;
-                    step("제출");
-                    // 리다이렉트가 처리 화면을 건너뛰거나 홈의 리소스가 로딩 중이어도 결과를 확인한다.
-                    handler.postDelayed(this::verifyUiwang, 15000);
-                    break;
-                default: finish(false, "structure", null);
-            }
-        });
-    }
 
     private void onUiwangPage(WebView view, String url) {
         if (!url.startsWith(UW_HOST)) {
@@ -332,7 +301,29 @@ final class LoginSession {
         } else if ("memberLogin.do".equals(page)) {
             step("로그인 화면");
             if (verifying) finish(false, "not_logged_in", null);
-            else if (procSeen) afterLoginPage(view);
+            else if (procSeen) verifyUiwang();
+            else if (attempts == 0) {
+                if (loginId == null) {
+                    finish(false, "need_password", null);
+                    return;
+                }
+                attempts++;
+                String args = JSONObject.quote(loginId) + "," + JSONObject.quote(password);
+                view.evaluateJavascript(UW_SUBMIT + "(" + args + ")", r -> {
+                    if (done || procSeen) return;
+                    if (!"ok".equals(jsString(r))) {
+                        finish(false, "structure", null);
+                        return;
+                    }
+                    step("제출");
+                    // 처리가 시작되지 않은 채 같은 화면에 머물면 다음 페이지 이벤트 없이 확인한다.
+                    handler.postDelayed(() -> {
+                        if (!done && !procSeen && url.equals(view.getUrl())) verifyUiwang();
+                    }, 4000);
+                });
+                // 콜백이 유실되거나 처리 화면 로드가 멎어도 제출은 반복하지 않는다.
+                handler.postDelayed(this::verifyUiwang, 15000);
+            }
         } else {
             step("로그인 확인");
             checkLoggedIn(view);

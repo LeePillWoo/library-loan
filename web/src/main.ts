@@ -1936,7 +1936,7 @@ function autoLoginSheet(id: string) {
       } else {
         repo.updateAccount(id, { sessionState: 'ok' });
         await refreshAccount(id, true);
-        toast(`${acc.nickname}: 자동 로그인을 켰어요`);
+        if (!loggedInNow(id)) toast(`${acc.nickname}: 자동 로그인을 켰어요`);
       }
     } catch (err) {
       toast(`저장하지 못했어요: ${(err as Error).message}`);
@@ -2043,7 +2043,7 @@ async function silentLogin(acc: LibraryAccount): Promise<boolean> {
   if (!trySilentFirst(acc, saved)) return false;
   toast(`${acc.nickname}: 저장된 정보로 다시 로그인하는 중이에요`);
   await refreshAccount(acc.id, true);
-  const ok = accounts().find((a) => a.id === acc.id)?.sessionState === 'ok';
+  const ok = loggedInNow(acc.id) === null;
   if (ok) toast(`${acc.nickname} 다시 로그인했어요`);
   return ok;
 }
@@ -2066,10 +2066,11 @@ async function recheckAfterUpdate(): Promise<boolean> {
   return true;
 }
 
-let lastReadError: string | null = null;
+let lastReadError: { id: string; message: string } | null = null;
 
 /** 로그인 뒤 내 서재를 읽어 본 결과: 로그인 표시를 확인했으면 null, 아니면 이유 */
 function loggedInNow(id: string): string | null {
+  if (lastReadError?.id === id) return lastReadError.message;
   return accounts().find((a) => a.id === id)?.sessionState === 'ok'
     ? null
     : '로그인 화면은 지나갔지만 내 서재에서 로그인 표시(로그아웃 버튼)를 찾지 못했어요. 한 번 더 해 보고, 그래도 안 되면 설정의 디버그 기록을 보내 주세요';
@@ -2123,6 +2124,7 @@ async function refreshAccount(id: string, quiet = false) {
   try {
     const r = await withSession(acc, () => readMyLibrary(acc, today()));
     repo.updateAccount(id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString(), loginProblem: nextLoginProblem(acc.loginProblem, 'ok', takeLoginProblem(id)) });
+    if (lastReadError?.id === id) lastReadError = null;
     if (!quiet) toast(`${acc.nickname} 내 서재를 읽었어요`);
     void seedHistoryOnce(acc);
   } catch (e) {
@@ -2134,10 +2136,10 @@ async function refreshAccount(id: string, quiet = false) {
         const n = loginProblemNotice(acc, problem, today());
         void Background.postNotice({ id: noticeId(n.key), title: n.title, text: n.text, target: n.target }).catch(() => {});
       }
-      lastReadError = `로그인이 풀렸어요: ${e.autoLoginFailed ?? ''}`;
+      lastReadError = { id, message: `로그인이 풀렸어요: ${e.autoLoginFailed ?? ''}` };
       toast(`${acc.nickname}: 다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`);
     } else {
-      lastReadError = `내 서재 읽기 실패: ${(e as Error).message}`;
+      lastReadError = { id, message: `내 서재 읽기 실패: ${(e as Error).message}` };
       toast(`읽지 못했어요: ${(e as Error).message}`);
     }
   }
@@ -2470,7 +2472,7 @@ function accountsHtml(): string {
     </section>
     ${st ? myLibraryListsHtml(st, acc) : ''}
     ${add}
-    ${lastReadError ? `<p class="block-line">${esc(lastReadError)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
+    ${lastReadError?.id === acc.id ? `<p class="block-line">${esc(lastReadError.message)} <button class="link inline" data-acc="diag">${icon('copy')} 문제 내용 복사</button></p>` : ''}
     <div class="row wrap"><a class="link inline" href="#settings?view=accounts">가족 계정 로그인 관리 ${icon('chevron')}</a><button class="link danger" data-acc="remove" data-id="${acc.id}">${esc(acc.nickname)} 계정을 이 폰에서 지우기</button></div>`;
 }
 
@@ -2696,7 +2698,7 @@ async function accountAction(act: string, id: string): Promise<void> {
         (e) => toast(e instanceof SessionExpired ? `다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})` : `화면을 열지 못했어요: ${(e as Error).message}`),
       );
   }
-  if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError);
+  if (act === 'diag' && lastReadError) void copyDiagnostic(lastReadError.message);
   if (act === 'aa-on') {
     const a = accounts().find((x) => x.id === id);
     const block = a ? canEnableAutoApply(a, repo.applyLog()) : '계정이 없어요';
