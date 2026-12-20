@@ -97,7 +97,7 @@ export async function runWeekly(
       // 읽을 목록 책은 예약하지 않는다 (반납되면 다시 확인해서 상호대차로): 모두 대출중이면 넘기기
       live.push({ account: { ...a, status: r.status }, status: r.status, settings: { ...input.autoSettings[a.id]!, whenAllOnLoan: 'defer' } });
     } catch (e) {
-      result.needLogin.push({ accountId: a.id, reason: e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message });
+      if (e instanceof SessionExpired) result.needLogin.push({ accountId: a.id, reason: e.autoLoginFailed ?? '로그인이 풀렸어요' });
     }
   }
   const family = input.accounts.map((a) => (result.statuses[a.id] ? { ...a, status: result.statuses[a.id] } : a));
@@ -322,4 +322,6 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?
   }
   repo.saveReadingList(reading);
   for (const [id, st] of Object.entries(result.statuses)) repo.updateAccount(id, { status: st, sessionState: 'ok', sessionCheckedAt: result.ranAt });
+  // 내 서재를 읽은 뒤 신청 단계에서 세션이 만료될 수도 있다.
+  for (const n of result.needLogin) repo.updateAccount(n.accountId, { sessionState: 'expired', loginFail: n.reason });
 }

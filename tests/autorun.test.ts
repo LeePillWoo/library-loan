@@ -12,6 +12,17 @@ function setup() {
 }
 const run = (over: Partial<AutoRunResult> = {}): AutoRunResult => ({ week: '2026-12-14', ranAt: '2026-12-16T00:00:00Z', test: false, summary: '', rows: [], statuses: {}, needLogin: [], ...over });
 
+it('자동 신청 중 만료된 계정의 알림은 다시 로그인하면 지운다', () => {
+  const repo = setup();
+  saveAutoRun(repo, run({ needLogin: [{ accountId: 'a1', reason: '만료' }] }));
+  const notice = { key: 'login:a1:2026-12-16', target: 'login:a1', at: '2026-12-16', title: '로그인', text: '만료' };
+  repo.addNotices([notice]);
+  expect(repo.notices()).toEqual([notice]);
+  repo.updateAccount('a1', { sessionState: 'ok' });
+  repo.updateAccount('a1', { sessionState: 'expired' });
+  expect(repo.notices()).toEqual([]);
+});
+
 describe('놓친 주간 자동 신청', () => {
   it('신청 요일 이후인데 실행 기록이 없으면 놓친 것', () => {
     const repo = setup();

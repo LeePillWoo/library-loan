@@ -14,6 +14,23 @@ function oldStore() {
   return store;
 }
 
+it('기존 알림함에서 로그인된 계정과 삭제된 계정을 빼고 계정별 최신 실패만 남긴다', () => {
+  const store = new MemoryStore();
+  const repo = new Repo(store);
+  repo.saveAccounts([{ id: 'a', nickname: '가', sessionState: 'ok' }, { id: 'b', nickname: '나', sessionState: 'expired' }]);
+  const latest = { key: 'login:b:2026-12-20', target: 'login:b', at: '2026-12-20', title: '로그인', text: '재시도 실패' };
+  const due = { ...latest, key: 'due', target: 'library', text: '반납', read: true };
+  store.set('notices', [latest, due, { ...latest, target: 'login:a' }, { ...latest, target: 'login:c' }, { ...latest, key: 'login-problem:b:2026-12-19', at: '2026-12-19' }]);
+  expect(new Repo(store).notices()).toEqual([latest, due]);
+  const changed = { ...latest, text: '만료' };
+  repo.addNotices([changed]);
+  expect(repo.notices()).toEqual([changed, due]);
+  repo.updateAccount('b', { sessionState: 'ok' });
+  expect(store.get('notices')).toEqual([due]);
+  repo.addNotices([latest]);
+  expect(repo.notices()).toEqual([due]);
+});
+
 describe('0.3.38 → 지금 판 업데이트', () => {
   it('계정·로그인 상태·로그인 유지 표시가 그대로', () => {
     const repo = new Repo(oldStore());

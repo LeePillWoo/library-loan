@@ -273,6 +273,7 @@ export class Repo {
   }
   saveAccounts(items: LibraryAccount[]) {
     this.store.set('accounts', items);
+    this.notices();
   }
   updateAccount(id: string, patch: Partial<LibraryAccount>): LibraryAccount | null {
     const list = this.accounts();
@@ -350,11 +351,20 @@ export class Repo {
   }
 
   /** 앱 안 알림함 (못 본 알림 배지). 백그라운드 작업도 같은 곳에 쓴다 */
+  currentNotices(list: Notice[]): Notice[] {
+    if (!list.some((n) => n.target.startsWith('login:'))) return list;
+    const pending = new Set(this.accounts().filter((a) => a.sessionState !== 'ok').map((a) => `login:${a.id}`));
+    // 최신순이므로 계정마다 첫 로그인 안내만 남긴다 (만료·재시도·비밀번호 문제).
+    return list.filter((n) => !n.target.startsWith('login:') || pending.delete(n.target));
+  }
   notices(): Notice[] {
-    return this.store.get<Notice[]>('notices') ?? [];
+    const saved = this.store.get<Notice[]>('notices') ?? [];
+    const current = this.currentNotices(saved);
+    if (current.length !== saved.length) this.store.set('notices', current);
+    return current;
   }
   addNotices(list: Notice[]) {
-    if (list.length) this.store.set('notices', [...list, ...this.notices()].slice(0, 60));
+    if (list.length) this.store.set('notices', this.currentNotices([...list, ...this.notices()]).slice(0, 60));
   }
   markNoticesRead() {
     this.store.set('notices', this.notices().map((n) => ({ ...n, read: true })));

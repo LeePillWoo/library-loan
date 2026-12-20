@@ -81,9 +81,12 @@ const noticeId = (key: string) => {
 
 /** 새 알림만 폰 알림으로 보내고 앱 알림함에도 남긴다 */
 function post(list: Notice[]) {
-  const { fresh, sent } = dedupe(list, repo.noticeSent());
+  const current = repo.currentNotices(list);
+  const { fresh, sent } = dedupe(current, repo.noticeSent());
   repo.saveNoticeSent(sent);
-  repo.addNotices(fresh);
+  // 같은 날에도 실패 사유는 갱신하되 휴대폰 알림은 한 번만 보낸다.
+  const saved = repo.notices();
+  repo.addNotices(current.filter((n) => fresh.includes(n) || (n.target.startsWith('login:') && !saved.some((old) => old.key === n.key && old.text === n.text))));
   for (const n of fresh) host?.postNotice(JSON.stringify({ id: noticeId(n.key), title: n.title, text: n.text, target: n.target }));
 }
 
