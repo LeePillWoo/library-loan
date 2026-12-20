@@ -1,3 +1,5 @@
+import { isPurpleItem } from '../../src/core/purple.ts';
+import { mscPlace } from '../../src/core/msc-view.ts';
 import { emptyShelf } from './shelf.ts';
 import { bookTitleBtn } from './book-row.ts';
 // 읽을 목록 '스케줄' 보기: 수업 토요일 기준 주 리스트 + 위쪽 주 띠(달력 대신 가로 칩).
@@ -31,7 +33,7 @@ const mdw = (iso: string) => `${md(iso)}(${weekdayName(new Date(`${iso}T12:00:00
 export function planFor(ctx: ScheduleCtx): PlanWeek[] {
   const repo = ctx.repo;
   return weekPlan(
-    repo.readingList(),
+    repo.readingList().filter(i => !isPurpleItem(i)),
     { accounts: repo.accounts(), applyLog: repo.applyLog(), history: repo.loanHistory() },
     ctx.today(),
     { applyWeekday: ctx.routineWeekday(), leadWeeks: repo.settings().leadWeeks || 2 },
@@ -66,6 +68,7 @@ function bookLine(b: PlanBook, today: string): string {
 function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
   const { esc } = ctx;
   const today = ctx.today();
+  const accounts = ctx.repo.accounts();
   const counts = stageCounts(w.books);
   const order: BookStage[] = ['before', 'applied', 'arrived', 'loan', 'returned'];
   const summary = order
@@ -80,6 +83,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
     <p class="meta sched-sum">${esc(summary)}</p>
     <ul class="rows sched-grid">${w.books
       .map((b) => {
+        const place = b.item.source?.kind === 'academy' ? mscPlace(b.item.title, accounts) : null;
         const cls = b.classDate ? '수업 ' + mdw(b.classDate) : '';
         return `<li class="sched-item">
           ${bookTitleBtn({ title: b.item.title, isbn13: b.item.isbn13, authors: b.item.authors, publisher: b.item.publisher, cover: b.item.cover }, esc, { cls: 'sched-main', cover: 'lg' })}
@@ -87,6 +91,7 @@ function weekHtml(w: PlanWeek, ctx: ScheduleCtx, idx: number): string {
             <span class="sched-status">${stageChip(b, esc)}${tags(b.item)}${reads(b.item)}</span>
             ${cls ? `<small class="class-day">${esc(cls)}</small>` : ''}
             <small>${esc(bookLine(b, today))}${b.item.done ? ' · 다 읽음' : ''}</small>
+            ${place ? `<small>${esc(place)}</small>` : ''}
           </button>
           ${b.stage.stage === 'before' && !b.item.done ? `<button class="btn small" data-sch="find" data-id="${esc(b.item.id)}">찾기</button>` : ''}
         </li>`;
