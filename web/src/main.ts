@@ -2275,11 +2275,12 @@ function bindPullRefresh() {
 function renderRecords(view: HTMLElement) {
   document.body.classList.remove('has-action');
   const notices = repo.notices();
-  const tools = nativeUi() ? `${accounts().length ? memberButton() : ''}
-    <a class="icon-btn" href="#settings?view=accounts" aria-label="계정 관리" title="계정 관리">${icon('settings')}</a>
-    <button class="icon-btn" data-act="add-account" aria-label="계정 추가" title="계정 추가">${icon('plus')}</button>` : '';
-  view.innerHTML = `${tabHeader('내 서재', tools)}
-    ${nativeUi() && accounts().length ? `<p class="meta sync-line" aria-live="polite">${esc(syncLabel())}</p>` : ''}
+  const hasAccounts = nativeUi() && accounts().length > 0;
+  view.innerHTML = `${tabHeader('내 서재', hasAccounts ? memberButton() : '')}
+    ${nativeUi() ? `<div class="row-between sync-line">
+      <span class="meta" aria-live="polite">${hasAccounts ? esc(syncLabel()) : ''}</span>
+      <button class="icon-btn" data-act="add-account" aria-label="계정 추가" title="계정 추가">${icon('plus')}</button>
+    </div>` : ''}
     ${missedRunHtml()}
     ${noticesHtml(notices)}
     ${nativeUi() ? accountsHtml() : `<p class="note">도서관 계정으로 대출·상호대차·예약 현황을 읽고 앱 안에서 신청하는 기능은 안드로이드 앱(APK)에서 돼요. 웹에서는 아래에 직접 기록해 두세요.</p>`}
