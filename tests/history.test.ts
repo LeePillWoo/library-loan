@@ -17,6 +17,24 @@ const A = { id: 'a', site: 'anyang' as const };
 const U = { id: 'u', site: 'uiwang' as const };
 
 describe('대출 이력 쌓기', () => {
+  it('기존 태그와 서지 정보는 반납하고 읽을 목록에서 지워도 남는다', () => {
+    const store = new MemoryStore();
+    const repo = new Repo(store);
+    const title = '가짜 책';
+    store.set('read-marks', [{ title, key: '가짜책', read: true, tags: ['첫째'] }]);
+    store.set('read-tags', ['첫째']);
+    const info = { authors: ['가짜 저자'], isbn13: '0000000000000', cover: '/sample.png' };
+    repo.saveReadingList([{ id: 'book', title, order: 0, ...info }]);
+    repo.saveAccounts([{ id: 'a', nickname: '가족' }]);
+    const loan = { title, loanDate: '2026-12-01', dueDate: '2026-12-15' };
+    repo.updateAccount('a', { status: st([loan, loan]) });
+    repo.saveReadingList([]);
+    repo.updateAccount('a', { status: st([]) });
+    const reopened = new Repo(store);
+    expect(reopened.loanHistory()).toHaveLength(1);
+    expect(reopened.loanHistory()[0]).toMatchObject({ ...info, returnedAt: expect.any(String) });
+    expect(reopened.reads().marks[0]).toMatchObject({ read: true, tags: ['첫째'] });
+  });
   it('새 대출은 넣고, 다음에 목록에서 빠지면 반납으로 본다', () => {
     let h = mergeLoanHistory([], A, st([{ title: '책 하나', loanDate: '2026-12-01', dueDate: '2026-12-15' }, { title: '책 둘', loanDate: '2026-12-01', dueDate: '2026-12-15' }]), '2026-12-01');
     expect(h).toHaveLength(2);
@@ -115,7 +133,8 @@ describe('홈페이지 대출이력으로 처음 채우기', () => {
     ]);
     const acc = { id: 'a1', site: 'anyang' as const };
     const seeded = seedLoanHistory([], acc, past, '2026-12-19');
-    expect(seeded.map((e) => e.returnedAt)).toEqual(['2026-10-12', '2026-11-16']);
+    expect(seeded.map((e) => e.returnedAt)).toEqual(['2026-10-12', '2026-12-19']);
+    expect(seedLoanHistory(seeded, acc, [{ ...past[1]!, returnDate: '2026-11-14' }], '2026-12-20')[1]?.returnedAt).toBe('2026-11-14');
     expect(seedLoanHistory(seeded, acc, past, '2026-12-19')).toBe(seeded);
   });
 });

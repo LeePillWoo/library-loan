@@ -378,7 +378,7 @@ details > summary h3 { display: inline; }
 /* 하단 탭 */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   height: calc(var(--tab-h) + var(--sab)); padding-bottom: var(--sab);
   background: var(--surface); box-shadow: 0 -2px 12px rgba(20, 80, 65, 0.08);
 }
@@ -769,7 +769,7 @@ body.has-batch .view { padding-bottom: calc(var(--tab-h) + 96px + var(--sab)); }
 /* 탭을 오갈 때 화면이 옆으로 밀리지 않게 (0.3.30): 넘침을 숨기지 않고, 늘어나는 원인을 막는다.
    - 탭 5칸은 글자 굵기·글자 크기(폰 설정)와 상관없이 같은 너비
    - 긴 주소·전화·서버 주소·버전 줄·스위치 설명·도서관 이름은 줄바꿈, 칸이 내용 때문에 넓어지지 않게 min-width: 0 */
-.tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .tab { min-width: 0; }
 .tab span { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
 .view > *, .card, .group, .rows > li, .lib, .lib details, .lib summary > *, .info div > *, .order-row > *, .toggle.sw > *, .row-between > *, .field > * { min-width: 0; }

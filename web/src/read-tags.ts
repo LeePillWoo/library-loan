@@ -17,6 +17,7 @@ export interface ReadCtx {
   toast: (msg: string) => void;
   /** 읽을 목록 '다 읽음'이 바뀌었을 때 지금 화면을 다시 그림 */
   readingChanged: () => void;
+  historyChanged?: () => void;
   openSheet: (html: string, opts?: { center?: boolean }) => void;
 }
 
@@ -113,6 +114,7 @@ function save(book: BookLike, patch: { read?: boolean; tags?: string[] }) {
     ctx.readingChanged();
   }
   refresh(book);
+  ctx.historyChanged?.();
 }
 
 /** 읽을 목록에서 '다 읽음'을 바꿨을 때 (편집 저장) 읽음 체크도 맞춘다 */

@@ -1,5 +1,5 @@
 // 가족 전 계정(안양·의왕)의 대출 이력. 순수 함수.
-// 도서관 사이트에 이력 화면을 따로 묻지 않는다: 내 서재를 읽을 때마다(이미 하는 요청) 대출 목록을 이 폰에 쌓고,
+// 내 서재를 읽을 때마다(이미 하는 요청) 대출 목록을 이 폰에 쌓고,
 // 다음에 읽었을 때 목록에서 빠진 책은 '반납'으로 본다. 반납일은 빠진 걸 처음 본 날(정확한 반납일이 아님).
 import type { LoanItem } from '../sources/anyang-mypage.ts';
 import type { LibraryAccount, MyLibraryStatus } from './account.ts';
@@ -13,6 +13,9 @@ export interface HistoryEntry {
   accountId: string;
   site: 'anyang' | 'uiwang';
   title: string;
+  isbn13?: string | null;
+  authors?: string[];
+  cover?: string | null;
   library: string | null;
   loanDate: string | null;
   dueDate: string | null;
@@ -31,7 +34,7 @@ const entryId = (accountId: string, l: Pick<LoanItem, 'title' | 'loanDate'>) => 
  * - 지금 대출 목록에 있는 책: 넣거나 반납예정일(연장)·연체를 고침
  * - 전에 빌리는 중이던 이 계정 책이 이번 목록에 없으면 반납으로 (대출 목록을 못 읽었으면 건드리지 않음)
  */
-export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAccount, 'id' | 'site'>, status: MyLibraryStatus, todayIso: string, max = 500): HistoryEntry[] {
+export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAccount, 'id' | 'site'>, status: MyLibraryStatus, todayIso: string, max = Infinity): HistoryEntry[] {
   const site = account.site === 'uiwang' ? 'uiwang' : 'anyang';
   const seen = new Set<string>();
   const byId = new Map(prev.map((e) => [e.id, e]));
@@ -53,7 +56,11 @@ export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAcco
       overdueDays: l.overdueDays,
     };
     if (byId.has(id)) next[index.get(id)!] = { ...byId.get(id)!, ...row, library: l.library ?? byId.get(id)!.library };
-    else next.push(row);
+    else {
+      index.set(id, next.length);
+      byId.set(id, row);
+      next.push(row);
+    }
   }
   if (!status.unreadable?.includes('loans')) {
     for (const e of next) if (e.accountId === account.id && !e.returnedAt && !seen.has(e.id)) e.returnedAt = todayIso;
@@ -68,8 +75,8 @@ export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAcco
 }
 
 /**
- * 홈페이지 '대출이력' 화면에서 읽은 지난 대출로 처음 채우기 (계정마다 한 번). 이미 있는 책(같은 제목·대출일)은 건드리지 않는다.
- * 반납일 칸이 없으면 반납예정일(지났으면)이나 대출일로 '반납 확인일'을 둔다.
+ * 홈페이지 '대출이력' 화면에서 읽은 지난 대출로 처음 채우기 (계정마다 한 번). 반납 확인일보다 사이트 반납일을 우선한다.
+ * 반납일 칸이 없으면 오늘을 '반납 확인일'을 둔다.
  */
 export function seedLoanHistory(
   prev: HistoryEntry[],
@@ -78,16 +85,22 @@ export function seedLoanHistory(
   todayIso: string,
 ): HistoryEntry[] {
   const site = account.site === 'uiwang' ? 'uiwang' : 'anyang';
-  const have = new Set(prev.map((e) => e.id));
-  const add: HistoryEntry[] = [];
+  const have = new Map(prev.map((e) => [e.id, e]));
+  let changed = false;
   for (const p of past) {
     const id = entryId(account.id, p);
-    if (have.has(id)) continue;
-    have.add(id);
-    const returnedAt = p.returnDate ?? (p.dueDate && p.dueDate < todayIso ? p.dueDate : null) ?? p.loanDate ?? todayIso;
-    add.push({ id, accountId: account.id, site, title: p.title, library: p.library, loanDate: p.loanDate, dueDate: p.dueDate, returnedAt, seenAt: todayIso });
+    const old = have.get(id);
+    if (old) {
+      if (old.returnedAt && p.returnDate && old.returnedAt !== p.returnDate) {
+        have.set(id, { ...old, returnedAt: p.returnDate });
+        changed = true;
+      }
+      continue;
+    }
+    const returnedAt = p.returnDate ?? todayIso;
+    have.set(id, { id, accountId: account.id, site, title: p.title, library: p.library, loanDate: p.loanDate, dueDate: p.dueDate, returnedAt, seenAt: todayIso });
   }
-  return add.length ? [...prev, ...add] : prev;
+  return changed || have.size > prev.length ? [...have.values()] : prev;
 }
 
 export function historyState(e: HistoryEntry, todayIso: string): HistoryState {

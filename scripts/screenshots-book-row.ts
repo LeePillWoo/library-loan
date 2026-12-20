@@ -75,7 +75,7 @@ await sheetShot('b2-schedule-bookinfo');
 await page.keyboard.press('Escape');
 
 // 2) 가족 대출 이력: 표지(없으면 콩이)·제목을 누르면 책 정보
-await page.goto(`${BASE}/#records`);
+await page.goto(`${BASE}/#history`);
 await page.waitForSelector('[data-act="loan-history"]');
 await page.locator('[data-act="loan-history"]').click();
 await sheetShot('b3-history');

@@ -70,7 +70,7 @@ await page.waitForTimeout(400);
 await page.screenshot({ path: `${OUT}/412x915-70-schedule.png` });
 await page.screenshot({ path: `${OUT}/412x915-71-schedule-full.png`, fullPage: true });
 
-await page.goto(`${BASE}/#records`);
+await page.goto(`${BASE}/#history`);
 await page.waitForSelector('[data-act="loan-history"]');
 await page.locator('[data-act="loan-history"]').scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${OUT}/412x915-72-history-entry.png` });
