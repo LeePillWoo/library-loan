@@ -2212,13 +2212,17 @@ async function refreshAccount(id: string, quiet = false) {
   render();
 }
 
-/** 가족 대출 이력을 홈페이지 '대출이력' 첫 쪽으로 처음 한 번 채운다 (계정마다, 실패해도 다시 묻지 않음 → 요청 최소) */
+/** 가족 대출 이력을 홈페이지 '대출이력' 첫 쪽으로 처음 한 번 채운다 (계정마다, 실패하면 다음 실행 때 재시도) */
+const historyAttempts = new Set<string>();
 async function seedHistoryOnce(acc: LibraryAccount) {
-  if (!isNative() || repo.historySeeded().includes(acc.id)) return;
-  repo.markHistorySeeded(acc.id);
+  const key = acc.id;
+  if (!isNative() || historyAttempts.has(key) || repo.historySeeded().includes(key)) return;
+  historyAttempts.add(key);
   try {
     const past = await withSession(acc, () => readLoanHistory(acc));
-    if (past?.length) {
+    if (past === null) return;
+    repo.markHistorySeeded(key);
+    if (past.length) {
       repo.saveLoanHistory(seedLoanHistory(repo.loanHistory(), acc, past, today()));
       render();
     }

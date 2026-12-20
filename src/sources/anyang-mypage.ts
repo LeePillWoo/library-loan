@@ -46,8 +46,10 @@ export function loginEvidence(html: string): { state: 'in' | 'out' | 'unknown'; 
 }
 
 /** 목록 화면을 읽을 수 있었는지: 줄이 있거나 '없습니다' 안내가 있으면 읽은 것 */
-export function listReadable(html: string): boolean {
-  if (parseRows(html).length) return true;
+export function listReadable(html: string, count = parseRows(html).length): boolean {
+  if (count) return true;
+  const total = text(html).match(/(?:대출\s*중인\s*도서|대출\s*이력|예약(?:\s*중인)?\s*도서|예약\s*현황)\s*[:：]?\s*([\d,]+)\s*건/);
+  if (total) return Number(total[1]!.replaceAll(',', '')) === 0;
   return /(내역|자료|목록|정보|도서)(이|가)?\s*없습니다|조회된\s*(자료|내역|결과)가\s*없|검색\s*결과가\s*없/.test(text(html));
 }
 
@@ -109,11 +111,52 @@ export function alerts(html: string): string[] {
 
 export type Row = Record<string, string> & { _html: string };
 
+// 두 사이트의 board.css: .article-list > li 안에 제목, 상세 목록, 상태·버튼.
+// 안쪽 li와 바깥 책을 구분해야 옆 책의 연장·취소 버튼을 가져오지 않는다.
+function articleRows(html: string): Row[] {
+  const rows: Row[] = [];
+  const body = html.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  let depth = 0;
+  let start = -1;
+  for (const tag of body.matchAll(/<(\/?)(ul|ol|li)\b[^>]*>/gi)) {
+    const closing = !!tag[1];
+    if (tag[2]!.toLowerCase() !== 'li') {
+      if (depth) depth += closing ? -1 : 1;
+      else if (!closing && /\bclass\s*=\s*["'][^"']*\barticle-list\b/i.test(tag[0])) depth = 1;
+      if (!depth) start = -1;
+      continue;
+    }
+    if (depth !== 1) continue;
+    if (!closing) {
+      start = tag.index!;
+      continue;
+    }
+    if (start < 0) continue;
+    const item = body.slice(start, tag.index! + tag[0].length);
+    start = -1;
+    const row: Row = { _html: item };
+    const title = item.match(/<(\w+)\b[^>]*class=["'](?:[^"']*\s)?(?:title|tit|book_name|subject)(?:\s[^"']*)?["'][^>]*>([\s\S]*?)<\/\1>/i)?.[2];
+    const fields = text(item.replace(/<\/(?:li|p|div|dd)>|<br\s*\/?>/gi, ' ▏ '));
+    const labels = /(?:^|\s)(서명|저자|발행처|도서관|소장도서관|자료실|등록번호|대출일|반납예정일|반납일|예약일|신청일|예약상태|상태|수령기한|예약만기일|대출가능기한)\s*[:：]\s*/g;
+    const matches = [...fields.matchAll(labels)];
+    matches.forEach((m, i) => {
+      row[m[1]!] = fields.slice(m.index! + m[0].length, matches[i + 1]?.index).split('▏', 1)[0]!.trim();
+    });
+    const state = item.match(/<(\w+)\b[^>]*class=["'](?:state|status-txt|status)\b[^"']*["'][^>]*>([\s\S]*?)<\/\1>/i)?.[2];
+    if (state) row['상태'] ??= text(state);
+    if (title) row['서명'] = text(title).replace(/^서명\s*[:：]\s*/, '');
+    if (row['서명'] && (row['대출일'] || row['반납예정일'] || row['예약일'] || row['신청일'] || row['도서관'])) rows.push(row);
+  }
+  return rows;
+}
+
 /**
  * 표(<table>) 또는 목록(<li><span>항목</span> : 값</li>) → 행 목록.
  * 표: 머리글(th) 이름을 키로. 칸이 하나뿐인 행("조회된 자료가 없습니다")은 버린다.
  */
 export function parseRows(html: string): Row[] {
+  const cards = articleRows(html);
+  if (cards.length) return cards;
   const rows: Row[] = [];
   for (const t of html.matchAll(/<table[\s\S]*?<\/table>/g)) {
     const table = t[0];

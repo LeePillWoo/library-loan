@@ -108,7 +108,7 @@ export function applyMerge(repo: Repo, store: KeyValueStore, steps: MergeStep[])
       repo.saveLoanHistory(hist);
       store.set('apply-log', repo.applyLog().map((l) => (l.accountId === drop ? { ...l, accountId: keep } : l)));
       const seeded = repo.historySeeded();
-      if (seeded.includes(drop)) store.set('loan-history-seeded', [...new Set(seeded.map((x) => (x === drop ? keep : x)))]);
+      if (seeded.includes(drop)) store.set('loan-history-seeded-v2', [...new Set(seeded.map((x) => (x === drop ? keep : x)))]);
       const s = repo.settings();
       const autoApply = { ...s.autoApply };
       if (autoApply[drop] && !autoApply[keep]) autoApply[keep] = autoApply[drop]!;

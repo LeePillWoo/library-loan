@@ -21,7 +21,6 @@ import {
   firstOfEachName,
   isLoginRequired,
   listReadable,
-  listStructure,
   loginEvidence,
   maskNames,
   maskValue,
@@ -223,19 +222,21 @@ export async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: 
   if (opts.ajax) headers['X-Requested-With'] = 'XMLHttpRequest';
   if (opts.method === 'POST') headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
   const step = opts.step ?? 'page';
+  const shelf = step.startsWith('mypage:');
   let r;
   try {
     r = await nativeRequest({ url, method: opts.method ?? 'GET', headers, data: opts.data });
   } catch (e) {
-    debugNote({ step: stepName(step), path: safePath(url), status: null, kind: 'error', length: 0, messages: [(e as Error).message] });
+    debugNote({ step: stepName(step), path: safePath(url), status: null, kind: 'error', length: 0, messages: shelf ? [] : [(e as Error).message] });
     throw e;
   }
   const body = r.body;
+  if (shelf) return { status: r.status, url: r.url ?? url, body };
   const shape = describePage(step, r.url ?? url, r.status, body);
   if (opts.structureOnly) shape.messages = [];
   recentPages.push(shape);
   if (recentPages.length > 12) recentPages.shift();
-  if (step === 'apply-popup' || step.startsWith('mypage:') || debugOn) keepForm(stepName(step), body);
+  if (step === 'apply-popup' || debugOn) keepForm(stepName(step), body);
   let msgs = alerts(body).map(maskNames);
   if (shape.kind === 'json') msgs = shape.messages;
   else if (shape.kind === 'text' || (shape.kind === 'html' && body.length < 600 && !msgs.length)) msgs = [maskNames(text(body)).slice(0, 160)];
@@ -584,7 +585,6 @@ async function readMyLibraryNow(account: LibraryAccount, todayIso: string): Prom
       throw new SessionExpired();
     }
     if (ev.state === 'in') seenLoggedIn = true;
-    keepText(`목록 구조 ${page}`, listStructure(r.body).join('\n'));
     return r.body;
   };
   const loansHtml = await get(ANYANG_MYPAGE.loans);
@@ -598,17 +598,20 @@ async function readMyLibraryNow(account: LibraryAccount, todayIso: string): Prom
     throw new SessionExpired();
   }
   const unreadable: Array<'loans' | 'interloans' | 'reservations'> = [];
-  if (!listReadable(loansHtml)) unreadable.push('loans');
+  const loans = parseLoans(loansHtml, todayIso);
+  const reservations = parseReservations(reservationHtml);
+  debugDecision(`대출 ${loans.length}건, 예약 ${reservations.length}건`);
+  if (!listReadable(loansHtml, loans.length)) unreadable.push('loans');
   if (!listReadable(interloanHtml)) unreadable.push('interloans');
-  if (!listReadable(reservationHtml)) unreadable.push('reservations');
+  if (!listReadable(reservationHtml, reservations.length)) unreadable.push('reservations');
   if (unreadable.length) debugDecision(`목록을 못 읽음: ${unreadable.join(', ')}`);
   const member = parseMemberState(infoHtml + loansHtml);
   const result = {
     status: {
       fetchedAt: new Date().toISOString(),
-      loans: parseLoans(loansHtml, todayIso),
+      loans,
       interloans: parseInterloans(interloanHtml),
-      reservations: parseReservations(reservationHtml),
+      reservations,
       suspendedUntil: member.suspendedUntil,
       notes: member.notes,
       unreadable,
@@ -646,7 +649,7 @@ export const openMyInfoInApp = (account: LibraryAccount) => openInApp(account, s
 
 /**
  * 홈페이지 '대출이력' 화면 첫 쪽 (지난 대출). 가족 대출 이력을 처음 채울 때 계정마다 한 번만 부른다.
- * 실제 화면 구조를 아직 모름: 디버그 기록에 '목록 구조'(머리글·칸 수)만 남기고 값은 남기지 않는다. 못 읽으면 null.
+ * 로그인 화면과 읽기 실패는 null, 확인된 빈 목록은 []로 구분한다.
  */
 async function readLoanHistoryNow(account: LibraryAccount): Promise<PastLoan[] | null> {
   const uw = siteOf(account) === 'uiwang';
@@ -658,12 +661,11 @@ async function readLoanHistoryNow(account: LibraryAccount): Promise<PastLoan[] |
     debugDecision('대출이력: 로그인이 풀려 못 읽음');
     return null;
   }
-  keepText(`${uw ? '의왕 ' : ''}목록 구조 loanHistoryList.do`, listStructure(r.body).join('\n'));
-  if (!listReadable(r.body)) {
-    debugDecision('대출이력: 목록을 못 읽음 (화면 구조가 다름, 디버그 기록의 목록 구조 참고)');
+  const list = parseLoanHistory(r.body);
+  if (!listReadable(r.body, list.length)) {
+    debugDecision('대출이력: 목록을 못 읽음');
     return null;
   }
-  const list = parseLoanHistory(r.body);
   debugDecision(`대출이력: ${list.length}권 읽음`);
   return list;
 }
@@ -859,7 +861,6 @@ async function readUiwangLibrary(account: LibraryAccount, todayIso: string): Pro
       throw new SessionExpired();
     }
     if (ev.state === 'in') seenLoggedIn = true;
-    keepText(`의왕 목록 구조 ${page}`, listStructure(r.body).join('\n'));
     return r.body;
   };
   const loansHtml = await get(UW_PAGES.loans);
@@ -870,14 +871,18 @@ async function readUiwangLibrary(account: LibraryAccount, todayIso: string): Pro
     throw new SessionExpired();
   }
   const unreadable: Array<'loans' | 'interloans' | 'reservations'> = [];
-  if (!listReadable(loansHtml)) unreadable.push('loans');
-  if (!listReadable(reservationHtml)) unreadable.push('reservations');
+  const loans = parseLoans(loansHtml, todayIso);
+  const reservations = parseReservations(reservationHtml);
+  debugDecision(`대출 ${loans.length}건, 예약 ${reservations.length}건`);
+  if (!listReadable(loansHtml, loans.length)) unreadable.push('loans');
+  if (!listReadable(reservationHtml, reservations.length)) unreadable.push('reservations');
+  if (unreadable.length) debugDecision('의왕 목록 해석 실패 ' + unreadable.join(', '));
   const member = parseMemberState(infoHtml + loansHtml);
   const status: MyLibraryStatus = {
     fetchedAt: new Date().toISOString(),
-    loans: parseLoans(loansHtml, todayIso),
+    loans,
     interloans: [],
-    reservations: parseReservations(reservationHtml),
+    reservations,
     suspendedUntil: member.suspendedUntil,
     notes: member.notes,
     unreadable,
