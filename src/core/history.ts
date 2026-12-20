@@ -48,6 +48,7 @@ export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAcco
       accountId: account.id,
       site,
       title: l.title,
+      ...(l.isbn13 && { isbn13: l.isbn13 }),
       library: l.library,
       loanDate: l.loanDate,
       dueDate: l.dueDate,

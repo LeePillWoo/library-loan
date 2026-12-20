@@ -301,6 +301,16 @@ export class Repo {
   loanHistory(): HistoryEntry[] {
     return this.store.get<HistoryEntry[]>('loan-history') ?? [];
   }
+  rememberLoanCover(title: string, isbn: string | undefined, cover: string) {
+    const list = this.loanHistory();
+    let changed = false;
+    for (const e of list) {
+      if (e.cover || e.title !== title || (isbn && e.isbn13 && e.isbn13 !== isbn)) continue;
+      e.cover = cover;
+      changed = true;
+    }
+    if (changed) this.store.set('loan-history', list);
+  }
   saveLoanHistory(list: HistoryEntry[]) {
     // 사이트 목록에 없는 서지 정보는 기기에 있는 책에서만 보충한다.
     const books = new Map<string, Pick<HistoryEntry, 'authors' | 'isbn13' | 'cover'>>();
@@ -379,7 +389,18 @@ export class Repo {
     if (current.length !== saved.length) this.store.set('notices', current);
     return current;
   }
+  private noticeId(n: Notice) {
+    return JSON.stringify([n.target, n.key, n.title, n.text]);
+  }
+  dismissNotice(n: Notice) {
+    const id = this.noticeId(n);
+    const previous = this.store.get<string[]>('dismissed-notices') ?? [];
+    this.store.set('dismissed-notices', [id, ...previous].slice(0, 180));
+    this.store.set('notices', this.notices().filter((item) => this.noticeId(item) !== id));
+  }
   addNotices(list: Notice[]) {
+    const dismissed = new Set(this.store.get<string[]>('dismissed-notices') ?? []);
+    list = list.filter((n) => !dismissed.has(this.noticeId(n)));
     if (list.length) this.store.set('notices', this.currentNotices([...list, ...this.notices()]).slice(0, 60));
   }
   markNoticesRead() {

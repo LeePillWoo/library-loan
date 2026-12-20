@@ -1,3 +1,4 @@
+import { toIsbn13 } from '../core/urls.ts';
 // 안양시 도서관 로그인 후 화면(내 서재) 파서. 순수 함수 — 폰(APK)에서 세션으로 받아 온 HTML 을 읽는다.
 // 실제 계정 화면은 저장소에 없다(개인정보). 화면 구조를 모르므로 "머리글 → 값" 으로 표·목록을 일반적으로 읽고,
 // 머리글 이름으로 칸을 찾는다. 사이트가 바뀌면 tests/fixtures/mypage-*.html (가짜 이름·번호)을 실제 구조에 맞춰 고친다.
@@ -137,7 +138,7 @@ function articleRows(html: string): Row[] {
     const row: Row = { _html: item };
     const title = item.match(/<(\w+)\b[^>]*class=["'](?:[^"']*\s)?(?:title|tit|book_name|subject)(?:\s[^"']*)?["'][^>]*>([\s\S]*?)<\/\1>/i)?.[2];
     const fields = text(item.replace(/<\/(?:li|p|div|dd)>|<br\s*\/?>/gi, ' ▏ '));
-    const labels = /(?:^|\s)(서명|저자|발행처|도서관|소장도서관|자료실|등록번호|대출일|반납예정일|반납일|예약일|신청일|예약상태|상태|수령기한|예약만기일|대출가능기한)\s*[:：]\s*/g;
+    const labels = /(?:^|\s)(서명|저자|발행처|도서관|소장도서관|자료실|등록번호|ISBN(?:13)?|반납연기|대출일|반납예정일|반납일|예약일|신청일|예약상태|상태|수령기한|예약만기일|대출가능기한)\s*[:：]\s*/g;
     const matches = [...fields.matchAll(labels)];
     matches.forEach((m, i) => {
       row[m[1]!] = fields.slice(m.index! + m[0].length, matches[i + 1]?.index).split('▏', 1)[0]!.trim();
@@ -198,6 +199,9 @@ export function pick(row: Row, ...patterns: RegExp[]): string | null {
 export const TITLE = /서명|도서명|자료명|제목|서지/;
 
 export interface LoanItem {
+  isbn13?: string;
+  regNo?: string;
+  renewReason?: string;
   title: string;
   library: string | null;
   loanDate: string | null;
@@ -211,6 +215,9 @@ export function parseLoans(html: string, todayIso: string): LoanItem[] {
   return parseRows(html)
     .map((r) => {
       const dueDate = dotDate(pick(r, /반납예정|반납기한|반납일/));
+      const isbn13 = toIsbn13(pick(r, /^ISBN/i) ?? '');
+      const regNo = pick(r, /^등록번호$/)?.match(/^[A-Za-z0-9-]{4,24}$/)?.[0];
+      const reason = [pick(r, /반납연기|연장/), pick(r, /상태/)].find((v) => v && /불가|할 수 없|이미|연장완료|연기완료|예약자/.test(v));
       const overdueCell = pick(r, /연체/);
       const fromCell = Number(overdueCell?.match(/(\d+)\s*일?/)?.[1] ?? 0);
       const fromDate = dueDate && dueDate < todayIso ? daysBetween(dueDate, todayIso) : 0;
@@ -219,6 +226,9 @@ export function parseLoans(html: string, todayIso: string): LoanItem[] {
         library: pick(r, /소장|대출관|도서관/),
         loanDate: dotDate(pick(r, /대출일/)),
         dueDate,
+        ...(isbn13 && { isbn13 }),
+        ...(regNo && { regNo }),
+        ...(reason && { renewReason: reason }),
         overdueDays: Math.max(fromCell, fromDate),
         status: pick(r, /상태/),
       };
