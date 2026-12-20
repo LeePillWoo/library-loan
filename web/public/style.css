@@ -344,8 +344,6 @@ li:nth-child(3n) .bk-cover, .bk-cover.coral { --spine: #f78f79; background: var(
 .figures > div > small { font-size: 0.75rem; color: var(--muted); }
 .block-line { color: var(--late); background: var(--late-weak); border-radius: 8px; padding: 8px 12px; font-size: 0.875rem; margin: 8px 0; }
 .warn-line { color: var(--busy); background: var(--busy-weak); border-radius: 8px; padding: 8px 12px; font-size: 0.875rem; margin: 8px 0; display: block; }
-.add-account { display: flex; gap: 8px; margin: 16px 0; }
-.add-account .btn { flex: none; }
 .stepper { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .stepper > span { flex: 1; font-weight: 500; }
 .stepper b { min-width: 2ch; text-align: center; font-size: 1.25rem; font-weight: 500; }
@@ -555,8 +553,8 @@ input::placeholder, textarea::placeholder { color: #687773; opacity: 1; font-wei
 .rows, .record { grid-template-columns: minmax(0, 1fr); }
 @container (max-width: 17rem) {
   .tiles, .field.inline, .confirm > div { grid-template-columns: minmax(0, 1fr); }
-  .item, .row-between, .add-account, .add-form .row, .auto-login { flex-wrap: wrap; }
-  .add-form .field, .add-account input { flex-basis: 100%; justify-content: flex-end; }
+  .item, .row-between, .add-form .row, .auto-login { flex-wrap: wrap; }
+  .add-form .field { flex-basis: 100%; justify-content: flex-end; }
   .lib { flex-wrap: wrap; }
   .fig { grid-template-columns: 1fr 1fr; align-items: center; }
   .big-figures { grid-template-columns: 1fr; }

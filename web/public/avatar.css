@@ -4,7 +4,6 @@
   font-size:calc(var(--diam)*.5); color:#36534b; font-weight:700; margin-inline-end:5px;
 }
 .family-face svg { width:100%; height:100%; }
-.add-account { flex-wrap:wrap; }
 .family-picker { flex:1 0 100%; min-width:0; padding:8px 0; font-size:14px; }
 .family-picker summary { cursor:pointer; color:#16755e; font-weight:700; padding:4px 0; }
 .family-picker select { margin:6px 0; width:100%; }
