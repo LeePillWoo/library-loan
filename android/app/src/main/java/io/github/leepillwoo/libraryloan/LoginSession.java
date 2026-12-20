@@ -38,7 +38,7 @@ final class LoginSession {
     private static final String SSO_LOGIN_VIEW = "https://newsso.anyang.go.kr/sso/usr/login/view";
 
     interface Callback {
-        void done(boolean ok, String reason, @Nullable String message);
+        void done(boolean ok, String reason, @Nullable String message, String steps);
     }
 
     private final Context ctx;
@@ -56,8 +56,8 @@ final class LoginSession {
     private boolean done = false;
     private boolean uiwang = false;
     private int waits = 0;
-    /** 의왕: 로그인 버튼(fnLoginProc)을 눌렀나, 그 뒤 처리 화면(memberLoginProc.do)으로 넘어갔나 */
-    private boolean submitted = false;
+    /** 의왕은 처리 화면 이후 내 서재 확인을 한 번만 한다. */
+    private boolean verifying = false;
     private boolean procSeen = false;
     /** 지나간 화면 경로 (진단용, 호스트·쿼리 없이 마지막 조각만) */
     private final List<String> trail = new ArrayList<>();
@@ -162,14 +162,28 @@ final class LoginSession {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                if (url != null && url.contains("memberLoginProc.do")) procSeen = true;
+                if (uiwang && url != null && url.startsWith(UW_HOST) && "memberLoginProc.do".equals(Uri.parse(url).getLastPathSegment())) {
+                    procSeen = true;
+                    step("처리 시작");
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (uiwang && request.isForMainFrame()) finish(false, "site_error", null);
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                if (uiwang && request.isForMainFrame()) finish(false, "site_error", "HTTP " + response.getStatusCode());
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (done || url == null) return;
-                note(url);
-                if (attempts > 0 && isPwChangeUrl(url)) {
+                if (uiwang && !url.equals(view.getUrl())) return;
+                if (!uiwang) note(url);
+                if ((attempts > 0 || procSeen) && isPwChangeUrl(url)) {
                     // 비밀번호 정기 변경 화면으로 넘어감 → 사람이 바꿔야 한다 (그 화면 주소를 돌려줘 앱 안 브라우저로 연다)
                     finish(false, "password_change", pageAddress(url));
                     return;
@@ -209,13 +223,18 @@ final class LoginSession {
             @Override
             public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
                 result.confirm();
-                if (attempts == 0) return true;
+                if (uiwang && verifying && message != null && message.contains("로그인 후")) {
+                    finish(false, "not_logged_in", null);
+                    return true;
+                }
+                if (attempts == 0 && !procSeen) return true;
                 // 비밀번호 정기 변경 안내는 로그인이 된 뒤에도 뜬다 → 기억만 하고 다음 화면을 본다
                 if (message != null && PW_CHANGE_TEXT.matcher(message).find()) {
                     pwNotice = message;
                     return true;
                 }
                 // 로그인 버튼을 누른 뒤 뜬 알림창 = 아이디·비밀번호 오류 등
+                step("알림");
                 finish(false, "alert", message);
                 return true;
             }
@@ -228,9 +247,13 @@ final class LoginSession {
                 return true;
             }
         });
-        handler.postDelayed(() -> finish(false, "timeout", "경로 " + String.join(">", trail)), 30000);
+        handler.postDelayed(() -> {
+            if (uiwang) finish(false, "site_timeout", attempts == 0 && !procSeen ? "로그인 화면" : "로그인 결과");
+            else finish(false, "timeout", "경로 " + String.join(">", trail));
+        }, 30000);
         if (dialog != null) dialog.show();
         web.loadUrl(startUrl);
+        step("화면 요청");
     }
 
     /** 로그인 뒤 돌아온 화면에 로그아웃 표시가 있으면 성공 */
@@ -243,45 +266,79 @@ final class LoginSession {
                 if ("\"in\"".equals(r)) finish(true, "ok", pwNotice != null ? "pw_notice: " + pwNotice : null);
                 else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
                 // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
+                else if (uiwang) finish(false, "not_logged_in", null);
                 else finish(true, "ok", "unverified");
             });
     }
 
-    /**
-     * 의왕: 로그인 화면(memberLogin.do)에서 아이디·비밀번호를 넣고 홈페이지의 fnLoginProc() 를 부른다.
-     * - 같은 로그인 화면의 onPageFinished 가 두 번 오는 일이 있다 → 버튼을 누르기 전·처리 화면을 보기 전이면 실패로 보지 않는다.
-     * - 처리 화면(memberLoginProc.do)이 성공 뒤 history.back() 으로 로그인 화면에 돌려보낼 수 있다
-     *   → 돌아온 로그인 화면에 로그아웃 표시가 있으면 성공, 없으면 화면 문구로 이유를 찾아 실패.
-     */
+    // 이동 중 다른 문서에 입력하지 않도록 실제 문서의 출처와 경로도 확인한다.
+    private static final String UW_SUBMIT = """
+        (function(id, pw) {
+            if (location.origin !== 'https://www.uwlib.or.kr' || !location.pathname.endsWith('/memberLogin.do')) return 'structure';
+            var f = document.loginForm || document.getElementById('loginForm');
+            if (!f || !f.userId || !f.password || typeof fnLoginProc !== 'function')
+                return 'structure';
+            f.userId.value = id;
+            f.password.value = pw;
+            fnLoginProc();
+            return 'ok';
+        })
+        """;
+
     private void onUiwangPage(WebView view, String url) {
-        if (!url.startsWith(UW_HOST)) return;
-        if (url.contains("memberLoginProc.do")) {
+        if (!url.startsWith(UW_HOST)) {
+            finish(false, "structure", null);
+            return;
+        }
+        String page = Uri.parse(url).getLastPathSegment();
+        if ("memberLoginProc.do".equals(page)) {
             procSeen = true;
-            // 로그인 처리 중 (다음 화면을 기다림)
-            return;
-        }
-        if (url.contains("memberLogin.do")) {
-            if (loginId == null) {
-                finish(false, "need_password", null);
-            } else if (!submitted) {
-                if (attempts > 0) return; // 채우는 중에 같은 화면이 한 번 더 끝남
+            step("처리 완료");
+            // 처리 화면에서 이동이 없으면 같은 WebView 쿠키로 내 서재를 한 번만 확인한다.
+            handler.postDelayed(() -> {
+                if (!done && url.equals(view.getUrl())) verifyUiwang();
+            }, 1500);
+        } else if ("memberLogin.do".equals(page)) {
+            step("로그인 화면");
+            if (verifying) finish(false, "not_logged_in", null);
+            else if (procSeen) verifyUiwang();
+            else if (attempts == 0) {
+                if (loginId == null) {
+                    finish(false, "need_password", null);
+                    return;
+                }
                 attempts++;
-                String js =
-                    "(function(){var f=document.loginForm||document.getElementById('loginForm');var i=document.getElementById('userId')||(f&&f.userId),p=document.getElementById('password')||(f&&f.password);" +
-                    "if(!f||!i||!p)return 'nofield';i.value=" + JSONObject.quote(loginId) + ";p.value=" + JSONObject.quote(password) + ";" +
-                    "if(typeof fnLoginProc==='function'){fnLoginProc();return 'ok';}return 'nofn';})()";
-                view.evaluateJavascript(js, r -> {
-                    if (r != null && r.contains("ok")) submitted = true;
-                    else finish(false, "structure", r);
+                String args = JSONObject.quote(loginId) + "," + JSONObject.quote(password);
+                view.evaluateJavascript(UW_SUBMIT + "(" + args + ")", r -> {
+                    if (done || procSeen) return;
+                    if (!"ok".equals(jsString(r))) {
+                        finish(false, "structure", null);
+                        return;
+                    }
+                    step("제출");
+                    // 처리가 시작되지 않은 채 같은 화면에 머물면 다음 페이지 이벤트 없이 확인한다.
+                    handler.postDelayed(() -> {
+                        if (!done && !procSeen && url.equals(view.getUrl())) verifyUiwang();
+                    }, 4000);
                 });
-            } else if (procSeen) {
-                // 처리 화면을 지나 로그인 화면으로 돌아옴: 로그인이 됐는지 화면으로 판단
-                afterLoginPage(view);
+                // 콜백이 유실되거나 처리 화면 로드가 멎어도 제출은 반복하지 않는다.
+                handler.postDelayed(this::verifyUiwang, 15000);
             }
-            // 버튼은 눌렀는데 처리 화면을 아직 못 봄 → 같은 화면이 한 번 더 끝난 것. 기다린다 (30초 제한)
-            return;
+        } else {
+            step("로그인 확인");
+            checkLoggedIn(view);
         }
-        if (url.contains("/mypage/") || attempts > 0 || !url.startsWith(startUrl.split("\\?")[0])) checkLoggedIn(view);
+    }
+
+    private void verifyUiwang() {
+        if (done || verifying) return;
+        verifying = true;
+        step("내 서재 확인");
+        web.loadUrl(UW_HOST + "jungang/program/mypage/myInfo.do");
+    }
+
+    private void step(String label) {
+        if (uiwang && trail.size() < 10 && (trail.isEmpty() || !label.equals(trail.get(trail.size() - 1)))) trail.add(label);
     }
 
     /** 로그인 처리 뒤 다시 로그인 화면: 로그아웃 표시가 있으면 성공, 없으면 화면 문구(비밀번호·보안문자·변경 안내)를 이유로 실패 */
@@ -384,6 +441,6 @@ final class LoginSession {
         done = true;
         if (running == this) running = null;
         String m = message == null ? null : (message.length() > 120 ? message.substring(0, 120) : message);
-        cb.done(ok, reason, m);
+        cb.done(ok, reason, m, uiwang ? String.join(" → ", trail) : "");
     }
 }
