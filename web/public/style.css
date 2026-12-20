@@ -1000,6 +1000,8 @@ details.mcard-lib:not([open]) { padding-bottom: 4px; }
 .mcard.land.web .mcard-code svg { position: absolute; left: 50%; top: 50%; width: calc(100dvh - var(--sat) - 246px); height: calc(100vw - 48px); transform: translate(-50%, -50%) rotate(90deg); }
 .hero-tools { display: flex; align-items: center; gap: 8px; }
 .sync-line { margin: -4px 0 12px; }
+.sync-line .icon-btn { flex: none; margin: -8px -8px -8px 0; border: 0; background: transparent; }
+.sync-line .i { width: 28px; height: 28px; padding: 4px; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); }
 .page-head .card-entry { flex: none; background: #ffffffcc; border-color: transparent; color: var(--main-ink); display: inline-flex; align-items: center; gap: 6px; }
 
 /* 학원 카드 [MSC | 퍼플] */
