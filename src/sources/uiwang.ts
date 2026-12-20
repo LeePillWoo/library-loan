@@ -1,3 +1,4 @@
+import { toIsbn13 } from '../core/urls.ts';
 // 의왕시 도서관 홈페이지 (www.uwlib.or.kr) 통합검색 — 로그인 없이 권별 상태·반납예정일이 목록에 바로 나온다.
 // ISBN 검색은 0건이라 제목으로 찾고, 결과에서 같은 책만 고른다.
 import { dotDate, normTitle, text } from './html.ts';
@@ -63,7 +64,7 @@ export function parseUiwangSearch(html: string): { total: number; items: UiwangC
       statusText,
       dueDate: dotDate(extra.match(/반납예정일\s*:\s*([\d.]+)/)?.[1]),
       reservations: extra.match(/예약\s*:\s*(\d+)명/) ? Number(extra.match(/예약\s*:\s*(\d+)명/)![1]) : null,
-      isbn13: li.match(/fnCollectionBookList\([^)]*'(\d{13})'/)?.[1] ?? null,
+      isbn13: toIsbn13(parseUwRef(li)?.isbn ?? li.match(/fnCollectionBookList\([^)]*'(\d{13}|\d{9}[\dX])'/)?.[1] ?? ''),
       ref: parseUwRef(li),
       callNo,
       cover: parseCover(li),
@@ -81,7 +82,7 @@ function parseCover(li: string): string | null {
 }
 
 /** fnSearchResultDetail('speciesKey','bookKey','BO') */
-function parseDetailRef(li: string): UiwangDetailRef | null {
+export function parseDetailRef(li: string): UiwangDetailRef | null {
   const m = li.match(/fnSearchResultDetail\(\s*'?(\d+)'?\s*,\s*'?(\d+)'?\s*,\s*'([A-Z]+)'\s*\)/);
   return m ? { speciesKey: m[1]!, bookKey: m[2]!, pubFormCode: m[3]! } : null;
 }
@@ -133,6 +134,13 @@ export function uiwangSearchUrl(title: string): string {
     searchWord: title.split(/\s:\s/)[0]!.trim(),
   });
   return `${URL_BASE}?${params}`;
+}
+
+export function detailBook(html: string) {
+  return {
+    isbn13: toIsbn13(text(html).replace(/(\d)-(?=[\dX])/gi, '$1').match(/ISBN\s*:?\s*(97[89]\d{10}|\d{9}[\dX])/i)?.[1] ?? ''),
+    cover: parseCover(html),
+  };
 }
 
 export function uiwangClient(fetchFn: FetchFn = politeFetch) {

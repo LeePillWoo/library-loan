@@ -96,9 +96,17 @@ export function createApp(opts: { gzip?: boolean } = {}) {
   /** 표지 (목록에 표지가 없는 책): 안양 검색 결과 → 의왕 목록 → Open Library. 출처를 같이 준다 */
   app.get('/api/cover', async (c) => {
     const isbn = toIsbn13(clip(c.req.query('isbn'), 20).replace(/-/g, ''));
-    if (!isbn) return c.json({ error: 'ISBN 을 넣어 주세요' }, 400);
-    c.header('Cache-Control', 'public, max-age=604800');
-    return c.json(await bookCover(c.env, isbn, clip(c.req.query('title'), LIMITS.title) || null));
+    const title = clip(c.req.query('title'), LIMITS.title);
+    if (!isbn && (!title || c.req.query('isbn'))) return c.json({ error: 'ISBN 또는 제목을 넣어 주세요' }, 400);
+    const ref = c.req.query('detail')?.match(/^(\d{1,20}):(\d{1,20}):([A-Z]{1,4})$/);
+    const result = await bookCover(c.env, isbn ?? '', title, undefined, {
+      author: clip(c.req.query('author'), LIMITS.author),
+      regNo: c.req.query('reg')?.match(/^[a-zA-Z0-9-]{4,24}$/)?.[0],
+      detail: ref ? { speciesKey: ref[1]!, bookKey: ref[2]!, pubFormCode: ref[3]! } : undefined,
+      skipHost: clip(c.req.query('skip'), 255),
+    });
+    c.header('Cache-Control', result.url ? 'public, max-age=604800' : 'public, max-age=60');
+    return c.json(result);
   });
 
   /** 도서관 정보 자동 갱신 결과 (운영 시간·휴관 달력·임시 휴관·공지). cron 이 KV 에 넣어 둔 것을 줄여서 */

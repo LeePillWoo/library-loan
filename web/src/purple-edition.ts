@@ -35,7 +35,6 @@ export function bindEditionLinks(ctx: BatchCtx, view: HTMLElement) {
   });
 }
 
-const cover = (ctx: BatchCtx, src: string | null | undefined) => bookCover(src, ctx.esc, 'md');
 
 export function openEditionChoice(ctx: BatchCtx, kplbn: string) {
   const e = entryOf(ctx, kplbn);
@@ -51,7 +50,7 @@ export function openEditionChoice(ctx: BatchCtx, kplbn: string) {
     const c = similarCard(s);
     const chip = similarChip(seen.get(isbn));
     return `<li><button type="button" class="bcand psim-cand ${isbn === cur ? 'on' : ''}" data-pe="one" data-isbn="${esc(isbn)}">
-      ${cover(ctx, s.thumbnail)}
+      ${bookCover(s.thumbnail, esc, 'md', { ref: s })}
       <span>
         <b>${esc(c.title)}${c.vol ? ` <span class="vol">${esc(c.vol)}</span>` : ''}</b>
         ${c.author ? `<small>${esc(c.author)}</small>` : ''}
@@ -60,7 +59,7 @@ export function openEditionChoice(ctx: BatchCtx, kplbn: string) {
       </span></button></li>`;
   };
   ctx.openSheet(`<h2>판 고르기</h2>
-    <div class="psim-orig">${cover(ctx, e.book.cover)}<span class="psim-orig-text"><small class="psim-label">퍼플 책</small><b>${esc(e.book.title)}</b>${e.book.author ? `<small>${esc(e.book.author)}</small>` : ''}${e.book.wordCount ? `<span class="bbadges"><span class="tag">${wcLabel(e.book.wordCount)}</span></span>` : ''}</span></div>
+    <div class="psim-orig">${bookCover(e.book.cover, esc, 'md', { ref: { title: e.book.title, authors: e.book.author ? [e.book.author] : [] } })}<span class="psim-orig-text"><small class="psim-label">퍼플 책</small><b>${esc(e.book.title)}</b>${e.book.author ? `<small>${esc(e.book.author)}</small>` : ''}${e.book.wordCount ? `<span class="bbadges"><span class="tag">${wcLabel(e.book.wordCount)}</span></span>` : ''}</span></div>
     <p class="meta">도서관에 이 책이 ${eds.length}가지 판으로 있어요. 학원에서 말한 판이 있으면 그 판만, 아니면 '판 상관없음'으로 모든 판의 소장을 같이 봐요</p>
     <ul class="bcands" id="ped-list">${eds.map((s) => card(s.isbn13)).join('')}</ul>
     <div class="stack"><button type="button" class="btn ${match.edition === 'any' ? 'primary' : ''}" data-pe="any">판 상관없음 (모든 판 합쳐 보기)</button></div>

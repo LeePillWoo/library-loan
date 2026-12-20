@@ -4,7 +4,7 @@
 // 값 고르기는 src/core/bookinfo.ts(순수 함수), 실제 신청은 main.ts 의 기존 확인 화면(사용자가 '신청'을 눌러야 보냄).
 // 다른 기능이 버튼 동작을 바꾸려면 bookInfoHooks 에 함수를 넣는다 (없으면 main.ts 가 준 기본 동작).
 import { actionLabel, bookActions, minorLabel, pubLine, statusRows, type BookAction, type BookActionKind, type StatusRow } from '../../src/core/bookinfo.ts';
-import { titleKey } from '../../src/core/account.ts';
+import { sameTitle } from '../../src/core/cover-title.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Availability } from './api.ts';
@@ -46,7 +46,7 @@ export interface BookInfoCtx {
   /** 키 없이 책 소개 (서버 /api/bookintro: 안양시립도서관 책소개). 없으면 소개 칸에 홈페이지 링크만 */
   bookIntro?: (isbn13: string, title?: string | null) => Promise<{ description: string | null; source: string | null; url: string | null }>;
   /** 표지가 없을 때 (서버 /api/cover: 안양 → 의왕 → Open Library). 출처를 같이 */
-  bookCover?: (isbn13: string, title?: string | null) => Promise<{ url: string | null; source: string | null }>;
+  bookCover?: (isbn13: string, title?: string | null, ref?: BookRef) => Promise<{ url: string | null; source: string | null; isbn13?: string | null }>;
 }
 
 /** 책 소개 출처 (ISBN → 출처 이름·주소). 카카오 검색 소개는 '카카오 책 검색' */
@@ -86,10 +86,10 @@ const toCandidate = (b: BookRef): BookCandidate => ({
   description: b.description ?? null,
 });
 
-/** 검색 후보에서 같은 책 고르기: ISBN 있는 것 중 제목이 같은 것, 없으면 첫 번째 */
+/** 검색 후보에서 같은 책 고르기: ISBN 있는 것 중 제목·권차가 맞는 것만 */
 export function pickCandidate(title: string, cands: BookCandidate[]): BookCandidate | null {
   const withIsbn = cands.filter((c) => c.isbn13);
-  return withIsbn.find((c) => titleKey(c.title) === titleKey(title)) ?? withIsbn[0] ?? null;
+  return withIsbn.find((c) => sameTitle(title, c.title)) ?? null;
 }
 
 /** 시트 열기. ISBN 이 없으면 제목으로 한 번 찾아서 고른다 */
@@ -115,7 +115,8 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
   show(null, 'loading');
   try {
     if (!book.isbn13) {
-      const found = pickCandidate(book.title, await ctx.search(book.title));
+      const resolved = await ctx.bookCover?.('', book.title, ref).catch(() => null);
+      const found = resolved?.isbn13 ? { ...book, isbn13: resolved.isbn13, thumbnail: resolved.url } : pickCandidate(book.title, await ctx.search(book.title));
       if (!stillOpen(token)) return;
       if (!found) return show(null, 'notFound');
       // 내가 아는 값(표지 등)은 지키고 검색 값으로 채운다
@@ -133,7 +134,7 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
 
 /** 표지 (없거나 못 받으면 콩이, book-row.ts 와 같은 모양) */
 function coverHtml(b: BookCandidate, esc: BookInfoCtx['esc']): string {
-  return bookCover(b.thumbnail, esc, 'xl');
+  return bookCover(b.thumbnail, esc, 'xl', { ref: b });
 }
 
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;

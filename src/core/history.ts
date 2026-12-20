@@ -15,6 +15,8 @@ export interface HistoryEntry {
   title: string;
   isbn13?: string | null;
   authors?: string[];
+  regNo?: string;
+  detail?: LoanItem['detail'];
   cover?: string | null;
   library: string | null;
   loanDate: string | null;
@@ -48,6 +50,9 @@ export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAcco
       accountId: account.id,
       site,
       title: l.title,
+      ...(l.regNo && { regNo: l.regNo }),
+      ...(l.detail && { detail: l.detail }),
+      ...(l.authors && { authors: l.authors }),
       ...(l.isbn13 && { isbn13: l.isbn13 }),
       library: l.library,
       loanDate: l.loanDate,

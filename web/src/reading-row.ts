@@ -32,7 +32,7 @@ export function readingRow(i: ReadingItem, { esc, icon, today, needLine, reads }
   ].join('');
   return `<li class="reading-card${i.done ? ' done' : ''}" data-sort-id="${id}">
     <button class="item-main" data-ri="${choice ? 'choose' : 'info'}" data-id="${id}">
-      ${bookCover(i.cover, esc, 'md', { cls: 'read-cover', extra: `<span class="read-tick">${icon('check')}</span>` })}
+      ${bookCover(i.cover, esc, 'md', { ref: i, cls: 'read-cover', extra: `<span class="read-tick">${icon('check')}</span>` })}
       <span class="read-copy">
         <b>${title}</b>
         ${i.authors?.length ? `<span>${esc(i.authors.join(', '))}</span>` : ''}

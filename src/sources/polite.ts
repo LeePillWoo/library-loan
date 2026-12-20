@@ -38,11 +38,11 @@ export class TtlCache<T> {
     if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value!);
     this.m.set(key, { at: now, v });
   }
-  async wrap(key: string, fn: () => Promise<T>): Promise<T> {
+  async wrap(key: string, fn: () => Promise<T>, cacheable: (value: T) => boolean = () => true): Promise<T> {
     const hit = this.get(key);
     if (hit !== undefined) return hit;
     const v = await fn();
-    this.set(key, v);
+    if (cacheable(v)) this.set(key, v);
     return v;
   }
 }

@@ -10,6 +10,8 @@ type Esc = (s: unknown) => string;
 /** 누른 책에 대해 아는 것 (bookinfo.ts BookRef 와 같은 모양) */
 export interface BookRowRef {
   title: string;
+  regNo?: string;
+  detail?: import('../../src/sources/uiwang.ts').UiwangDetailRef;
   authors?: string[] | null;
   isbn13?: string | null;
   publisher?: string | null;
@@ -21,23 +23,11 @@ export type CoverSize = 'sm' | 'md' | 'lg' | 'xl';
 const MASCOT: Record<CoverSize, number> = { sm: 36, md: 42, lg: 48, xl: 56 };
 
 /** 표지 하나. mood: 못 찾은 책은 sleepy, cls·extra: 화면별 덧붙임(읽을 목록 선택 표시 등) */
-export function bookCover(src: string | null | undefined, esc: Esc, size: CoverSize = 'md', o: { mood?: 'read' | 'sleepy'; cls?: string; extra?: string } = {}): string {
-  const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" />` : '';
-  return `<span class="bk-cover ${size}${o.cls ? ` ${o.cls}` : ''}" aria-hidden="true">${mascot(o.mood ?? 'read', MASCOT[size])}${img}${o.extra ?? ''}</span>`;
-}
-
-/** 표지 그림을 못 받으면 빼서 콩이가 보이게 (한 번만 건다) */
-let fallbackBound = false;
-export function bindCoverFallback(): void {
-  if (fallbackBound) return;
-  fallbackBound = true;
-  document.addEventListener(
-    'error',
-    ({ target }) => {
-      if (target instanceof HTMLImageElement && target.parentElement?.classList.contains('bk-cover')) target.remove();
-    },
-    true,
-  );
+export function bookCover(src: string | null | undefined, esc: Esc, size: CoverSize = 'md', o: { ref?: BookRowRef; mood?: 'read' | 'sleepy'; cls?: string; extra?: string } = {}): string {
+  const r = o.ref;
+  const lookup = r && (r.title || r.isbn13) ? ` data-cover-ref="${esc(JSON.stringify([r.title, r.isbn13, r.authors?.[0], r.regNo, r.detail]))}"` : '';
+  const img = src && !/img_none|noimg/i.test(src) ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" draggable="false" />` : '';
+  return `<span class="bk-cover ${size}${o.cls ? ` ${o.cls}` : ''}" aria-hidden="true"${lookup}>${mascot(o.mood ?? 'read', MASCOT[size])}${img}${o.extra ?? ''}</span>`;
 }
 
 const attr = (esc: Esc, name: string, v: string | null | undefined) => (v ? ` data-bi-${name}="${esc(v)}"` : '');
@@ -56,7 +46,7 @@ export function bookInfoData(ref: BookRowRef, esc: Esc): string {
 /** 누르면 책 정보 시트가 열리는 제목. 표지(cover)를 넣으면 표지까지 한 버튼 */
 export function bookTitleBtn(ref: BookRowRef, esc: Esc, opts: { cls?: string; cover?: CoverSize; label?: string } = {}): string {
   const data = bookInfoData(ref, esc);
-  const cover = opts.cover ? bookCover(ref.cover, esc, opts.cover) : '';
+  const cover = opts.cover ? bookCover(ref.cover, esc, opts.cover, { ref }) : '';
   return `<button type="button" class="bi-title ${opts.cls ?? ''}" ${data}>${cover}<span class="bi-title-text">${opts.label ?? esc(ref.title.trim() || '(제목 없음)')}</span></button>`;
 }
 
@@ -90,7 +80,7 @@ export function bindBookTitles(open: (ref: BookRowRef & { title: string }) => vo
  */
 export function bookRow(ref: BookRowRef, esc: Esc, o: { sub?: string; side?: string; cls?: string; size?: CoverSize; tag?: 'li' | 'div' } = {}): string {
   const tag = o.tag ?? 'li';
-  return `<${tag} class="bk-row ${o.cls ?? ''}"><span class="bk-row-cover" ${bookInfoData(ref, esc)}>${bookCover(ref.cover, esc, o.size ?? 'sm')}</span><div class="bk-row-text">${bookTitleBtn(ref, esc, { cls: 'bk-row-title' })}${o.sub ?? ''}</div>${o.side ? `<div class="bk-row-side">${o.side}</div>` : ''}</${tag}>`;
+  return `<${tag} class="bk-row ${o.cls ?? ''}"><span class="bk-row-cover" ${bookInfoData(ref, esc)}>${bookCover(ref.cover, esc, o.size ?? 'sm', { ref })}</span><div class="bk-row-text">${bookTitleBtn(ref, esc, { cls: 'bk-row-title' })}${o.sub ?? ''}</div>${o.side ? `<div class="bk-row-side">${o.side}</div>` : ''}</${tag}>`;
 }
 
 /** 도서관 기록(내 서재·대출 이력·자동 신청)에는 표지가 없어 저장된 표지(읽을 목록·퍼플)에서 제목·id 로 찾는다 */
