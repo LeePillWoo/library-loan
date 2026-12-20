@@ -35,7 +35,7 @@ export function avatar(id: string | undefined, name: string, size: 24 | 32 | 48 
   return id ? draw(find(people(), id)?.icon ?? '', name, size) : '';
 }
 
-export function avatarPicker(id = '', name = '') {
+export function avatarPicker(id = '', name = '', mode: 'details' | 'sheet' = 'details') {
   const groups = people();
   const current = find(groups, id);
   const choices = [
@@ -45,8 +45,7 @@ export function avatarPicker(id = '', name = '') {
   ].filter((a) => a.id !== id);
   const linked = choices.filter((a) => current?.ids.includes(a.id));
   const icon = current?.icon ?? '';
-  return `<details class="family-picker">
-    <summary>${draw(icon, name, 32)} 가족 아이콘 고르기</summary>
+  const choicesHtml = `
     ${
       choices.length
         ? `<label>같은 사람<select name="person">
@@ -63,6 +62,11 @@ export function avatarPicker(id = '', name = '') {
         : ''
     }
     <div class="family-grid">${['', ...Object.keys(art)].map((k) => `<label title="${k || '이름 첫 글자'}"><input type="radio" name="avatar" aria-label="${k || '이름 첫 글자'}" value="${k}" ${icon === k ? 'checked' : ''}>${draw(k, name, 48)}</label>`).join('')}</div>
+  `;
+  if (mode === 'sheet') return `<div class="family-picker">${choicesHtml}</div>`;
+  return `<details class="family-picker">
+    <summary>${draw(icon, name, 32)} 가족 아이콘 고르기</summary>
+    ${choicesHtml}
     ${id && repo.accounts().some((a) => a.id === id) ? '<button type="submit" class="btn">아이콘 저장</button>' : ''}
   </details>`;
 }
@@ -91,7 +95,8 @@ export function bindAvatars() {
       if (radio) radio.checked = true;
     }
     const icon = Array.from(radios).find((r) => r.checked)?.value ?? '';
-    picker.querySelector('summary')!.innerHTML =
+    const summary = picker.querySelector('summary');
+    if (summary) summary.innerHTML =
       draw(icon, name, 32) + (match && !select?.value ? ' 같은 이름이 있어요 · 연결하기' : ' 가족 아이콘 고르기');
     picker.querySelector('.family-grid .family-face')!.outerHTML = draw('', name, 48);
   }
