@@ -32,11 +32,11 @@ import { startBatch, titleOf, type BatchCtx } from './batch-ui.ts';
 import { ask } from './dialog.ts';
 import { isNative } from './library.ts';
 import { bindPurple, purpleCtxReady, purpleHtml } from './purple-ui.ts';
-import { bookCardHtml, justNow, refreshBtnHtml, toolRowHtml } from './book-card.ts';
+import { justNow, refreshBtnHtml, toolRowHtml } from './book-card.ts';
 import { bindSegTabs, segTabsHtml } from './reading-tabs.ts';
 import { printBooks } from './print-books.ts';
 import { openTextPopup } from './text-popup.ts';
-import { mscChips, mscPrintDoc, mscText, mscWeeks, type MscWeek } from '../../src/core/msc-view.ts';
+import { mscPrintDoc, mscText, mscWeeks, type MscWeek } from '../../src/core/msc-view.ts';
 import { emptyShelf } from './shelf.ts';
 import { newId, type Student } from './storage.ts';
 
@@ -83,23 +83,29 @@ export function academyHtml(): string {
         </div></li>`;
     })
     .join('');
-  // 처음엔 MSC, MSC 학생 없이 퍼플 계정만 있으면 퍼플
-  if (!tab) tab = !list.length && repo.purpleAccounts().length ? 'purple' : 'msc';
   const weeks = list.length ? mscWeeksNow() : [];
-  const body =
-    tab === 'purple'
-      ? purpleHtml()
-      : `${toolRowHtml({ attr: 'ac', empty: !weeks.length })}
+  return `<section class="card academy" aria-label="MSC">
+    ${toolRowHtml({ attr: 'ac', empty: !weeks.length })}
     <div class="row-between"><p class="meta grow">MSC 커리큘럼 수업일에 맞춰 신청일을 정해요</p><button class="btn small" data-ac="add">${icon('plus')} 학생</button></div>
     ${list.length ? `<ul class="rows">${rows}</ul>` : '<p class="meta">학생 이름과 부모님 전화번호로 학원 커리큘럼을 읽어 와 수업일에 맞춰 신청일을 정해요. 이름·번호는 이 폰 보관함에만 둬요</p>'}
     ${list.length && !weeks.length && !checking.size ? emptyShelf('지금 확인하기를 누르면 수업 주차별 책이 보여요') : ''}
-    ${weeks.map(mscWeekHtml).join('')}`;
-  return `<section class="card academy" aria-label="학원">
-    ${segTabsHtml({ label: '학원', tabs: [{ id: 'msc', name: 'MSC' }, { id: 'purple', name: '퍼플' }], current: tab, attr: 'ac-tab', panelId: 'ac-panel', body, esc })}
-    <div class="academy-foot"><a class="link inline" href="#settings?view=accounts">로그인 관리 ${icon('chevron')}</a></div>
+    ${academyFoot()}
   </section>`;
 }
+
+const academyFoot = () => `<div class="academy-foot"><a class="link inline" href="#settings?view=accounts">로그인 관리 ${ctx.icon('chevron')}</a></div>`;
+
 let tab: 'msc' | 'purple' | null = null;
+export function readingAcademy() {
+  if (location.hash.includes('view=schedule') || location.hash.includes('view=list')) tab = 'msc';
+  return tab ??= !ctx.repo.students().length && ctx.repo.purpleAccounts().length ? 'purple' : 'msc';
+}
+
+export function academyTabsHtml(msc: string) {
+  const current = readingAcademy();
+  const body = current === 'purple' ? `<section class="card academy" aria-label="퍼플">${purpleHtml()}${academyFoot()}</section>` : msc;
+  return segTabsHtml({ label: '학원', tabs: [{ id: 'msc', name: 'MSC' }, { id: 'purple', name: '퍼플' }], current, attr: 'ac-tab', panelId: 'ac-panel', body, esc: ctx.esc });
+}
 
 /** MSC 탭 책 카드: 이번 주부터 수업 주차 순 (학생 이름 없이, 퍼플 카드와 같은 모양) */
 function mscWeeksNow(): MscWeek[] {
@@ -111,18 +117,6 @@ function mscWeeksNow(): MscWeek[] {
     ctx.today(),
     { applyWeekday: ctx.routineWeekday(), leadWeeks: repo.settings().leadWeeks || 2 },
   );
-}
-
-const STAGE_TONE: Record<string, string> = { 신청됨: 'accent', 도착: 'accent', 대출중: 'warn', '신청 늦음': 'warn' };
-
-function mscWeekHtml(w: MscWeek): string {
-  const { esc } = ctx;
-  const cards = w.books.map((b) =>
-    bookCardHtml({ cover: b.cover, title: b.title, author: b.author, chips: mscChips(b).map((x) => [x, STAGE_TONE[x] ?? (x.startsWith('수업') ? 'when' : 'neutral')]), body: b.place ? `<small class="meta">${esc(b.place)}</small>` : '', ref: { title: b.title, isbn13: b.isbn13, authors: b.author ? [b.author] : [], cover: b.cover } }, esc),
-  );
-  const gaps = w.gaps.map((g) => `<li class="pgap"><b>책 없는 주${g.label !== '책 없음' ? ` · ${esc(g.label)}` : ''}</b><small class="meta">${esc(g.reason)}</small></li>`);
-  return `<div class="pweek-head"><b>${esc(w.label)}${w.current ? ' <span class="tag accent">이번 주</span>' : ''}</b><small class="meta">${w.books.length ? `${w.books.length}권` : '책 없음'}</small></div>
-    <ul class="pbooks">${cards.join('')}${gaps.join('')}</ul>`;
 }
 
 function checkedAt(): string | null {
@@ -148,6 +142,8 @@ export function showAcademyTab(t: 'msc' | 'purple') {
 export function bindAcademy(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-ac-tab]').forEach((el) => {
     el.onclick = () => {
+      if (el.dataset.acTab === tab) return;
+      if (location.hash.includes('view=')) history.replaceState(history.state, '', '#reading');
       tab = el.dataset.acTab as 'msc' | 'purple';
       ctx.render();
     };
@@ -170,7 +166,7 @@ export function bindAcademy(view: HTMLElement) {
 
 /** 알림(시즌)을 눌러 열었을 때 */
 export function openAcademy(id: string) {
-  location.hash = '#reading';
+  location.hash = '#reading?view=list';
   if (ctx && ctx.repo.students().some((s) => s.id === id)) void check(id);
 }
 

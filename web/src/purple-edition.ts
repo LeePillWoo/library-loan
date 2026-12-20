@@ -1,3 +1,4 @@
+import { wcLabel } from '../../src/sources/purple.ts';
 // 퍼플 '판 고르기' (APK·미리보기). 같은 책이 도서관에 여러 판(출판사·연도)으로 있을 때 학원(MSC) 책처럼 고른다.
 // - 위에 퍼플 원래 책, 아래 판 카드(표지·출판사·연도·소장 칩). 소장은 열 때 판마다 한 번 확인(많아야 4판)
 // - '이 판만 보기' → 그 판의 소장만 · '판 상관없음' → 모든 판을 합쳐서 (기본은 자동: 안양에 없을 때만 다른 판 하나 더)
@@ -59,11 +60,11 @@ export function openEditionChoice(ctx: BatchCtx, kplbn: string) {
       </span></button></li>`;
   };
   ctx.openSheet(`<h2>판 고르기</h2>
-    <div class="psim-orig">${cover(ctx, e.book.cover)}<span class="psim-orig-text"><small class="psim-label">퍼플 책</small><b>${esc(e.book.title)}</b>${e.book.author ? `<small>${esc(e.book.author)}</small>` : ''}</span></div>
+    <div class="psim-orig">${cover(ctx, e.book.cover)}<span class="psim-orig-text"><small class="psim-label">퍼플 책</small><b>${esc(e.book.title)}</b>${e.book.author ? `<small>${esc(e.book.author)}</small>` : ''}${e.book.wordCount ? `<span class="bbadges"><span class="tag">${wcLabel(e.book.wordCount)}</span></span>` : ''}</span></div>
     <p class="meta">도서관에 이 책이 ${eds.length}가지 판으로 있어요. 학원에서 말한 판이 있으면 그 판만, 아니면 '판 상관없음'으로 모든 판의 소장을 같이 봐요</p>
     <ul class="bcands" id="ped-list">${eds.map((s) => card(s.isbn13)).join('')}</ul>
     <div class="stack"><button type="button" class="btn ${match.edition === 'any' ? 'primary' : ''}" data-pe="any">판 상관없음 (모든 판 합쳐 보기)</button></div>
-    <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">닫기</button></div>`);
+    <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">닫기</button></div>`, { center: true });
   const box = document.getElementById('ped-list') as HTMLElement | null;
   if (!box) return;
   const paint = (isbn: string) => {

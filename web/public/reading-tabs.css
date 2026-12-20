@@ -20,18 +20,16 @@
 .refresh-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: -6px; }
 @media (prefers-reduced-motion: reduce) { .refresh-btn.spinning .i { animation: none; } }
 
-/* MSC 카드 칩 (수업일·단계), 책 없는 주 */
-.pbook .bbadges .tag.when { background: var(--mint-weak); color: var(--mint); }
-.pbook .bbadges .tag.accent { background: var(--accent-weak); color: var(--accent); }
-.pbook .bbadges .tag.warn { background: var(--busy-weak); color: var(--busy); }
-.pbook .bbadges .tag.neutral { background: #eef3f1; color: var(--text-2); }
-.pgap { display: grid; gap: 2px; padding: 12px 0; border-top: 1px dashed var(--line-strong); }
-.pgap b { font-size: .9375rem; color: var(--text-2); }
+/* 마지막 WC까지 가로 스크롤 없이 표시 */
+#ac-panel .pbook .bbadges { flex-wrap: wrap; overflow: visible; }
+#ac-panel .pbook .bbadges .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.psim-orig-text .bbadges .tag { padding: 1px 5px; font-size: .6875rem; background: #f1edfc; color: #63488c; }
+.seg.reading-sub { margin: 16px auto 12px; max-width: 22rem; padding: 3px; }
+.seg.reading-sub a { min-height: 36px; font-size: .875rem; }
 
 /* 텍스트로 보기 팝업 */
 .tp-text { margin: 12px 0 4px; padding: 12px 14px; max-height: 52vh; overflow: auto; background: #f4faf7; border: 1px solid var(--line); border-radius: 14px; font: .9375rem/1.6 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .tp-text:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* 카드 제목 없이 탭이 카드 맨 위 (로그인 관리 링크는 카드 아래) */
-.academy > .seg-tabs:first-child { margin-top: 0; }
 .academy-foot { display: flex; justify-content: flex-end; margin-top: 8px; }

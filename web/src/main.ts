@@ -12,7 +12,7 @@ import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName }
 import { booksForWeek, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES, computeQuota, recordDates, rulesFor, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
-import { groupByWeek, moveItem, nextOrder, renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
+import { groupByWeek, reorderWithin, nextOrder, renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
 import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
@@ -39,7 +39,7 @@ import { batchActive, cancelBatch, renderBatch, startBatch, titleOf, type BatchC
 import { App } from '@capacitor/app';
 import { bindReadingRows, exitReadingSelection, readingRow, readingEditor, selectionBar } from './reading-row.ts';
 import { backStep } from './back.ts';
-import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
+import { academyCtxReady, academyHtml, academyTabsHtml, readingAcademy, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
 import { accountsCardHtml, accountsViewHtml, bindAccountsView, claimLibraryLogin, dedupeOnStart, setAccountsHooks } from './accounts-ui.ts';
 import { existingLibraryLogin } from './account-dedupe.ts';
 import { ensurePairs, readingGapRows, withGapGroups } from './academy-weeks.ts';
@@ -1645,32 +1645,40 @@ bookInfoExtras.push((b) => readMarker(repo, esc)(b));
 /** 읽을 목록 탭: 목록 / 스케줄 (#reading?view=schedule) */
 const readingView = () => (location.hash.includes('view=schedule') ? 'schedule' : 'list');
 const readingSwitch = (on: 'list' | 'schedule') =>
-  `<div class="seg" role="tablist" aria-label="보기"><a role="tab" href="#reading" class="${on === 'list' ? 'on' : ''}" aria-selected="${on === 'list'}">목록</a><a role="tab" href="#reading?view=schedule" class="${on === 'schedule' ? 'on' : ''}" aria-selected="${on === 'schedule'}">스케줄</a></div>`;
+  `<div class="seg reading-sub" role="tablist" aria-label="MSC 보기"><a role="tab" href="#reading?view=list" class="${on === 'list' ? 'on' : ''}" aria-selected="${on === 'list'}">상호대차 목록</a><a role="tab" href="#reading?view=schedule" class="${on === 'schedule' ? 'on' : ''}" aria-selected="${on === 'schedule'}">예약 스케줄</a></div>`;
 
 function renderReading(view: HTMLElement) {
   document.body.classList.remove('has-action');
   if (batchActive()) return renderBatch(view, batchCtx());
   document.body.classList.remove('has-batch');
   academyCtxReady(batchCtx());
+  const native = nativeUi();
+  if (native && readingAcademy() === 'purple') {
+    view.innerHTML = tabHeader('읽을 목록') + academyTabsHtml('');
+    return bindAcademy(view);
+  }
+  const wrap = (body: string) => native ? academyTabsHtml(body) : body;
   ensurePairs(repo, today(), routineWeekday());
-  const items = repo.readingList();
+  const thisWeek = weekStart(today());
+  const items = repo.readingList().filter(i => !isPurpleItem(i) &&
+    (i.source?.kind !== 'academy' || !i.needBy || weekStart(i.needBy) >= thisWeek));
   const count = `<span class="meta num">${items.filter((i) => !i.done).length}권</span>`;
   if (readingView() === 'schedule') {
-    view.innerHTML = `${tabHeader('읽을 목록', count)}${readingSwitch('schedule')}${scheduleHtml(scheduleCtx())}`;
+    view.innerHTML = `${tabHeader('읽을 목록', count)}${wrap(readingSwitch('schedule') + scheduleHtml(scheduleCtx()))}`;
+    if (native) bindAcademy(view);
     return bindSchedule(view, scheduleCtx(), render);
   }
   if (!items.some(i => i.id === editingId)) editingId = null;
   const groups = withGapGroups(groupByWeek(items), repo, today(), routineWeekday());
   const reads = readBadges(repo, esc);
-  const thisWeek = weekStart(today());
-  view.innerHTML = `
-    ${tabHeader('읽을 목록', count + (items.length && !editingId ? '<button class="btn small card-entry" data-read-select>선택</button>' : ''), selectionBar)}
+  const header = tabHeader('읽을 목록', count + (items.length && !editingId ? '<button class="btn small card-entry" data-read-select>선택</button>' : ''), selectionBar);
+  const body = `
     ${readingSwitch('list')}
+    ${native ? academyHtml() : ''}
     <div class="row wrap batch-entry">
       <button class="btn small" data-act="batch-paste">${icon('plus')} 여러 권 붙여넣기</button>
       ${nativeUi() ? `<label class="btn small ghost">커리큘럼 사진<input type="file" accept="image/*" hidden id="batch-photo" /></label>` : ''}
     </div>
-    ${nativeUi() ? academyHtml() : ''}
     ${(() => {
       const n = items.filter((i) => !i.done && i.needsChoice).length;
       return n ? `<p class="warn-line">판을 골라야 하는 책이 ${n}권 있어요. 책을 눌러 골라 주세요 (고르기 전엔 자동 신청하지 않아요)</p>` : '';
@@ -1688,6 +1696,7 @@ function renderReading(view: HTMLElement) {
         <ul class="rows">${g.items.map((i) => editingId === i.id ? readingEditor(i, esc, icon) : readingRow(i, { esc, icon, needLine, today: today(), reads })).join('')}${readingGapRows(g.week, repo, esc, today(), routineWeekday())}</ul></section>`,
       )
       .join('')}`;
+  view.innerHTML = header + wrap(body);
   const form = $<HTMLFormElement>('#add-form', view);
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -1695,8 +1704,9 @@ function renderReading(view: HTMLElement) {
     const title = String(fd.get('title') ?? '').trim();
     if (title.length < 2 || !/[가-힣A-Za-z0-9]/.test(title)) return toast('책 제목을 적어 주세요');
     const week = String(fd.get('week') ?? '') || null;
-    items.push({ id: newId(), title, week: week ? weekStart(week) : null, order: nextOrder(items) });
-    repo.saveReadingList(items);
+    const all = repo.readingList();
+    all.push({ id: newId(), title, week: week ? weekStart(week) : null, order: nextOrder(all) });
+    repo.saveReadingList(all);
     render();
   };
   bindReadingRows(view, { repo, native: isNative(), openSheet, closeSheet, render, action: readingAction });
@@ -1719,8 +1729,9 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
   if (act === 'up' || act === 'down') {
     const li = el.closest('li')!;
     const peer = act === 'up' ? li.previousElementSibling : li.nextElementSibling;
-    if (!peer) return;
-    repo.saveReadingList(moveItem(items, id, act === 'up' ? -1 : 1));
+    const peerId = peer?.getAttribute('data-sort-id');
+    if (!peer || !peerId) return;
+    repo.saveReadingList(reorderWithin(items, act === 'up' ? [id, peerId] : [peerId, id]));
     if (act === 'up') li.after(peer);
     else li.before(peer);
     return;
@@ -2423,7 +2434,7 @@ async function runWeeklyNow() {
 /** 알림·링크가 가리키는 화면으로 */
 function openTarget(target: string) {
   const [kind, arg] = [target.split(':')[0], target.slice(target.indexOf(':') + 1)];
-  if (kind === 'reading' || kind === 'choices') location.hash = '#reading';
+  if (kind === 'reading' || kind === 'choices') location.hash = '#reading?view=list';
   else if (kind === 'academy') openAcademy(arg);
   else if (kind === 'purple') {
     showAcademyTab('purple');
@@ -2482,10 +2493,10 @@ async function takeLaunch() {
     if (l.link) openBookLink(l.link);
     else if (l.notice) openTarget(l.notice);
     else if (l.image) {
-      location.hash = '#reading';
+      location.hash = '#reading?view=list';
       void batchFromPhoto(null, true);
     } else if (l.text) {
-      location.hash = '#reading';
+      location.hash = '#reading?view=list';
       batchInputSheet(l.text);
     }
   } catch {
