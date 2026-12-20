@@ -1978,7 +1978,7 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
         <p class="meta" id="uw-member-note" ${siteOf(acc) === 'uiwang' ? '' : 'hidden'}>안양 통합회원과 별도예요. 안양 회원증으로 빌리려면 의왕에서 책이음 회원 등록이 필요해요.</p>
         <label class="field"><span>비밀번호</span><input name="password" type="password" autocomplete="off" /></label>
         <label class="toggle sw"><span class="sw-text">로그인 유지 (자동 로그인)<small class="meta">이 폰 안에서만 암호화해 두고, 로그인이 풀리면 앱이 알아서 다시 로그인해요. 서버로 보내지 않아요.</small></span><input type="checkbox" role="switch" class="switch" name="keep" checked /></label>
-        <button type="button" class="link inline" data-login="manual">도서관 로그인 화면에서 직접 하기 (비밀번호 저장 안 함)</button>
+        <button type="button" class="link inline" data-login="manual">직접 로그인 (비밀번호 저장 안 함)</button>
         <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">${adding ? '취소' : '나중에'}</button><button class="btn primary">${adding ? '저장하고 로그인' : '로그인'}</button></div>
       </form>`, { center: true });
     let going = false;
