@@ -1,0 +1,15 @@
+<!-- 공개 board.css와 화면을 참고한 가상 자료 -->
+<label><input type="radio" checked>홍길동</label><select><option>서명</option></select>
+대출중인 도서 : <b>2</b>건
+<button>선택도서 반납연기</button>
+<ul class="article-list loan">
+<li><div class="info-tit"><a class="title">가상 도서 하나</a></div>
+<div class="infoBox"><ul class="info-txt">
+<li>저자 : 홍길동</li><li><span>도서관</span> : 중앙</li><li>자료실 : 어린이실</li>
+<li>대출일 : 2026.10.01</li><li>반납예정일 : <b>2026.10.15</b></li></ul>
+<div class="statusBox"><span class="state">대출중</span>
+<button onclick="fnReturnDelay('TEST1', 'MA'); return false;">반납연기</button></div></div></li>
+<li><div class="titleBox"><strong class="title">가상 도서 둘</strong></div>
+<p>도서관 : 글로벌<br>대출일 : 2026.10.02<br>반납예정일 : 2026.10.23</p>
+<span class="state">반납연기</span></li>
+</ul>

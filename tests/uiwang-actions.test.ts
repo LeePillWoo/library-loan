@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseActionResult } from '../src/sources/anyang-actions.ts';
-import { parseLoans, parseReservations } from '../src/sources/anyang-mypage.ts';
+import { listReadable, parseLoanHistory, parseLoans, parseReservations } from '../src/sources/anyang-mypage.ts';
 import { UNMANNED_RULES, UW_ACTION_PAGES, UW_RESERVE_RULES, buildUwAction } from '../src/sources/uiwang-loan.ts';
 import { RULES, UIWANG_RULES, rulesFor } from '../src/core/quota.ts';
 import { accountQuota, libraryFull, renewInfo, type MyLibraryStatus } from '../src/core/account.ts';
@@ -144,5 +144,27 @@ describe('의왕 규정 (config/rules.json uiwang)', () => {
     const q = accountQuota(st({ suspendedUntil: '2027-01-05', loans: [{ ...loan('글로벌'), dueDate: '2026-12-10', overdueDays: 9 }] }), TODAY, UIWANG_RULES);
     expect(q.unmannedBlocks).toHaveLength(2);
     expect(q.reservationBlocks).toHaveLength(2);
+  });
+});
+
+describe('의왕·안양 article-list', () => {
+  it('중첩 목록과 책별 반납연기 버튼을 분리한다', () => {
+    const html = fx('uiwang-actions-loans.html').replace(/<table[\s\S]*?<\/table>/, fx('uiwang-shelf.html'));
+    expect(parseLoans(html, TODAY)).toMatchObject([
+      { title: '가상 도서 하나', library: '중앙', loanDate: '2026-10-01', dueDate: '2026-10-15' },
+      { title: '가상 도서 둘', library: '글로벌', status: '반납연기' },
+    ]);
+    expect(buildUwAction(html, '가상 도서 하나', 'renew')).toMatchObject({ ok: true, request: { fields: { loanKey: 'TEST1' } } });
+    expect(buildUwAction(html, '가상 도서 둘', 'renew').ok).toBe(false);
+  });
+  it('이력 첫 쪽과 조회 건수를 구분한다', () => {
+    const history = '대출이력 : 132건<ul class="article-list history"><li><p class="title">가상 도서</p><p>저자 : 홍길동 발행처 : 가상출판 도서관 : 중앙 자료실 : 일반 등록번호 : TEST 대출일 : 2026.01.02 반납일 : 2026.01.08</p></li></ul>';
+    expect(parseLoanHistory(history)).toEqual([{ title: '가상 도서', library: '중앙', loanDate: '2026-01-02', returnDate: '2026-01-08', dueDate: null }]);
+    expect(listReadable('대출이력 : 132건 검색 결과가 없습니다')).toBe(false);
+    expect(listReadable('대출중인 도서 : <b>0</b>건')).toBe(true);
+  });
+  it('예약 상태와 무인예약을 읽는다', () => {
+    const html = '<ul class="article-list reserve"><li><strong class="title">테스트</strong><ul class="info"><li>도서관 : 중앙</li><li>예약일 : 2026.01.01</li></ul><span class="state">무인예약 투입완료</span></li></ul>';
+    expect(parseReservations(html)).toMatchObject([{ title: '테스트', unmanned: true, active: true, reservedAt: '2026-01-01' }]);
   });
 });
