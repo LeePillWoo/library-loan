@@ -2515,8 +2515,7 @@ function accountsHtml(): string {
         : '<span class="meta">아직 로그인 안 함</span>';
   return `<div class="chips shelf-accounts" role="group" aria-label="도서관 계정">${chips}</div>
     <section class="card account">
-      <div class="row-between"><h2>${avatar(acc.id,acc.nickname,48)}${esc(acc.nickname)}</h2>${session}</div>
-      <form id="edit-family" data-family-name="${esc(acc.nickname)}" data-id="${esc(acc.id)}">${avatarPicker(acc.id,acc.nickname)}</form>
+      <div class="row-between"><h2><button class="edit-avatar" type="button" data-acc="avatar" data-id="${esc(acc.id)}" aria-label="${esc(acc.nickname)} 가족 아이콘 변경">${avatar(acc.id, acc.nickname, 48)}${icon('pencil')}</button>${esc(acc.nickname)}</h2>${session}</div>
       ${
         q && siteOf(acc) === 'uiwang'
           ? uwFiguresHtml(st!, q)
@@ -2710,12 +2709,6 @@ function bindAccounts(view: HTMLElement) {
       setAutoApply(el.dataset.id!, { [k]: v } as Partial<AutoApplySettings>);
     };
   });
-  const editFamily = view.querySelector<HTMLFormElement>('#edit-family');
-  if (editFamily) editFamily.onsubmit = e => {
-    e.preventDefault();
-    saveAvatar(new FormData(editFamily), editFamily.dataset.id!);
-    render();
-  };
   view.querySelector<HTMLElement>('[data-act=add-account]')?.addEventListener('click', () => addLibraryAccount('anyang'));
   view.querySelectorAll<HTMLInputElement>('[data-acc-sw]').forEach((el) => {
     el.onchange = () => {
@@ -2749,6 +2742,24 @@ function bindAccounts(view: HTMLElement) {
 }
 
 async function accountAction(act: string, id: string): Promise<void> {
+  if (act === 'avatar') {
+    const acc = accounts().find((a) => a.id === id);
+    if (!acc) return;
+    openSheet(`<h2>${esc(acc.nickname)} 가족 아이콘</h2>
+      <form id="edit-family" data-family-name="${esc(acc.nickname)}">
+        ${avatarPicker(id, acc.nickname, 'sheet')}
+        <div class="sheet-actions one"><button type="button" class="btn" data-sheet="close">닫기</button></div>
+      </form>`, { center: true });
+    const form = $<HTMLFormElement>('#edit-family', $('#sheet'));
+    form.onclick = (e) => {
+      if (!(e.target instanceof HTMLInputElement) || e.target.name !== 'avatar') return;
+      saveAvatar(new FormData(form), id);
+      closeSheet();
+      render();
+      $('.edit-avatar').focus({ preventScroll: true });
+    };
+    return;
+  }
   if (act === 'pick') {
     repo.saveSettings({ activeAccountId: id });
     render();
