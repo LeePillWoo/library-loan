@@ -41,6 +41,7 @@ import { bindReadingRows, exitReadingSelection, readingRow, readingEditor, selec
 import { backStep } from './back.ts';
 import { academyCtxReady, academyHtml, bindAcademy, openAcademy, showAcademyTab, timelineSheet } from './academy-ui.ts';
 import { accountsCardHtml, accountsViewHtml, bindAccountsView, claimLibraryLogin, dedupeOnStart, setAccountsHooks } from './accounts-ui.ts';
+import { existingLibraryLogin } from './account-dedupe.ts';
 import { ensurePairs, readingGapRows, withGapGroups } from './academy-weeks.ts';
 import { setPurpleHooks } from './purple-ui.ts';
 import { isPurpleItem } from '../../src/core/purple.ts';
@@ -2003,11 +2004,32 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
       if (uw) input.setAttribute('aria-describedby', 'uw-member-note');
       else input.removeAttribute('aria-describedby');
     };
-    function prepareAccount(fd: FormData) {
+    let checking = false;
+    async function prepareAccount(fd: FormData) {
       if (!adding) return true;
-      if (!f.reportValidity()) return false;
+      if (checking || !f.reportValidity()) return false;
+      const selected = fd.get('site') === 'uiwang' ? 'uiwang' : 'anyang';
+      checking = true;
+      f.inert = true;
+      const existing = await existingLibraryLogin(accounts(), selected, String(fd.get('loginId') ?? ''), savedLoginId);
+      checking = false;
+      f.inert = false;
+      if (!f.closest('dialog[open]')) return false;
+      if (existing) {
+        if (await ask({
+          title: '이미 등록된 계정이에요',
+          body: `‘${existing.nickname}’ 계정으로 등록되어 있어요. 비밀번호는 계정 관리에서 변경할 수 있어요.`,
+          ok: '계정 관리',
+          cancel: '다시 입력',
+        })) {
+          f.reset();
+          closeSheet();
+          location.hash = '#settings?view=accounts';
+        } else $('[name=loginId]', f).focus();
+        return false;
+      }
       acc.nickname = String(fd.get('nickname')).trim();
-      if (site?.value === 'uiwang') acc.site = 'uiwang';
+      if (selected === 'uiwang') acc.site = 'uiwang';
       else delete acc.site;
       repo.saveAccounts([...accounts(), acc]);
       saveAvatar(fd, id);
@@ -2025,7 +2047,7 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
         }
       });
     const manual = async () => {
-      if (!prepareAccount(new FormData(f))) return;
+      if (!(await prepareAccount(new FormData(f)))) return;
       going = true;
       f.reset();
       closeSheet();
@@ -2048,7 +2070,7 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
       const keep = fd.get('keep') === 'on';
       if (!keep) return void manual();
       if (!loginId || !password) return toast('아이디와 비밀번호를 넣어 주세요');
-      if (!prepareAccount(fd)) return;
+      if (!(await prepareAccount(fd))) return;
       f.reset();
       going = true;
       closeSheet();
@@ -2479,7 +2501,7 @@ function accountsHtml(): string {
   const busy = refreshing.has(acc.id);
   const session =
     acc.sessionState === 'ok'
-      ? `<span class="meta">로그인됨${st ? ` · ${new Date(st.fetchedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 읽음` : ''}</span>`
+      ? `<span class="meta">로그인됨${st ? ` · ${new Date(st.fetchedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 읽음` : ''}${acc.autoLogin ? `<small class="small" data-login-id="${esc(acc.id)}"></small>` : ''}</span>`
       : acc.sessionState === 'expired'
         ? '<span class="warn-line">로그인이 끊겼어요</span>'
         : '<span class="meta">아직 로그인 안 함</span>';
@@ -2666,6 +2688,10 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
 }
 
 function bindAccounts(view: HTMLElement) {
+  const login = view.querySelector<HTMLElement>('[data-login-id]');
+  if (login && isNative()) void savedLoginId(login.dataset.loginId!).then((value) => {
+    if (value && login.isConnected) login.textContent = value;
+  });
   view.querySelectorAll<HTMLElement>('[data-my]').forEach((b) => {
     b.onclick = () => void myAction(b.dataset.id!, b.dataset.my as ActionKind, b.dataset.title ?? '', b as HTMLButtonElement);
   });
