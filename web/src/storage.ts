@@ -363,7 +363,18 @@ export class Repo {
     if (current.length !== saved.length) this.store.set('notices', current);
     return current;
   }
+  private noticeId(n: Notice) {
+    return JSON.stringify([n.target, n.key, n.title, n.text]);
+  }
+  dismissNotice(n: Notice) {
+    const id = this.noticeId(n);
+    const previous = this.store.get<string[]>('dismissed-notices') ?? [];
+    this.store.set('dismissed-notices', [id, ...previous].slice(0, 180));
+    this.store.set('notices', this.notices().filter((item) => this.noticeId(item) !== id));
+  }
   addNotices(list: Notice[]) {
+    const dismissed = new Set(this.store.get<string[]>('dismissed-notices') ?? []);
+    list = list.filter((n) => !dismissed.has(this.noticeId(n)));
     if (list.length) this.store.set('notices', this.currentNotices([...list, ...this.notices()]).slice(0, 60));
   }
   markNoticesRead() {
