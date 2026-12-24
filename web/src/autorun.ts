@@ -1,9 +1,9 @@
 // 주간 자동 신청 실행. 앱 화면(지금 할까요?)과 백그라운드(화면 없는 WebView, web/src/auto-entry.ts)가 같이 쓴다.
 // 판단은 src/core/autoapply.ts, 도서관과 주고받기는 library.ts (세션 끊기면 묻지 않고 재로그인).
 // 신청은 폰에서만 한다. 우리 서버에는 책 ISBN 으로 소장 현황만 묻는다(계정·쿠키 없음).
-import { accountQuota, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
+import { accountQuota, duplicateWarnings, titleKey, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
 import { arrivalText } from '../../src/core/arrival.ts';
-import { planAutoApply, summarizeRun, type AutoApplySettings, type AutoBookInput } from '../../src/core/autoapply.ts';
+import { NO_QUOTA, planAutoApply, summarizeRun, type AutoApplySettings, type AutoBookInput } from '../../src/core/autoapply.ts';
 import { libraryById } from '../../src/core/libraries.ts';
 import { failReason, walkInGuide, type WalkInGuide } from '../../src/core/walkin.ts';
 import type { Rules } from '../../src/core/quota.ts';
@@ -15,6 +15,7 @@ import { DEFAULT_AUTO_APPLY } from '../../src/core/autoapply.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES } from '../../src/core/quota.ts';
 import type { AppConfig } from './api.ts';
+import { nextLoginProblem, type LoginProblem } from '../../src/core/login-failure.ts';
 import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
 import { anyangSummary, autoInterloanTarget, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
@@ -36,7 +37,15 @@ export interface AutoRunInput {
   applyLog: { accountId: string; accountName: string; title: string; isbn13?: string | null; ok: boolean; test: boolean; at: string; kind: 'interloan' | 'reservation' | 'unmanned'; libraryName?: string | null }[];
   rules: Rules;
   apiBase: string;
+  /** 보내기 직전에 적는 표시 (앱이 중간에 꺼져 결과를 못 남겼을 때 같은 책을 또 보내지 않게) */
+  sending?: { has: (key: string) => boolean; mark: (key: string) => void };
 }
+
+/** 같은 책 표시 열쇠: 읽을 목록 항목 + 제목 (둘째 주 분은 다른 항목이라 따로) */
+export const sendingKey = (r: { itemId: string; title: string }) => `${r.itemId}|${titleKey(r.title)}`;
+const UNSURE_BEFORE = '지난번에 보낸 신청의 결과를 확인하지 못해 또 보내지 않았어요. 내 서재에서 신청됐는지 봐 주세요';
+const UNSURE_NOW = '보낸 뒤 도서관 응답을 못 받았어요. 내 서재에서 신청됐는지 봐 주세요';
+const EXPIRED_AT_SEND = '신청을 보내는 사이에 로그인이 풀렸어요';
 
 export type AutoDone = 'applied' | 'reserved' | 'unmanned' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped';
 
@@ -45,18 +54,25 @@ export interface AutoRunResult {
   ranAt: string;
   test: boolean;
   summary: string;
-  rows: { itemId: string; title: string; isbn13: string | null; done: AutoDone; note: string; accountId?: string; libraryName?: string; deferTo?: string; reason?: string; guide?: WalkInGuide; retryTo?: string }[];
+  rows: { itemId: string; title: string; isbn13: string | null; done: AutoDone; note: string; accountId?: string; libraryName?: string; deferTo?: string; reason?: string; guide?: WalkInGuide; retryTo?: string; /** 보냈는데 됐는지 모름 */ unsure?: boolean }[];
   statuses: Record<string, MyLibraryStatus>;
   /** 책별 소장 현황 (다시 확인 표시에 씀, 저장하지 않음) */
   holdings?: Record<string, LibraryHolding[]>;
   /** 다시 로그인이 필요한 계정과 이유 */
-  needLogin: { accountId: string; reason: string }[];
+  needLogin: { accountId: string; reason: string; problem?: LoginProblem | null }[];
 }
 
 const nextMonday = (iso: string) => {
   const [y, m, d] = weekStart(iso).split('-').map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! + 7)).toISOString().slice(0, 10);
 };
+
+/** 보낸 응답이 '로그인하세요'였을 때: 다시 보내지 않고 이 이유로 남긴다 */
+function expiredAtSend(): SessionExpired {
+  const e = new SessionExpired();
+  e.autoLoginFailed = EXPIRED_AT_SEND;
+  return e;
+}
 
 /** 실패하면 1번만 다시 (네트워크 오류 등). 세션 끊김은 withSession 이 처리 */
 async function once<T>(fn: () => Promise<T>): Promise<T> {
@@ -89,6 +105,15 @@ export async function runWeekly(
   }
 
   // 1) 계정마다 내 서재를 새로 읽어 한도를 확인 (세션이 끊겼으면 묻지 않고 재로그인)
+  /** 이번 실행에서 로그인이 안 된 계정: 책마다 다시 로그인해 보지 않는다 (계정 잠김 방지) */
+  const loggedOut = (id: string) => result.needLogin.find((n) => n.accountId === id)?.reason ?? null;
+  const noteExpired = (id: string, e: SessionExpired): string => {
+    const reason = e.autoLoginFailed ?? '로그인이 풀렸어요';
+    if (!loggedOut(id)) result.needLogin.push({ accountId: id, reason, problem: e.loginProblem });
+    return reason;
+  };
+  /** 내 서재를 못 읽은 계정 (사이트·인터넷 문제) */
+  let unread: { accountId: string; reason: string } | null = null;
   const live: { account: LibraryAccount; status: MyLibraryStatus; settings: AutoApplySettings }[] = [];
   for (const a of enabled) {
     try {
@@ -97,7 +122,8 @@ export async function runWeekly(
       // 읽을 목록 책은 예약하지 않는다 (반납되면 다시 확인해서 상호대차로): 모두 대출중이면 넘기기
       live.push({ account: { ...a, status: r.status }, status: r.status, settings: { ...input.autoSettings[a.id]!, whenAllOnLoan: 'defer' } });
     } catch (e) {
-      if (e instanceof SessionExpired) result.needLogin.push({ accountId: a.id, reason: e.autoLoginFailed ?? '로그인이 풀렸어요' });
+      if (e instanceof SessionExpired) noteExpired(a.id, e);
+      else unread = { accountId: a.id, reason: `내 서재를 못 읽어 신청하지 않았어요: ${(e as Error).message}` };
     }
   }
   const family = input.accounts.map((a) => (result.statuses[a.id] ? { ...a, status: result.statuses[a.id] } : a));
@@ -135,12 +161,23 @@ export async function runWeekly(
   const plan = planAutoApply(inputs, live, family, input.applyLog, input.rules, input.today, input.myLibraryIds);
   const pickupName = name(input.pickupId);
   let uwUsed = 0;
+  /** 의왕 계정 내 서재는 무인예약을 보낼 책이 있을 때 한 번만 읽는다 (로그인·권수·이미 신청한 책 확인) */
+  const uwLive = async (acc: LibraryAccount): Promise<LibraryAccount> => {
+    if (!result.statuses[acc.id]) result.statuses[acc.id] = (await withSession(acc, () => readMyLibrary(acc, input.today))).status;
+    return { ...acc, status: result.statuses[acc.id] };
+  };
   for (const row of plan) {
     const base = { itemId: row.itemId, title: row.title, isbn13: inputs.find((i) => i.itemId === row.itemId)?.isbn13 ?? null };
     const a = row.action;
     if (a.kind === 'interloan' || a.kind === 'reserve') {
       const acc = live.find((l) => l.account.id === a.accountId)!.account;
       const kind = a.kind === 'interloan' ? 'interloan' : 'reservation';
+      const out = loggedOut(acc.id);
+      if (out || input.sending?.has(sendingKey(base))) {
+        result.rows.push({ ...base, done: 'failed', note: out ?? UNSURE_BEFORE, accountId: acc.id });
+        continue;
+      }
+      let sent = false;
       try {
         const prep = await withSession(acc, () => once(() => prepareApply(acc, kind, a.copy, kind === 'interloan' ? pickupName : null)));
         if (!prep.ok) {
@@ -151,8 +188,11 @@ export async function runWeekly(
         // 가족회원 신청: 계정 설정에서 고른 사람 (신청 화면 보기에 있을 때만)
         const who = input.autoSettings[acc.id]?.member;
         const plan = prep.plan.member && who && prep.plan.member.options.some((o) => o.value === who) ? { ...prep.plan, fields: { ...prep.plan.fields, [prep.plan.member.field]: who } } : prep.plan;
+        // 준비 단계에서 로그인을 확인했다. 보내기는 딱 한 번 (다시 로그인해서 또 보내지 않는다)
+        input.sending?.mark(sendingKey(base));
+        sent = true;
         const r = await submitApply(acc, plan);
-        if (r.loginRequired) throw new SessionExpired();
+        if (r.loginRequired) throw expiredAtSend();
         result.rows.push({
           ...base,
           done: r.ok ? (kind === 'interloan' ? 'applied' : 'reserved') : 'failed',
@@ -161,9 +201,9 @@ export async function runWeekly(
           libraryName: name(a.libraryId),
         });
       } catch (e) {
-        const reason = e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message;
-        if (e instanceof SessionExpired && !result.needLogin.some((n) => n.accountId === acc.id)) result.needLogin.push({ accountId: acc.id, reason });
-        result.rows.push({ ...base, done: 'failed', note: reason, accountId: acc.id });
+        const expired = e instanceof SessionExpired;
+        const unsure = sent && !expired;
+        result.rows.push({ ...base, done: 'failed', note: expired ? noteExpired(acc.id, e) : unsure ? UNSURE_NOW : (e as Error).message, accountId: acc.id, ...(unsure ? { unsure } : {}) });
       }
     } else if (a.kind === 'walkIn') result.rows.push({ ...base, done: 'walkIn', note: `${name(a.libraryId)}에 대출가능, 직접 가서 빌리세요` });
     else if (a.kind === 'defer') result.rows.push({ ...base, done: 'deferred', note: a.due ? `모두 대출중, ${a.due.slice(5).replace('-', '/')}쯤 반납 예정` : '모두 대출중', deferTo: nextMonday(input.today) });
@@ -171,37 +211,62 @@ export async function runWeekly(
       // 의왕 무인예약 자동 신청을 켠 계정이 있으면 내손·글로벌 무인예약으로 (기본 꺼짐)
       const hold = inputs.find((i) => i.itemId === row.itemId)?.holdings ?? [];
       const machine = hold.find((h) => h.state === 'available' && UNMANNED_LIBRARY_IDS.includes(h.libraryId) && h.uw);
-      const acc = uwAuto[0];
+      let acc = uwAuto[0];
       // 학원(MSC) 커리큘럼 책은 안양만 신청 대상, 의왕은 보여 주기만
       const academy = books.find((b) => b.id === row.itemId)?.source?.kind === 'academy';
-      // 의왕 규정(1인 무인예약 3권·연체·정지): 마지막으로 읽은 내 서재 + 이번 실행에서 신청한 권수
+      if (machine && acc && !academy) {
+        const id = acc.id;
+        const blocked = loggedOut(id) ?? (input.sending?.has(sendingKey(base)) ? UNSURE_BEFORE : null);
+        let stop = blocked;
+        if (!stop)
+          try {
+            acc = await uwLive(acc);
+          } catch (e) {
+            stop = e instanceof SessionExpired ? noteExpired(id, e) : `내 서재를 못 읽어 신청하지 않았어요: ${(e as Error).message}`;
+          }
+        if (stop) {
+          result.rows.push({ ...base, done: 'failed', note: stop, accountId: id, libraryName: name(machine.libraryId) });
+          continue;
+        }
+        const dup = duplicateWarnings({ title: base.title, isbn13: base.isbn13 }, id, [acc], input.applyLog.filter((l) => !l.test));
+        if (dup.length) {
+          result.rows.push({ ...base, done: 'skipped', note: dup[0]! });
+          continue;
+        }
+      }
+      // 의왕 규정(1인 무인예약 3권·연체·정지): 방금 읽은 내 서재 + 이번 실행에서 신청한 권수
       const uq = machine && acc?.status ? accountQuota(acc.status, input.today, UIWANG_RULES) : null;
       const uwBlock = uq ? (uq.unmannedBlocks.find((b) => !/무인예약은 1인/.test(b)) ?? (uwUsed >= uq.unmannedLeft ? `무인예약은 1인 ${UIWANG_RULES.unmannedMax}권까지예요` : null)) : null;
       if (machine && acc && !academy && uwBlock) result.rows.push({ ...base, done: 'failed', note: uwBlock, accountId: acc.id, libraryName: name(machine.libraryId) });
       else if (machine && acc && !academy) {
         const code = unmannedByLibrary(machine.libraryId)!;
+        const uwAcc = acc;
+        let sent = false;
         try {
-          const prep = await withSession(acc, () => prepareUnmanned(acc, machine.uw!, code));
+          const prep = await withSession(uwAcc, () => prepareUnmanned(uwAcc, machine.uw!, code));
           if (!prep.ok) result.rows.push({ ...base, done: 'failed', note: prep.reason, accountId: acc.id, libraryName: name(machine.libraryId) });
           else {
-            const r = await withSession(acc, async () => {
-              const x = await submitUw(acc, prep.plan);
-              if (x.loginRequired) throw new SessionExpired();
-              return x;
-            });
+            input.sending?.mark(sendingKey(base));
+            sent = true;
+            const r = await submitUw(acc, prep.plan);
+            if (r.loginRequired) throw expiredAtSend();
             result.rows.push({ ...base, done: r.ok ? 'unmanned' : 'failed', note: r.message, accountId: acc.id, libraryName: name(machine.libraryId) });
             if (r.ok) uwUsed++;
           }
         } catch (e) {
-          const reason = e instanceof SessionExpired ? (e.autoLoginFailed ?? '로그인이 풀렸어요') : (e as Error).message;
-          if (e instanceof SessionExpired && !result.needLogin.some((n) => n.accountId === acc.id)) result.needLogin.push({ accountId: acc.id, reason });
-          result.rows.push({ ...base, done: 'failed', note: reason, accountId: acc.id });
+          const expired = e instanceof SessionExpired;
+          const unsure = sent && !expired;
+          result.rows.push({ ...base, done: 'failed', note: expired ? noteExpired(acc.id, e) : unsure ? UNSURE_NOW : (e as Error).message, accountId: acc.id, ...(unsure ? { unsure } : {}) });
         }
       } else result.rows.push({ ...base, done: 'notice', note: `의왕 ${a.libraryIds.map(name).join(', ')}에만 대출가능${academy && machine && acc ? ' (학원 책은 안양만 자동 신청)' : ''}` });
     }
     else if (a.kind === 'needChoice') result.rows.push({ ...base, done: 'notice', note: `판 고르기 필요: ${a.reason}` });
     else if (a.kind === 'notFound') result.rows.push({ ...base, done: 'notice', note: '안양·의왕에 없어요' });
-    else result.rows.push({ ...base, done: 'skipped', note: a.reason });
+    else {
+      // 권수가 모자란 게 아니라 로그인·읽기가 안 된 계정 때문에 못 한 것이면 그 이유로 남긴다
+      const why = a.reason === NO_QUOTA ? (result.needLogin.find((n) => enabled.some((x) => x.id === n.accountId)) ?? unread) : null;
+      result.rows.push(why ? { ...base, done: 'failed', note: why.reason, accountId: why.accountId } : { ...base, done: 'skipped', note: a.reason });
+    }
   }
   result.holdings = Object.fromEntries(inputs.map((i) => [i.itemId, i.holdings]));
   // 안 된 책: 이유와 직접 가서 빌릴 곳
@@ -235,6 +300,7 @@ export function weeklyInputFrom(repo: Repo, day: string, apiBase: string): AutoR
     applyLog: repo.applyLog(),
     rules: config?.rules ?? RULES,
     apiBase,
+    sending: { has: (key) => repo.sending().some((s) => s.key === key), mark: (key) => repo.markSending(key) },
   };
 }
 
@@ -323,5 +389,10 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?
   repo.saveReadingList(reading);
   for (const [id, st] of Object.entries(result.statuses)) repo.updateAccount(id, { status: st, sessionState: 'ok', sessionCheckedAt: result.ranAt });
   // 내 서재를 읽은 뒤 신청 단계에서 세션이 만료될 수도 있다.
-  for (const n of result.needLogin) repo.updateAccount(n.accountId, { sessionState: 'expired', loginFail: n.reason });
+  for (const n of result.needLogin) {
+    const prev = repo.accounts().find((x) => x.id === n.accountId)?.loginProblem;
+    repo.updateAccount(n.accountId, { sessionState: 'expired', loginFail: n.reason, loginProblem: nextLoginProblem(prev, 'expired', n.problem ?? undefined) });
+  }
+  // 결과를 저장했으니 '보내는 중' 표시를 지운다. 결과를 모르는 신청은 남겨 하루 동안 또 보내지 않는다
+  for (const row of result.rows) if (!row.unsure && row.note !== UNSURE_BEFORE) repo.clearSending(sendingKey(row));
 }

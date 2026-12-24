@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
-import { accountsToRecheck, trySilentFirst, updateLoginNotice, versionChanged } from '../src/core/session.ts';
+import { accountsToRecheck, accountsToRevive, useSavedLogin, updateLoginNotice, versionChanged } from '../src/core/session.ts';
 import { shouldAutoRelogin, vaultKeys } from '../src/core/login-failure.ts';
 
 const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/upgrade/v0.3.38-store.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -104,9 +104,26 @@ describe('업데이트 뒤 로그인 다시 확인', () => {
   });
 
   it('로그인 유지 정보가 남아 있으면 비밀번호를 묻기 전에 조용히 먼저 해 본다', () => {
-    expect(trySilentFirst({ autoLogin: true }, true)).toBe(true);
-    expect(trySilentFirst({ autoLogin: true }, false)).toBe(false);
-    expect(trySilentFirst({ autoLogin: false }, true)).toBe(false);
+    const at = '2026-12-24T00:00:00Z';
+    expect(useSavedLogin({ sessionState: 'expired' }, true)).toBe(true);
+    expect(useSavedLogin({ sessionState: 'none' }, true)).toBe(true);
+    // 저장된 게 없거나 사이트가 틀렸다고 했거나 거절이 이어져 멈췄으면 입력 창
+    expect(useSavedLogin({ sessionState: 'expired' }, false)).toBe(false);
+    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'password', at, rule: 2 } }, true)).toBe(false);
+    expect(useSavedLogin({ sessionState: 'expired' }, true, true)).toBe(false);
+    // 예전 규칙이 잘못 적었을 수 있는 '비밀번호 틀림'은 한 번 더 해 본다
+    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'password', at } }, true)).toBe(true);
+    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'locked', at } }, true)).toBe(false);
+  });
+
+  it('앱을 열 때 풀린 채 남은 자동 로그인 계정만 묻지 않고 다시 확인한다', () => {
+    const list = [
+      { id: 'a', nickname: '가', sessionState: 'expired', autoLogin: true },
+      { id: 'b', nickname: '나', sessionState: 'expired', autoLogin: false },
+      { id: 'c', nickname: '다', sessionState: 'ok', autoLogin: true },
+      { id: 'd', nickname: '라', sessionState: 'expired', autoLogin: true, loginProblem: { kind: 'captcha', at: 'x', rule: 2 } },
+    ] as never;
+    expect(accountsToRevive(list).map((a) => a.id)).toEqual(['a']);
   });
 });
 

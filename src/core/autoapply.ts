@@ -61,6 +61,9 @@ export function canEnableAutoApply(account: LibraryAccount, log: { accountId: st
   return null;
 }
 
+/** 신청할 계정이 남지 않았을 때의 이유 (로그인이 안 된 계정이 있으면 autorun 이 그 이유로 바꾼다) */
+export const NO_QUOTA = '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)';
+
 function pickCopy(holdings: LibraryHolding[], libraryId: string, want: 'interloan' | 'reserve'): CopyRef | null {
   const items = holdings.find((h) => h.libraryId === libraryId)?.items ?? [];
   if (want === 'interloan') return items.find((c) => c.state === 'available' && c.interloan) ?? items.find((c) => c.state === 'available') ?? null;
@@ -114,7 +117,7 @@ export function planAutoApply(
   };
   const noAccount = () => {
     const why = enabled.map((a) => left.get(a.account.id)!.blocks[0]).find(Boolean);
-    return why ?? '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)';
+    return why ?? NO_QUOTA;
   };
   for (const b of books) {
     const row = (action: AutoAction) => out.push({ itemId: b.itemId, title: b.title, action });

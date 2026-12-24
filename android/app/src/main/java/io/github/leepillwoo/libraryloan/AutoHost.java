@@ -60,6 +60,8 @@ final class AutoHost {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private volatile boolean closed = false;
+    /** 지금 도는 자동 로그인 (메인 스레드에서만) */
+    @Nullable private LoginSession login = null;
 
     AutoHost(Context ctx, WebView web, Finisher finisher) {
         this.ctx = ctx.getApplicationContext();
@@ -67,10 +69,13 @@ final class AutoHost {
         this.finisher = finisher;
     }
 
-    /** 워커가 끝날 때 (JS 에 노출하지 않음) */
+    /** 워커가 끝날 때, 메인 스레드에서 (JS 에 노출하지 않음) */
     void close() {
         closed = true;
         io.shutdownNow();
+        // 남은 로그인이 뒤늦게 쿠키를 심으면 앱 화면이 다른 계정 쿠키로 읽게 된다
+        if (login != null) login.cancel();
+        login = null;
     }
 
     static boolean allowedUrl(@Nullable String url) {
@@ -217,8 +222,8 @@ final class AutoHost {
         return sb.toString();
     }
 
-    private static void storeCookies(CookieManager cm, String url, @Nullable Map<String, List<String>> fields) {
-        if (fields == null) return;
+    private void storeCookies(CookieManager cm, String url, @Nullable Map<String, List<String>> fields) {
+        if (fields == null || closed) return;
         for (Map.Entry<String, List<String>> e : fields.entrySet()) {
             if (e.getKey() == null || !e.getKey().equalsIgnoreCase("Set-Cookie") || e.getValue() == null) continue;
             for (String v : e.getValue()) {
@@ -267,7 +272,7 @@ final class AutoHost {
         try {
             JSONArray list = new JSONArray(jsonArray);
             for (int i = 0; i < list.length(); i++) {
-                cm.setCookie(url, list.getString(i) + "; Path=/; Secure");
+                cm.setCookie(url, list.getString(i) + SessionCookiesPlugin.attributes(url));
             }
         } catch (Exception ignored) {
             // 형식이 틀리면 무시 (값은 로그에 남기지 않는다)
@@ -317,20 +322,22 @@ final class AutoHost {
     @JavascriptInterface
     public void login(int id, String accountId, String startUrl) {
         if (!LoginSession.validId(accountId) || !LoginSession.validStart(startUrl)) {
-            reply(id, loginResult(false, "invalid", null, ""));
+            reply(id, loginResult(false, "invalid", null, "", false));
             return;
         }
         main.post(() -> {
             if (closed) return;
-            new LoginSession(ctx, null, accountId, startUrl, (ok, reason, message, steps) -> reply(id, loginResult(ok, reason, message, steps))).start();
+            login = new LoginSession(ctx, null, accountId, startUrl, (ok, reason, message, steps, submitted) -> reply(id, loginResult(ok, reason, message, steps, submitted)));
+            login.start();
         });
     }
 
-    private static JSONObject loginResult(boolean ok, String reason, @Nullable String message, String steps) {
+    private static JSONObject loginResult(boolean ok, String reason, @Nullable String message, String steps, boolean submitted) {
         JSONObject o = new JSONObject();
         try {
             o.put("ok", ok);
             o.put("reason", reason);
+            o.put("submitted", submitted);
             if (!steps.isEmpty()) o.put("steps", steps);
             if (message != null) o.put("message", message);
         } catch (Exception ignored) {}

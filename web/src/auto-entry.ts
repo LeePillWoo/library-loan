@@ -361,7 +361,13 @@ async function purpleWeekly(api: Api, pickupId: string, day: string) {
   const accs = repo.purpleAccounts().filter((a) => a.autoLogin);
   const notes: Notice[] = [];
   for (const a of accs) {
+    // 비밀번호가 틀렸거나 없다고 한 계정은 사람이 고칠 때까지 다시 시도하지 않는다 (계정 잠김 방지)
     const who = accs.length > 1 ? `${a.nickname.trim() || '퍼플 계정'} · ` : '';
+    if (a.loginIssue === 'needPassword') {
+      const n = purpleFailNotice(a.lastError ?? 'need-password', who);
+      notes.push({ key: `purple-fail:${a.id}:${day}`, at: day, title: n.title, text: n.text, target: 'accounts' });
+      continue;
+    }
     try {
       const w = await refreshPurple(repo, api, a.id, { today: day, pickup: pickupId });
       repo.updatePurpleAccount(a.id, { lastFetchedAt: new Date().toISOString(), lastError: null, lastCount: w.entries.length });

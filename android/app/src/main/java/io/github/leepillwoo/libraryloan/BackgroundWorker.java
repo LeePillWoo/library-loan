@@ -76,7 +76,7 @@ public class BackgroundWorker extends Worker {
         try {
             long until = System.currentTimeMillis() + RUN_LIMIT_MS;
             while (System.currentTimeMillis() < until && !MainActivity.isVisible()) {
-                if (finished.await(1, TimeUnit.SECONDS)) break;
+                if (finished.await(250, TimeUnit.MILLISECONDS)) break;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -9,10 +9,14 @@ type Esc = (s: unknown) => string;
 
 export interface LoginProblemHooks {
   esc: Esc;
-  /** 그 계정 로그인 화면 (비밀번호 입력, 아이디 채움) */
+  /** 그 계정 로그인 (저장된 정보로 될 만하면 묻지 않고, 아니면 입력 창에 아이디를 채워) */
   login: (id: string) => void;
-  /** 도서관 비밀번호 변경 화면을 앱 안 브라우저로 열고 닫힐 때까지 */
-  openChange: (account: LibraryAccount, url: string) => Promise<void>;
+  /** 아이디·비밀번호 다시 넣기 */
+  retype: (id: string) => void;
+  /** 멈춤을 풀고 저장된 정보로 다시 확인 */
+  recheck: (id: string) => void;
+  /** 도서관 비밀번호 변경 화면을 앱 안 브라우저로 열고 닫힐 때까지. 주소를 모르면(안양) 도서관 로그인 창 */
+  openChange: (account: LibraryAccount, url: string | null) => Promise<void>;
   /** 안내 닫기 (로그인은 되는데 '바꿀 때가 됐다'는 안내만 있을 때) */
   dismiss: (id: string) => void;
 }
@@ -31,13 +35,13 @@ export function loginProblemBannerHtml(accounts: LibraryAccount[], esc: Esc): st
   return `<section class="login-problem" aria-live="polite">${list
     .map(({ account: a, problem: p }) => {
       const soft = a.sessionState !== 'expired' && p.kind === 'password_change';
-      const change = passwordChangePage(site(a), p.url);
+      const change = p.kind === 'consent' ? '약관 동의하러 가기' : p.kind === 'password_change' && (site(a) === 'anyang' || passwordChangePage(site(a), p.url)) ? '비밀번호 바꾸기' : null;
       const text = soft ? '도서관이 비밀번호를 바꾸라고 해요. 바꾼 뒤 앱에도 새 비밀번호를 넣어 주세요' : loginProblemText(p.kind);
       return `<div class="login-problem-item" data-lp-id="${esc(a.id)}">
         <p><b>${esc(a.nickname)}</b>${a.site === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}<br>${esc(text)}</p>
         <div class="login-problem-actions">
-          ${change && p.kind === 'password_change' ? `<button class="btn" data-lp="change">비밀번호 바꾸기</button>` : ''}
-          ${soft ? '<button class="btn ghost" data-lp="dismiss">나중에</button>' : '<button class="btn primary" data-lp="login">다시 로그인</button>'}
+          ${change ? `<button class="btn${p.kind === 'consent' ? ' primary' : ''}" data-lp="change">${change}</button>` : ''}
+          ${soft ? '<button class="btn ghost" data-lp="dismiss">나중에</button>' : p.kind === 'consent' ? '' : '<button class="btn primary" data-lp="login">다시 로그인</button>'}
         </div>
       </div>`;
     })
@@ -66,12 +70,12 @@ export function mountLoginProblemBanner(view: HTMLElement, accounts: LibraryAcco
 /** 비밀번호 바꾸기: 도서관 변경 화면을 앱 안에서 열고, 닫으면 새 비밀번호를 앱에 다시 저장하는 로그인 화면 */
 export async function changePassword(acc: LibraryAccount, h: LoginProblemHooks) {
   const url = passwordChangePage(site(acc), acc.loginProblem?.url);
-  if (url) {
-    try {
-      await h.openChange(acc, url);
-    } catch {
-      /* 못 열면 로그인 화면으로 바로 */
-    }
+  try {
+    await h.openChange(acc, url);
+  } catch {
+    /* 못 열면 로그인 화면으로 바로 */
   }
-  h.login(acc.id);
+  // 약관 동의는 비밀번호가 그대로라 저장된 정보로 다시 확인한다
+  if (acc.loginProblem?.kind === 'consent') h.recheck(acc.id);
+  else h.retype(acc.id);
 }
