@@ -6,6 +6,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.graphics.Bitmap;
@@ -38,7 +39,8 @@ final class LoginSession {
     private static final String SSO_LOGIN_VIEW = "https://newsso.anyang.go.kr/sso/usr/login/view";
 
     interface Callback {
-        void done(boolean ok, String reason, @Nullable String message, String steps);
+        /** submitted: 이번에 아이디·비밀번호를 실제로 보냈는지 (계정 잠김 방지 횟수 세기용) */
+        void done(boolean ok, String reason, @Nullable String message, String steps, boolean submitted);
     }
 
     private final Context ctx;
@@ -66,6 +68,11 @@ final class LoginSession {
 
     /** 비밀번호 바꾸라는 안내 문구 (틀림이 아니라 정기 변경) */
     static final Pattern PW_CHANGE_TEXT = Pattern.compile("비밀번호.{0,30}(변경.{0,12}(필요|하셔야|해\\s*주|바랍|권장|안내|하시기|하세요|대상)|경과|지났|만료)|\\d+\\s*(개월|일)\\s*(이상|동안|이)?.{0,20}(변경|경과)");
+    /**
+     * 안양 통합로그인: '[…] IP 에서 접속중인 계정입니다. 이전 접속을 종료하고 계속 진행하시겠습니까?'
+     * 전에 앱이 만든 로그인이 서버에 남아 있으면 뜬다. 취소하면 화면이 그대로 멈춘다 → 사람이 하듯 '확인'으로 이어 간다.
+     */
+    static final Pattern DUPLICATE_LOGIN_TEXT = Pattern.compile("접속\\s*중인\\s*계정[\\s\\S]*이전\\s*접속을\\s*종료");
     /** 비밀번호 변경 화면 주소 */
     static final Pattern PW_CHANGE_URL = Pattern.compile("(?i)(pw|pwd|passw(or)?d)[^?]*(chg|change|modify|update|expire)|(chg|change|modify|update|expire)[^?]*(pw|pwd|passw(or)?d)");
 
@@ -127,7 +134,7 @@ final class LoginSession {
                 loginId = o.getString("id");
                 password = o.getString("pw");
             } catch (Exception e) {
-                report(false, "cred_unreadable", "저장된 로그인 정보를 읽지 못했어요");
+                report(false, "vault_format", null);
                 return;
             }
         }
@@ -149,6 +156,8 @@ final class LoginSession {
             // 백그라운드: 창에 붙이지 않은 WebView (보이지 않음)
             web = new WebView(ctx);
         }
+        // 삼성패스·구글 자동완성이 이 창의 아이디·비밀번호를 저장하겠다고 나서지 않게
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -175,7 +184,8 @@ final class LoginSession {
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
-                if (uiwang && request.isForMainFrame()) finish(false, "site_error", null);
+                // 안양도: 인터넷이 끊겼으면 30초를 기다리지 않고 바로 알린다
+                if (request.isForMainFrame()) finish(false, "site_error", null);
             }
 
             @Override
@@ -246,6 +256,11 @@ final class LoginSession {
 
             @Override
             public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                if (!uiwang && attempts > 0 && message != null && DUPLICATE_LOGIN_TEXT.matcher(message).find()) {
+                    note("이전접속종료");
+                    result.confirm();
+                    return true;
+                }
                 // '지금 비밀번호를 바꿀까요?' 같은 물음: 자동 로그인은 '나중에'(취소)로 넘기고 안내만 기억한다
                 if (message != null && PW_CHANGE_TEXT.matcher(message).find()) pwNotice = message;
                 result.cancel();
@@ -414,13 +429,45 @@ final class LoginSession {
 
     private void fill(WebView view) {
         String js =
-            "(function(){var i=document.getElementById('login_id'),p=document.getElementById('login_pwd');" +
+            "(function(){if(location.origin!=='https://newsso.anyang.go.kr')return 'nofield';" +
+            "var i=document.getElementById('login_id'),p=document.getElementById('login_pwd'),code='';" +
             "if(!i||!p)return 'nofield';i.value=" + JSONObject.quote(loginId) + ";p.value=" + JSONObject.quote(password) + ";" +
             "['input','change'].forEach(function(t){i.dispatchEvent(new Event(t,{bubbles:true}));p.dispatchEvent(new Event(t,{bubbles:true}));});" +
-            "if(typeof loginProc==='function'){loginProc();return 'ok';}return 'nofn';})()";
+            // 사이트가 돌려준 결과 코드만 엿본다 (약관 동의·비밀번호 변경은 알림창 없이 다른 화면으로 넘어가서 알 수 없다)
+            "try{var a=loginModule.auth;loginModule.auth=function(u){var d=a(u);code=d&&d.code?String(d.code):'';return d;};}catch(e){}" +
+            "if(typeof loginProc==='function'){loginProc();return 'ok:'+code;}return 'nofn';})()";
         view.evaluateJavascript(js, r -> {
-            if (r != null && !r.contains("ok")) finish(false, "structure", r);
+            if (done) return;
+            String v = jsString(r);
+            if (!v.isEmpty() && !v.startsWith("ok")) {
+                finish(false, "structure", v);
+                return;
+            }
+            String stop = ssoStop(v.startsWith("ok:") ? v.substring(3) : "");
+            if (stop != null) finish(false, stop, null);
         });
+    }
+
+    /** 안양 통합로그인 결과 코드 중 사람이 봐야 하는 것 → 이유. 나머지는 null (그대로 진행하거나 알림창이 이유를 말한다) */
+    @Nullable
+    static String ssoStop(String code) {
+        switch (code) {
+            case "SS0004": // 최초 로그인
+            case "SS0005": // 초기화된 비밀번호
+            case "SS0008": // 90일 지난 비밀번호
+                return "password_change";
+            case "SS0007": // 약관 재동의
+                return "consent";
+            case "EAU002": // 비밀번호 틀림 (여러 번). 알림창 없이 시청 화면으로 넘어간다
+                return "wrong_password";
+            default:
+                return null;
+        }
+    }
+
+    /** 부른 쪽(백그라운드 실행)이 끝났을 때 바로 멈춘다: 앱 화면이 같은 쿠키 저장소를 쓰기 시작한다 */
+    void cancel() {
+        finish(false, "cancelled", null);
     }
 
     private void finish(boolean ok, String reason, @Nullable String message) {
@@ -446,6 +493,6 @@ final class LoginSession {
         done = true;
         if (running == this) running = null;
         String m = message == null ? null : (message.length() > 120 ? message.substring(0, 120) : message);
-        cb.done(ok, reason, m, uiwang ? String.join(" → ", trail) : "");
+        cb.done(ok, reason, m, uiwang ? String.join(" → ", trail) : "", attempts > 0);
     }
 }

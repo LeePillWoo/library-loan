@@ -2,6 +2,7 @@
 // 업데이트하면 앱이 새로 켜지면서 도서관 세션(쿠키)은 대개 끊겨 있다. 계정·로그인 유지 정보는 그대로라
 // 앱이 묻지 않고 다시 로그인하면 되고, 그래도 안 된 계정만 사용자에게 한 번 알린다.
 import type { LibraryAccount } from './account.ts';
+import { shouldAutoRelogin } from './login-failure.ts';
 
 /**
  * 앱 버전이 바뀌었는지. 이 값을 처음 적는 판(prev 없음)은 계정이 있으면 업데이트로 본다
@@ -37,11 +38,16 @@ export function updateLoginNotice(checkedIds: string[], after: LibraryAccount[])
 }
 
 /**
- * '도서관 로그인'을 눌렀을 때 비밀번호를 묻기 전에 저장된 로그인 정보로 먼저 조용히 해 볼지.
- * 로그인 유지가 켜져 있고 정보가 남아 있으면 먼저 해 본다 (업데이트·잠깐의 오류로 풀린 경우 다시 묻지 않게).
+ * '로그인' 단추를 눌렀을 때: 저장된 아이디·비밀번호가 있으면 묻지 않고 그걸로 바로 로그인한다.
+ * 저장된 게 없거나, 사이트가 틀렸다고 했거나(비밀번호·잠김·보안문자·변경·약관), 이유 모를 거절이 이어져 멈춘 계정만 입력 창을 연다.
  */
-export function trySilentFirst(account: Pick<LibraryAccount, 'autoLogin'>, credentialsSaved: boolean): boolean {
-  return !!account.autoLogin && credentialsSaved;
+export function useSavedLogin(account: Pick<LibraryAccount, 'sessionState' | 'loginProblem'>, credentialsSaved: boolean, stopped = false): boolean {
+  return credentialsSaved && !stopped && shouldAutoRelogin(account);
+}
+
+/** 앱을 열거나 돌아왔을 때 묻지 않고 다시 확인할 계정: 로그인이 풀린 채 남은 자동 로그인 계정 (사람이 손대야 하는 계정은 뺀다) */
+export function accountsToRevive(accounts: LibraryAccount[]): LibraryAccount[] {
+  return accounts.filter((a) => a.sessionState === 'expired' && !!a.autoLogin && shouldAutoRelogin(a));
 }
 
 // ---------- 로그인 상태 (로그인 관리 화면) ----------

@@ -28,8 +28,8 @@ import { siteOf, prepareUnmanned, prepareUwReserve, submitUw, findUwRef, type Uw
 import { hasAutoLogin, openPasswordChangeInApp, savedLoginId, takeLoginProblem } from './library.ts';
 import { mountLoginProblemBanner } from './login-problem-ui.ts';
 import { loginProblemNotice, nextLoginProblem } from '../../src/core/login-failure.ts';
-import { accountsToRecheck, trySilentFirst, updateLoginNotice, versionChanged } from '../../src/core/session.ts';
-import { debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, readMemberCard, openMyInfoInApp, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { accountsToRecheck, accountsToRevive, useSavedLogin, updateLoginNotice, versionChanged } from '../../src/core/session.ts';
+import { allowAutoLogin, loginNeedsInput, loginStopOf, debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, readMemberCard, openMyInfoInApp, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
@@ -348,8 +348,15 @@ function render() {
 /** 비밀번호가 바뀌었거나 변경이 필요한 계정 배너 (web/src/login-problem-ui.ts) */
 const loginProblemHooks = {
   esc,
-  login: (id: string) => void loginAccount(id, false),
-  openChange: (acc: LibraryAccount, url: string) => openPasswordChangeInApp(acc, url),
+  login: (id: string) => void loginAccount(id),
+  retype: (id: string) => void retypeLogin(id),
+  recheck: (id: string) => {
+    allowAutoLogin(id);
+    repo.updateAccount(id, { loginProblem: null });
+    void refreshAccount(id, true);
+  },
+  // 안양은 로그인해야 변경·약관 화면이 나온다 → 도서관 로그인 창을 연다
+  openChange: (acc: LibraryAccount, url: string | null) => (url ? openPasswordChangeInApp(acc, url) : loginInApp(acc.id, siteOf(acc))),
   dismiss: (id: string) => {
     repo.updateAccount(id, { loginProblem: null });
     render();
@@ -1104,10 +1111,12 @@ async function prefetchApply() {
   if (!c || c.kind !== 'interloan' || !isNative() || c.preparing) return;
   const acc = accounts().find((x) => x.id === c.accountId);
   const copy = pickCopy(c.kind, c.libraryId);
-  if (!acc || !copy || acc.sessionState === 'expired') return;
+  // 로그인이 풀려 있어도 저장된 정보로 다시 로그인해 보고, 사람이 손대야 하는 계정만 단추를 기다린다
+  if (!acc || !copy || (acc.sessionState === 'expired' && !accountsToRevive([acc]).length)) return;
   c.preparing = true;
   try {
     const prep = await withSession(acc, () => prepareApply(acc, c.kind, copy, libName(search.availability!.pickupId)));
+    if (acc.sessionState === 'expired') repo.updateAccount(acc.id, { sessionState: 'ok', loginProblem: null });
     if (confirmState !== c) return;
     if (prep.ok) {
       c.prep = prep.plan;
@@ -1120,6 +1129,7 @@ async function prefetchApply() {
       c.popupUrl = prep.popupUrl ?? interloanPopupUrl(copy.bookKey, copy.regNo);
     } else c.error = prep.reason;
   } catch (e) {
+    if (e instanceof SessionExpired) markExpired(acc.id, e);
     if (e instanceof SessionExpired && confirmState === c) {
       c.expired = true;
       c.error = `다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`;
@@ -1174,7 +1184,7 @@ function ayDeps(): AyReserveDeps {
     addApplyLog: (e) => repo.addApplyLog(e),
     notifyApplied,
     refreshAccount: (id) => void refreshAccount(id, true),
-    setSessionState: (id, s) => repo.updateAccount(id, { sessionState: s }),
+    setSessionState: (id, s, e) => (s === 'expired' && e ? markExpired(id, e) : void repo.updateAccount(id, { sessionState: s })),
     send: sendAnyangReserve,
     openSite: (acc, url) => void openInApp(acc, url).catch((e) => toast(`화면을 열지 못했어요: ${(e as Error).message}`)),
     addAccount: () => {
@@ -1326,17 +1336,15 @@ async function sendUw() {
     } else {
       const plan: UwPlan = prep.plan;
       popupUrl = plan.popupUrl;
-      const r = await withSession(acc, async () => {
-        const x = await submitUw(acc, plan);
-        if (x.loginRequired) throw new SessionExpired();
-        return x;
-      });
+      // 준비 단계에서 로그인을 확인했다. 신청은 한 번만 보낸다 (다시 로그인해서 또 보내지 않는다)
+      const r = await submitUw(acc, plan);
+      if (r.loginRequired) throw new SessionExpired();
       st.result = { ok: r.ok, message: r.message, popupUrl };
     }
     repo.updateAccount(acc.id, { sessionState: 'ok' });
   } catch (e) {
     const msg = e instanceof SessionExpired ? `로그인이 안 됐어요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})` : (e as Error).message;
-    if (e instanceof SessionExpired) repo.updateAccount(acc.id, { sessionState: 'expired' });
+    if (e instanceof SessionExpired) markExpired(acc.id, e);
     st.result = { ok: false, message: msg, popupUrl };
   }
   const kind = st.kind === 'unmanned' ? 'unmanned' : 'reservation';
@@ -1456,8 +1464,15 @@ function renderConfirm() {
     void copyDiagnostic(c.error ?? (`신청 실패: ${c.result?.message ?? ''}`)),
   );
   d.querySelector<HTMLElement>('[data-confirm="login"]')?.addEventListener('click', async () => {
-    if (acc) await loginAccount(acc.id);
+    if (!acc) return;
+    await loginAccount(acc.id);
     c.expired = false;
+    // 묻지 않고 로그인됐으면 이 확인 화면을 이어서 (신청은 사용자가 다시 누른다)
+    if (confirmState === c && accounts().find((x) => x.id === acc.id)?.sessionState === 'ok' && !$('#sheet').querySelector('[data-login]')) {
+      c.error = null;
+      renderConfirm();
+      void prefetchApply();
+    }
   });
   d.querySelector<HTMLElement>('[data-confirm="popup"]')?.addEventListener('click', () => {
     if (acc && c.popupUrl) void applyInSite(acc, c.popupUrl);
@@ -1568,7 +1583,7 @@ async function sendApply() {
       c.expired = true;
       c.error = `다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`;
       // 보관된 쿠키는 지우지 않는다 (통합로그인 쿠키가 남아 있으면 다음 재로그인에 쓴다)
-      repo.updateAccount(acc.id, { sessionState: 'expired' });
+      markExpired(acc.id, e);
     } else c.error = `연결 오류: ${(e as Error).message}`;
   }
   c.busy = false;
@@ -1893,6 +1908,14 @@ function editionChoiceSheet(id: string) {
 // ---------- 내 서재 (계정별 대출·상호대차·예약 / 신청 기록) ----------
 const STATUS_LABEL: Record<RecordStatus, string> = { requested: '신청함', arrived: '도착', borrowed: '대출중', returned: '반납', cancelled: '취소' };
 const refreshing = new Set<string>();
+/** 돌고 있는 내 서재 읽기 (또 부르면 같은 것을 기다린다) */
+const refreshJobs = new Map<string, Promise<void>>();
+
+/** 로그인이 풀린 채 다시 안 됐음을 계정에 남긴다 (비밀번호 문제면 그 이유도: 배너·입력 창을 여는 근거) */
+function markExpired(id: string, e: SessionExpired) {
+  const prev = accounts().find((a) => a.id === id)?.loginProblem;
+  repo.updateAccount(id, { sessionState: 'expired', loginProblem: nextLoginProblem(prev, 'expired', e.loginProblem ?? takeLoginProblem(id)), loginFail: e.autoLoginFailed ?? null });
+}
 
 /** 로그인 전에 무엇이 열리는지 알려 주고, 끝나면 결과를 보여 준다 */
 /** 문제 내용(화면 구조만, 값 없음)을 클립보드로 */
@@ -1905,6 +1928,16 @@ async function copyDiagnostic(problem: string) {
     openSheet(`<h2>문제 내용</h2><p class="meta">길게 눌러 모두 선택해 복사하세요</p><textarea class="diag" readonly rows="12">${esc(report)}</textarea>
       <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
   }
+}
+
+/** 자동 로그인 스위치 켜기: 저장된 정보가 남아 있으면 바로 켜고, 없으면 받는다 */
+async function turnOnAutoLogin(id: string) {
+  if (isNative() && !loginStopOf(id) && (await hasAutoLogin(id).catch(() => false))) {
+    repo.updateAccount(id, { autoLogin: true });
+    toast('저장된 로그인 정보로 자동 로그인을 켰어요');
+    return render();
+  }
+  autoLoginSheet(id);
 }
 
 /** 자동 로그인 켜기: 아이디·비밀번호를 받아 폰의 암호화 보관함에 넣고 바로 한 번 해 본다 */
@@ -1944,7 +1977,7 @@ function autoLoginSheet(id: string) {
         openSheet(`<div class="sheet-head">${mascot('sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)}</p><h2>자동 로그인이 안 됐어요</h2></div></div>
           <p class="note">${esc(fail)}. 아이디·비밀번호를 확인하고 다시 켜거나, 직접 로그인해 주세요. 저장한 정보는 그대로 있어요.</p>
           <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-login="manual">직접 로그인</button></div>`, { center: true });
-        $('#sheet').querySelector<HTMLElement>('[data-login="manual"]')?.addEventListener('click', () => void loginAccount(id));
+        $('#sheet').querySelector<HTMLElement>('[data-login="manual"]')?.addEventListener('click', () => void retypeLogin(id));
       } else {
         repo.updateAccount(id, { sessionState: 'ok' });
         await refreshAccount(id, true);
@@ -1961,20 +1994,36 @@ function autoLoginSheet(id: string) {
 function loginResultSheet(id: string, nickname: string, failReason: string | null) {
   const now = accounts().find((a) => a.id === id);
   const ok = !failReason && now?.sessionState === 'ok' && !!now.status;
+  const retype = !ok && !!now?.autoLogin && !loginNeedsInput(id);
   openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
     <p class="note">${ok ? `내 서재(대출·상호대차·예약)를 읽어 왔어요.${now?.autoLogin ? ' 로그인이 풀려도 앱이 알아서 다시 로그인해요.' : ''}` : esc(failReason ?? '로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.')}</p>
+    ${retype ? '<button class="link inline" data-login="retype">아이디·비밀번호 다시 넣기</button>' : ''}
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button>${ok ? '<a class="btn primary" href="#search" data-sheet="close">책 찾으러 가기</a>' : `<button class="btn primary" data-login="retry">다시 로그인</button>`}</div>`, { center: true });
-  $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id, false));
+  $('#sheet').querySelector<HTMLElement>('[data-login="retry"]')?.addEventListener('click', () => void loginAccount(id));
+  $('#sheet').querySelector<HTMLElement>('[data-login="retype"]')?.addEventListener('click', () => void retypeLogin(id));
 }
 
 /** 도서관 로그인. 기본: 아이디·비밀번호를 이 폰에 암호화해 두고(자동 로그인) 앱이 로그인한다.
  *  끄면 예전처럼 도서관 로그인 화면에서 직접 (세션만 보관) */
-function loginAccount(id: string, silentFirst = true): Promise<void> {
+async function loginAccount(id: string): Promise<void> {
   const acc = accounts().find((a) => a.id === id);
-  if (!acc) return Promise.resolve();
-  // 로그인 유지 정보가 남아 있으면 비밀번호를 묻기 전에 먼저 조용히 다시 로그인해 본다 (업데이트·잠깐의 오류로 풀린 경우)
-  if (silentFirst && isNative() && acc.autoLogin && !acc.loginProblem) return silentLogin(acc).then((ok) => (ok ? undefined : loginAccount(id, false)));
-  return libraryLoginSheet(acc, false);
+  if (!acc) return;
+  // 저장된 아이디·비밀번호가 있으면 묻지 않고 바로 로그인한다. 사람이 봐야 할 때만 입력 창
+  const saved = isNative() && (await hasAutoLogin(id).catch(() => false));
+  if (!useSavedLogin(acc, saved, !!loginStopOf(id))) return retypeLogin(id);
+  toast(`${acc.nickname}: 저장된 정보로 로그인하는 중이에요`);
+  await refreshAccount(id, true);
+  const fail = loggedInNow(id);
+  if (!fail) return void toast(`${acc.nickname} 로그인했어요`);
+  if (loginNeedsInput(id)) return retypeLogin(id);
+  // 인터넷·사이트 문제처럼 비밀번호와 상관없는 실패: 입력을 다시 시키지 않고 이유만
+  loginResultSheet(id, acc.nickname, fail);
+}
+
+/** 아이디·비밀번호를 (다시) 넣는 창 */
+function retypeLogin(id: string): Promise<void> {
+  const acc = accounts().find((a) => a.id === id);
+  return acc ? libraryLoginSheet(acc, false) : Promise.resolve();
 }
 
 function addLibraryAccount(site: 'anyang' | 'uiwang', back?: () => void) {
@@ -2058,7 +2107,7 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
       return true;
     }
     // 저장된 아이디를 채운다 (비밀번호가 바뀌었을 때 새 비밀번호만 넣으면 되게)
-    if (isNative() && acc.autoLogin)
+    if (isNative() && !adding)
       void savedLoginId(id).then((v) => {
         const input = f.elements.namedItem('loginId') as HTMLInputElement | null;
         if (v && input && !input.value) {
@@ -2066,29 +2115,33 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
           (f.elements.namedItem('password') as HTMLInputElement | null)?.focus();
         }
       });
-    const manual = async () => {
+    /** forget: '로그인 유지'를 끄고 로그인 → 저장된 정보를 지운다. 아니면(직접 로그인 단추) 저장된 정보와 자동 로그인은 그대로 둔다 */
+    const manual = async (forget: boolean) => {
       if (!(await prepareAccount(new FormData(f)))) return;
       going = true;
       f.reset();
       closeSheet();
       try {
         await loginInApp(id, siteOf(acc));
-        repo.updateAccount(id, { sessionState: 'ok', autoLogin: false });
+        if (forget) await removeAutoLogin(id);
+        repo.updateAccount(id, { sessionState: 'ok', loginProblem: null, ...(forget ? { autoLogin: false } : {}) });
         await refreshAccount(id, true);
+        // 직접 로그인이 됐으면 (보안문자·약관·비밀번호 변경을 풀었으면) 자동 로그인을 다시 허락한다
+        if (!loggedInNow(id)) allowAutoLogin(id);
         loginResultSheet(id, acc.nickname, loggedInNow(id));
       } catch (e) {
         toast(`로그인 화면을 열지 못했어요: ${(e as Error).message}`);
       }
       resolve();
     };
-    $('[data-login="manual"]', f).onclick = () => void manual();
+    $('[data-login="manual"]', f).onclick = () => void manual(false);
     f.onsubmit = async (e) => {
       e.preventDefault();
       const fd = new FormData(f);
       const loginId = String(fd.get('loginId') ?? '').trim();
       const password = String(fd.get('password') ?? '');
       const keep = fd.get('keep') === 'on';
-      if (!keep) return void manual();
+      if (!keep) return void manual(true);
       if (!loginId || !password) return toast('아이디와 비밀번호를 넣어 주세요');
       if (!(await prepareAccount(fd))) return;
       f.reset();
@@ -2117,22 +2170,6 @@ function libraryLoginSheet(acc: LibraryAccount, adding: boolean): Promise<void> 
   });
 }
 
-/** 저장된 로그인 정보로 조용히 다시 로그인 + 내 서재 읽기. 됐으면 true */
-async function silentLogin(acc: LibraryAccount): Promise<boolean> {
-  let saved = false;
-  try {
-    saved = await hasAutoLogin(acc.id);
-  } catch {
-    /* 확인 못 하면 묻는다 */
-  }
-  if (!trySilentFirst(acc, saved)) return false;
-  toast(`${acc.nickname}: 저장된 정보로 다시 로그인하는 중이에요`);
-  await refreshAccount(acc.id, true);
-  const ok = loggedInNow(acc.id) === null;
-  if (ok) toast(`${acc.nickname} 다시 로그인했어요`);
-  return ok;
-}
-
 /**
  * 업데이트 뒤 처음 켰을 때: 로그인했던 계정을 차례로 조용히 다시 확인(세션이 끊겼으면 저장된 정보로 다시 로그인)하고,
  * 그래도 안 된 계정이 있으면 '업데이트로 로그인이 풀렸어요' 를 한 번 알린다. 계정마다 내 서재 한 번 (요청 적게).
@@ -2146,7 +2183,7 @@ async function recheckAfterUpdate(): Promise<boolean> {
   for (const a of list) await refreshAccount(a.id, true);
   const n = updateLoginNotice(list.map((a) => a.id), accounts());
   if (n && (await ask({ title: n.title, body: n.body, ok: '다시 로그인', cancel: '나중에' }))) {
-    for (const id of n.ids) await loginAccount(id, false);
+    for (const id of n.ids) await loginAccount(id);
   }
   return true;
 }
@@ -2201,9 +2238,17 @@ function cardCtx(): CardCtx {
   };
 }
 
-async function refreshAccount(id: string, quiet = false) {
+function refreshAccount(id: string, quiet = false): Promise<void> {
+  const running = refreshJobs.get(id);
+  if (running) return running;
+  const job = refreshAccountNow(id, quiet).finally(() => refreshJobs.delete(id));
+  refreshJobs.set(id, job);
+  return job;
+}
+
+async function refreshAccountNow(id: string, quiet: boolean) {
   const acc = accounts().find((a) => a.id === id);
-  if (!acc || refreshing.has(id)) return;
+  if (!acc) return;
   refreshing.add(id);
   render();
   try {
@@ -2214,8 +2259,8 @@ async function refreshAccount(id: string, quiet = false) {
     void seedHistoryOnce(acc);
   } catch (e) {
     if (e instanceof SessionExpired) {
-      const problem = nextLoginProblem(acc.loginProblem, 'expired', e.loginProblem ?? takeLoginProblem(id));
-      repo.updateAccount(id, { sessionState: 'expired', loginProblem: problem, loginFail: e.autoLoginFailed ?? null });
+      markExpired(id, e);
+      const problem = accounts().find((a) => a.id === id)?.loginProblem;
       // 비밀번호가 바뀌었거나 변경이 필요하면 그 계정에만 알림 (하루 한 번)
       if (problem && !acc.loginProblem && isNative()) {
         const n = loginProblemNotice(acc, problem, today());
@@ -2832,7 +2877,7 @@ async function accountAction(act: string, id: string): Promise<void> {
   }
   if (act === 'refresh') void refreshAccount(id);
   if (act === 'login') void loginAccount(id);
-  if (act === 'auto-on') autoLoginSheet(id);
+  if (act === 'auto-on') void turnOnAutoLogin(id);
   if (act === 'site-interloans' || act === 'site-reservations' || act === 'site-loans') {
     const a = accounts().find((x) => x.id === id);
     const uw = siteOf(a) === 'uiwang';
@@ -2905,6 +2950,7 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
     toast(res.ok ? `${name} 했어요${res.message ? `: ${res.message}` : ''}` : `${name} 못 했어요: ${res.message || '도서관 안내를 확인해 주세요'}`);
     await refreshAccount(id, true);
   } catch (e) {
+    if (e instanceof SessionExpired) markExpired(id, e);
     toast(e instanceof SessionExpired ? '로그인이 풀렸어요. 다시 로그인해 주세요' : `${name} 중 문제가 생겼어요`);
   } finally {
     render();
@@ -3359,9 +3405,10 @@ async function loadBgStatus() {
 setAccountsHooks({
   ctx: batchCtx,
   isRefreshing: (id) => refreshing.has(id),
-  login: (id, silentFirst) => void loginAccount(id, silentFirst).then(() => render()),
+  login: (id) => void loginAccount(id).then(() => render()),
+  retype: (id) => void retypeLogin(id).then(() => render()),
   refresh: (id) => void refreshAccount(id),
-  autoOn: (id) => autoLoginSheet(id),
+  autoOn: (id) => void turnOnAutoLogin(id),
   autoOff: (id) => void accountAction('auto-off', id),
   remove: (id) => accountAction('remove', id),
   addLibrary: (site) => {
@@ -3778,7 +3825,21 @@ if (isNative()) {
     void loadBgStatus();
     void takeLaunch();
     render();
+    void reviveLogins();
   });
+}
+/**
+ * 로그인이 풀린 채 남은 계정을 묻지 않고 다시 로그인한다 (앱을 열 때·돌아올 때).
+ * 백그라운드에서 잠깐의 오류로 실패한 가족 계정이 '로그인이 끊겼어요'로 남지 않게. 계정마다 20분에 한 번만.
+ */
+const revivedAt = new Map<string, number>();
+async function reviveLogins() {
+  if (!navigator.onLine) return;
+  for (const a of accountsToRevive(accounts())) {
+    if (Date.now() - Math.max(revivedAt.get(a.id) ?? 0, Date.parse(a.loginCheckedAt ?? '') || 0) < 20 * 60 * 1000) continue;
+    revivedAt.set(a.id, Date.now());
+    await refreshAccount(a.id, true);
+  }
 }
 /** 첫 화면까지 걸린 시간 (앱 시작 = 웹 문서 시작 기준). 디버그 기록과 설정 > 디버그에서 본다 */
 function recordStartup() {
@@ -3814,7 +3875,8 @@ if (isNative()) {
     }
     // 업데이트 뒤 처음이면 모든 계정을 다시 확인 (아래 한 계정 확인을 대신함)
     if (await recheckAfterUpdate().catch(() => false)) return;
-    if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) void refreshAccount(acc.id, true);
+    if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) await refreshAccount(acc.id, true);
+    await reviveLogins();
   });
 }
 

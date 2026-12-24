@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 12+ 는 allowBackup=false 여도 새 폰으로 옮기기(device-transfer)는 한다.
+     보관함(아이디·비밀번호·세션)은 키가 이 폰 밖으로 못 나가 옮겨도 못 읽으니 아예 빼고, 도서관 쿠키도 뺀다. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="session_vault.xml" />
+        <exclude domain="root" path="app_webview/Default/Cookies" />
+        <exclude domain="root" path="app_webview/Default/Cookies-journal" />
+    </device-transfer>
+</data-extraction-rules>

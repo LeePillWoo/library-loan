@@ -19,7 +19,9 @@ await page.evaluate(`(() => {
     { id: 'u1', nickname: '엄마(의왕)', site: 'uiwang', sessionState: 'expired', autoLogin: true, status: null,
       loginProblem: { kind: 'password_change', at: now, url: null } },
     { id: 'a2', nickname: '첫째', sessionState: 'expired', autoLogin: true, status: null,
-      loginProblem: { kind: 'password', at: now } },
+      loginProblem: { kind: 'password', at: now, rule: 2 } },
+    { id: 'a3', nickname: '둘째', sessionState: 'expired', autoLogin: true, status: null,
+      loginProblem: { kind: 'consent', at: now, rule: 2 } },
   ]);
   const s = JSON.parse(localStorage.getItem('ll:v1:settings') || '{}');
   s.activeAccountId = 'a1';
@@ -29,5 +31,10 @@ await page.goto(`${BASE}/#records`);
 await page.waitForSelector('.login-problem', { timeout: 15000 });
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${OUT}/412x915-95-login-problem.png` });
+// 로그인 관리 > 수정: 아이디·비밀번호 다시 넣기
+await page.goto(`${BASE}/#settings?view=accounts`);
+await page.click('[data-lb="edit"][data-id="a1"]');
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${OUT}/412x915-96-login-edit.png` });
 await browser.close();
 console.log('ok');

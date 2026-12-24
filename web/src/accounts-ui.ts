@@ -20,8 +20,10 @@ import { LocalStorageStore } from './storage.ts';
 export interface AccountsHooks {
   ctx: () => BatchCtx;
   isRefreshing: (id: string) => boolean;
-  /** 다시 로그인 (silentFirst=false 면 바로 비밀번호를 묻는다) */
-  login: (id: string, silentFirst: boolean) => void;
+  /** 로그인 (저장된 정보가 있으면 묻지 않고, 사람이 봐야 할 때만 입력 창) */
+  login: (id: string) => void;
+  /** 아이디·비밀번호 다시 넣기 */
+  retype: (id: string) => void;
   refresh: (id: string) => void;
   autoOn: (id: string) => void;
   autoOff: (id: string) => void;
@@ -229,7 +231,7 @@ async function act(a: string, k: AccountKind, id: string) {
   }
   const acc = repo.accounts().find((x) => x.id === id);
   if (!acc) return;
-  if (a === 'login') hooks.login(id, accountLoginStatus(acc) !== 'needPassword');
+  if (a === 'login') hooks.login(id);
   if (a === 'check') hooks.refresh(id);
   if (a === 'edit') librarySheet(acc);
   if (a === 'delete') await hooks.remove(id);
@@ -242,10 +244,15 @@ function librarySheet(acc: LibraryAccount) {
     <form id="lb-edit" class="stack">
       ${avatarPicker(acc.id, acc.nickname)}
       <label class="field"><span>이름 (앱에서만 보여요)</span><input name="nickname" maxlength="12" required autocomplete="off" value="${esc(acc.nickname)}" /></label>
-      <p class="meta">${acc.site === 'uiwang' ? '의왕시 도서관' : '안양시 통합회원'}${hints.get(acc.id) ? ` · 아이디 ${esc(hints.get(acc.id))}` : ''}. 아이디·비밀번호를 바꾸려면 '다시 로그인'을 눌러요</p>
+      <p class="meta">${acc.site === 'uiwang' ? '의왕시 도서관' : '안양시 통합회원'}${hints.get(acc.id) ? ` · 아이디 ${esc(hints.get(acc.id))}` : ''}</p>
+      ${isNative() || localStorage.getItem('ll:v1:ui-preview') === 'true' ? '<button type="button" class="link inline" data-lb-retype>아이디·비밀번호 다시 넣기</button>' : ''}
       <div class="sheet-actions"><button type="button" class="btn" data-sheet="close">닫기</button><button class="btn primary">저장</button></div>
     </form>`, { center: true });
   const f = document.getElementById('lb-edit') as HTMLFormElement;
+  f.querySelector<HTMLElement>('[data-lb-retype]')?.addEventListener('click', () => {
+    closeSheet();
+    hooks.retype(acc.id);
+  });
   f.onsubmit = (e) => {
     e.preventDefault();
     const fd = new FormData(f);
