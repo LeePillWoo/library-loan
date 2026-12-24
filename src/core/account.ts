@@ -1,4 +1,5 @@
 // 도서관 계정(가족 여러 명)별 내 서재 상태 → 남은 권수·신청 막기·중복 경고. 순수 함수.
+import { sameTitle } from './same-book.ts';
 import type { LoginProblem } from './login-failure.ts';
 import type { InterloanItem, LoanItem, ReservationItem } from '../sources/anyang-mypage.ts';
 import { RULES, type Rules } from './quota.ts';
@@ -185,11 +186,7 @@ export function duplicateWarnings(
   accounts: LibraryAccount[],
   log: ApplyLogEntry[] = [],
 ): string[] {
-  const key = titleKey(book.title);
-  const same = (t: string) => {
-    const k = titleKey(t);
-    return !!k && (k === key || (k.length >= 4 && key.length >= 4 && (k.startsWith(key) || key.startsWith(k))));
-  };
+  const same = (t: string) => sameTitle(book.title, t);
   const out: string[] = [];
   for (const a of accounts) {
     const who = a.id === accountId ? '이 계정' : a.nickname;

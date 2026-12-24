@@ -1,7 +1,8 @@
 // 주간 자동 신청: 이번 주 책들을 보고 무엇을 할지 정한다 (순수 함수).
 // 실제 조회·신청은 앱(web/src/auto.ts)이 하고, 신청 직전에 한 번 더 실시간으로 확인한다.
-import { accountQuota, duplicateWarnings, titleKey, type ApplyLogEntry, type LibraryAccount, type MyLibraryStatus } from './account.ts';
+import { accountQuota, duplicateWarnings, type ApplyLogEntry, type LibraryAccount, type MyLibraryStatus } from './account.ts';
 import { libraryById } from './libraries.ts';
+import { sameTitle } from './same-book.ts';
 import { continueNote, type SecondCopyInput } from './twoweek.ts';
 import type { RunReason } from './run-notice.ts';
 import type { Rules } from './quota.ts';
@@ -102,7 +103,7 @@ export function planAutoApply(
   };
   const out: AutoPlanRow[] = [];
   // 이번 실행에서 상호대차를 잡은 책 → 보낸 도서관 (둘째 주 분이 같은 실행에 있을 때 첫 주 도서관을 빼려고)
-  const chosen = new Map<string, string[]>();
+  const chosen: Array<{ title: string; libraryId: string }> = [];
   const takeInterloan = (b: AutoBookInput, src: string): AutoAction | null => {
     const acc = enabled.find((a) => {
       const l = left.get(a.account.id)!;
@@ -112,8 +113,7 @@ export function planAutoApply(
     const l = left.get(acc.account.id)!;
     l.il--;
     l.used++;
-    const k = titleKey(b.title);
-    chosen.set(k, [...(chosen.get(k) ?? []), src]);
+    chosen.push({ title: b.title, libraryId: src });
     return { kind: 'interloan', accountId: acc.account.id, libraryId: src, copy: pickCopy(b.holdings, src, 'interloan')! };
   };
   const noAccount = (): AutoAction => {
@@ -126,7 +126,7 @@ export function planAutoApply(
   for (const b of books) {
     const row = (action: AutoAction) => out.push({ itemId: b.itemId, title: b.title, action });
     // 둘째 주 분: 첫 주 책을 보낸 도서관(이번 실행에서 잡은 것 포함)을 빼고 정한다
-    const sameRun = chosen.get(titleKey(b.title)) ?? [];
+    const sameRun = chosen.filter((c) => sameTitle(c.title, b.title)).map((c) => c.libraryId);
     const second = b.secondCopy ? { ...b.secondCopy, first: b.secondCopy.first || sameRun.length > 0, excludeLibraryIds: [...b.secondCopy.excludeLibraryIds, ...sameRun] } : null;
     if (second?.first && b.isbn13 && !b.needsChoice) {
       if (second.done) {

@@ -3,7 +3,7 @@
 // 둘째 수업일 기준으로 따로 상호대차를 잡는다. 이때 첫 주 책을 보낸 도서관은 빼고 대출가능한 다른 안양 도서관에서.
 // 다른 도서관에 없으면 '둘째 주는 첫 주 책을 이어 읽어요' + 반납기한이 둘째 수업보다 빠르면 경고.
 // 중복 신청 방지: 같은 제목의 성공한 상호대차(이 폰 기록·내 서재)가 2건이면 둘째 주도 끝난 것으로 본다.
-import { titleKey } from './account.ts';
+import { sameTitle } from './same-book.ts';
 import { libraryById, libraryBySiteName, LIBRARIES, localDay } from './libraries.ts';
 
 export interface PairRef {
@@ -20,12 +20,6 @@ const addDays = (iso: string, n: number) => {
 };
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 
-function sameTitle(a: string, b: string): boolean {
-  const x = titleKey(a);
-  const y = titleKey(b);
-  return !!x && !!y && (x === y || (x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x))));
-}
-
 // ---------- 읽을 목록: 둘째 주 항목 만들기·맞추기 ----------
 
 export interface PairItem {
@@ -40,6 +34,7 @@ export interface PairItem {
   memo?: string | null;
   flag?: string | null;
   needsChoice?: string | null;
+  confirmedIsbn?: string | null;
   anyEdition?: boolean;
   alternates?: string[];
   source?: { kind: string; studentId?: string } | null;
@@ -99,7 +94,7 @@ export function syncPairs<T extends PairItem>(
       continue;
     }
     // 판은 첫 주를 따라
-    for (const k of ['title', 'isbn13', 'needsChoice', 'anyEdition', 'alternates'] as const) {
+    for (const k of ['title', 'isbn13', 'confirmedIsbn', 'needsChoice', 'anyEdition', 'alternates'] as const) {
       if (JSON.stringify(second[k] ?? null) !== JSON.stringify(first[k] ?? null)) {
         (second as PairItem)[k] = first[k] as never;
         changed = true;

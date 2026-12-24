@@ -14,7 +14,7 @@
 // '반납되면 알려줘' 목록과 합친다: 읽을 목록 책은 자동(다시 확인), 다른 책은 손으로 넣은 감시.
 import { isRegularClosedDay, isTemporarilyClosed, libraryById, localDay } from './libraries.ts';
 import type { LibraryHolding } from './types.ts';
-import { titleKey } from './account.ts';
+import { sameTitle } from './same-book.ts';
 import { anyangReservableIds } from '../sources/anyang-reserve.ts';
 
 export type AnyangState = 'available' | 'onLoan' | 'none';
@@ -188,11 +188,10 @@ export function markReadingVia<T extends { title: string; isbn13?: string | null
 ): T[] | null {
   if (!e.ok || e.test || (e.kind !== 'unmanned' && e.kind !== 'reservation')) return null;
   const via = e.kind as ReadingVia;
-  const key = titleKey(e.title);
   let changed = false;
   const out = items.map((i) => {
     if (i.done || i.via === via) return i;
-    const same = (e.isbn13 && i.isbn13 === e.isbn13) || (!!key && titleKey(i.title) === key);
+    const same = (e.isbn13 && i.isbn13 === e.isbn13) || sameTitle(i.title, e.title);
     if (!same) return i;
     changed = true;
     return { ...i, via, viaAt: localDay(e.at), recheck: null };

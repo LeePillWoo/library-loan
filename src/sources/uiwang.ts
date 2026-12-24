@@ -1,3 +1,4 @@
+import { compareWorks } from '../core/same-book.ts';
 import { toIsbn13 } from '../core/urls.ts';
 // 의왕시 도서관 홈페이지 (www.uwlib.or.kr) 통합검색 — 로그인 없이 권별 상태·반납예정일이 목록에 바로 나온다.
 // ISBN 검색은 0건이라 제목으로 찾고, 결과에서 같은 책만 고른다.
@@ -107,16 +108,14 @@ export function parseUiwangBookIntro(html: string): string | null {
 }
 
 /**
- * 고른 책과 같은 책인지: ISBN 이 같거나, 본제목이 같고 (저자를 알면) 저자가 겹친다.
+ * 고른 책과 같은 책인지: ISBN 이 같거나, 제목과 저자가 맞는다 (규칙은 same-book.ts).
  * 판·쇄가 달라도 같은 책으로 본다. 전자자료·큰글자는 뺀다.
  */
 export function matchesBook(copy: UiwangCopy, book: { title: string; authors: string[]; isbn13?: string | null }): boolean {
   if (copy.kind && copy.kind !== '도서') return false;
   if (/큰글자|큰글씨|점자|음성도서/.test(copy.title) && !/큰글자|큰글씨|점자|음성도서/.test(book.title)) return false;
   if (book.isbn13 && copy.isbn13 === book.isbn13) return true;
-  if (normTitle(copy.title) !== normTitle(book.title)) return false;
-  const first = book.authors[0]?.replace(/\s*(지음|저|글|옮김).*$/, '').trim();
-  return !first || copy.authors.includes(first);
+  return compareWorks(book, { title: copy.title, authors: [copy.authors], isbn13: copy.isbn13 }).level === 'same';
 }
 
 const URL_BASE = 'https://www.uwlib.or.kr/jungang/program/searchResultList.do';

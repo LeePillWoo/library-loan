@@ -107,7 +107,9 @@ describe('백그라운드 다시 확인 (auto-entry.ts)', () => {
     const asked: string[] = [];
     vi.stubGlobal('fetch', async (url: string) => {
       asked.push(String(url));
-      return new Response(JSON.stringify({ holdings, advice: { kind: 'wishBook', message: '' } }));
+      // 물어본 책과 같은 도서관 책의 소장으로 답한다
+      const q = new URL(String(url)).searchParams;
+      return new Response(JSON.stringify({ book: { title: q.get('title'), authors: [q.get('authors') ?? ''], isbn13: q.get('isbn') }, holdings, advice: { kind: 'wishBook', message: '' } }));
     });
     let done!: (v: { ok: boolean; error?: string }) => void;
     const finished = new Promise<{ ok: boolean; error?: string }>((r) => (done = r));
@@ -121,7 +123,7 @@ describe('백그라운드 다시 확인 (auto-entry.ts)', () => {
   const applied = (title: string, when: string) => ({ id: when, accountId: 'a', accountName: '엄마', title, isbn13: ISBN, at: when, ok: true, kind: 'interloan' as const, libraryName: '석수도서관', pickupName: null, message: '', test: false });
 
   it('첫 주 도서관에만 있으면 이어 읽기 안내를 저장하고, 다음부터는 묻지 않는다', async () => {
-    const second: ReadingItem = { id: 'p2', title: '두 주 책', isbn13: ISBN, week: '2026-12-14', order: 1, needBy: '2027-01-09', pair: { otherId: 'p1', part: 2 } };
+    const second: ReadingItem = { id: 'p2', title: '두 주 책', authors: ['김가짜'], isbn13: ISBN, week: '2026-12-14', order: 1, needBy: '2027-01-09', pair: { otherId: 'p1', part: 2 } };
     const seed = (list: ReadingItem[]) => (repo: Repo) => {
       repo.saveReadingList(list);
       repo.addApplyLog(applied('두 주 책', at('2026-12-15', '10:00')));
@@ -137,7 +139,7 @@ describe('백그라운드 다시 확인 (auto-entry.ts)', () => {
   });
 
   it('다시 확인이 다른 책에 붙어 있던 안내는 건드리지 않는다', async () => {
-    const { repo } = await runDaily(at('2026-12-22', '10:00'), (r) => r.saveReadingList([{ id: 'r1', title: '가', isbn13: ISBN, week: '2026-12-14', order: 1, flag: '확인해 주세요' }]), [onLoan('anyang-seoksu', '2026-12-30')]);
+    const { repo } = await runDaily(at('2026-12-22', '10:00'), (r) => r.saveReadingList([{ id: 'r1', title: '가', authors: ['김가짜'], isbn13: ISBN, week: '2026-12-14', order: 1, flag: '확인해 주세요' }]), [onLoan('anyang-seoksu', '2026-12-30')]);
     expect(repo.readingList()[0]).toMatchObject({ flag: '확인해 주세요', recheck: { due: '2026-12-30' } });
   });
 

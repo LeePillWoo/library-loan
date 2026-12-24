@@ -6,6 +6,9 @@ import type { AvailabilityResult, BookCandidate, Library } from '../../src/core/
 
 type CoverResult = { url: string | null; source: string | null; isbn13?: string | null };
 
+/** 책 맞추기 규칙이 바뀌면 올린다: 폰이 일주일 갖고 있던 옛 표지·소개 응답을 쓰지 않게 */
+const MATCH_VERSION = '2';
+
 export interface AppConfig {
   libraries: Library[];
   pickup: typeof PICKUP_CONFIG;
@@ -40,13 +43,13 @@ export class Api {
   }
   /** title: 안양에 없는 책이면 의왕 책 상세의 도서소개까지 찾는다 */
   bookIntro(isbn: string, title?: string | null) {
-    return this.get<{ description: string | null; source: string | null; url: string | null }>('/api/bookintro', title ? { isbn, title } : { isbn });
+    return this.get<{ description: string | null; source: string | null; url: string | null }>('/api/bookintro', title ? { isbn, title, v: MATCH_VERSION } : { isbn, v: MATCH_VERSION });
   }
   /** 목록에 표지가 없는 책: 안양 → 의왕 → Open Library */
   private covers = new Map<string, { until: number; request: Promise<CoverResult> }>();
   cover(isbn: string, title?: string | null, ref?: BookRowRef, skip?: string) {
     const d = ref?.detail;
-    const params = { isbn, title, author: ref?.authors?.[0], reg: !isbn ? ref?.regNo : undefined, detail: !isbn && d ? [d.speciesKey, d.bookKey, d.pubFormCode].join(':') : undefined, skip };
+    const params = { isbn, title, author: ref?.authors?.[0], reg: !isbn ? ref?.regNo : undefined, detail: !isbn && d ? [d.speciesKey, d.bookKey, d.pubFormCode].join(':') : undefined, skip, v: MATCH_VERSION };
     const key = JSON.stringify([this.base(), params]);
     const cached = this.covers.get(key);
     if (cached && cached.until > Date.now()) return cached.request;

@@ -1,7 +1,8 @@
 // 스케줄 보기: 읽을 목록을 수업 토요일 기준 주로 묶고, 책마다 신청일·지금 단계를 붙인다. 순수 함수.
 // 단계는 이미 가진 정보만 본다: 계정별 내 서재(대출·상호대차·예약), 이 폰의 신청 기록, 대출 이력.
 import { localDay } from './libraries.ts';
-import { titleKey, type ApplyLogEntry, type LibraryAccount } from './account.ts';
+import { sameTitle } from './same-book.ts';
+import type { ApplyLogEntry, LibraryAccount } from './account.ts';
 import type { HistoryEntry } from './history.ts';
 import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf } from './needby.ts';
 import type { ReadingItem } from './schedule.ts';
@@ -32,12 +33,6 @@ export interface StageSources {
 }
 
 const ARRIVED = /도착|비치|수령\s*대기|대출\s*대기|대출\s*가능|찾아\s*가/;
-
-function sameTitle(a: string, b: string): boolean {
-  const x = titleKey(a);
-  const y = titleKey(b);
-  return !!x && !!y && (x === y || (x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x))));
-}
 
 /** 책 한 권의 지금 단계. 대출중 > 도착 > 신청됨(도서관 목록) > 반납 > 신청됨(이 폰 기록) > 신청 전 */
 export function bookStage(item: Pick<ReadingItem, 'title' | 'isbn13'>, src: StageSources): StageInfo {

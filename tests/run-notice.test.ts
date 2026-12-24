@@ -91,7 +91,7 @@ describe('실행 끝까지 (도서관 요청 없음, 가짜 응답)', () => {
     today: D,
     accounts: [{ id: 'a1', nickname: '엄마', sessionState: 'ok' }],
     autoSettings: { a1: { enabled: true, maxPerRun: 2, whenAllOnLoan: 'defer' } },
-    reading: [{ id: 'r1', title: '가', isbn13: '9780000000001', week: '2026-12-21', order: 1 }],
+    reading: [{ id: 'r1', title: '가', isbn13: '9780000000001', confirmedIsbn: '9780000000001', week: '2026-12-21', order: 1 }],
     pickupId: 'p', savedPickupId: null, myLibraryIds: [], applyLog: [], rules: RULES, apiBase: '',
   });
   const run = async (av: Partial<Availability>) => {
@@ -105,7 +105,7 @@ describe('실행 끝까지 (도서관 요청 없음, 가짜 응답)', () => {
     expect(noticeForRun(r, [], 'p', D, 'k').title).toContain('도서관 사이트에 연결이 안 됐어요');
   });
   it('내 서재를 못 읽은 것을 "권수를 다 썼어요"로 말하지 않는다', async () => {
-    const r = await run({ advice: { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu'], pickupId: 'p', message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'available', items: [copyOf()] }] });
+    const r = await run({ book: { title: '가', authors: [], publisher: null, isbn13: '9780000000001', isbn10: null, thumbnail: null, year: null }, advice: { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu'], pickupId: 'p', message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'available', items: [copyOf()] }] });
     expect(r.rows[0]!.done).toBe('failed');
     expect(['site', 'login']).toContain(r.rows[0]!.code);
     expect(r.rows[0]!.note).not.toContain('권수');
@@ -118,7 +118,7 @@ describe('실행 기록', () => {
     const repo = new Repo(new MemoryStore());
     repo.saveAccounts([{ id: 'a1', nickname: '엄마', sessionState: 'ok' }]);
     repo.saveSettings({ autoApply: { a1: { enabled: true, maxPerRun: 2, whenAllOnLoan: 'defer' } } } as never);
-    repo.saveReadingList([{ id: 'r1', title: '가', isbn13: '9780000000001', week: '2026-12-21', order: 1 }]);
+    repo.saveReadingList([{ id: 'r1', title: '가', isbn13: '9780000000001', confirmedIsbn: '9780000000001', week: '2026-12-21', order: 1 }]);
     return repo;
   };
   it('중간에 멈춘 실행은 기록에 남고, 이번 주 신청은 아직인 것으로 본다', () => {
@@ -135,7 +135,7 @@ describe('실행 기록', () => {
   });
   it('무인예약으로 받기로 한 책만 있으면 놓친 것이 아니다', () => {
     const repo = setup();
-    repo.saveReadingList([{ id: 'r1', title: '가', isbn13: '9780000000001', week: '2026-12-21', order: 1, via: 'unmanned' }]);
+    repo.saveReadingList([{ id: 'r1', title: '가', isbn13: '9780000000001', confirmedIsbn: '9780000000001', week: '2026-12-21', order: 1, via: 'unmanned' }]);
     expect(weeklyMissed(repo, D, 2)).toBe(false);
   });
 });

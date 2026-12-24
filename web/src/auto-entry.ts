@@ -27,10 +27,11 @@ import {
 } from '../../src/core/notify.ts';
 import { seasonAlertDue } from '../../src/core/academy.ts';
 import { Api, type AppConfig } from './api.ts';
-import { anyangUnknown, markRecheck, noticeForRun, runWeekly, saveAutoRun, saveFailedRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
+import { linkBroken, sameTitle } from '../../src/core/same-book.ts';
+import { wrongBook, anyangUnknown, markRecheck, noticeForRun, runWeekly, saveAutoRun, saveFailedRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { runErrorNotice, runMissedNotice } from '../../src/core/run-notice.ts';
 import { anyangSummary, loanRule, needsRecheck, recheckDue } from '../../src/core/loanrule.ts';
-import { titleKey, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
+import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
 import { libraryById } from '../../src/core/libraries.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import { SessionExpired, readMyLibrary, takeLoginProblem, useHost, withSession } from './library.ts';
@@ -267,6 +268,7 @@ async function main() {
       if (w.notifiedAt) continue;
       try {
         const av = await api.availability({ isbn: w.isbn13, title: w.title, uiwang: true });
+        if (linkBroken({ title: w.title }, av.book)) continue; // 다른 책의 소장으로 알리지 않는다
         const hit = watchHit(av.holdings, s.myLibraryIds);
         if (hit) {
           notes.push(watchNotice(w, hit, day));
@@ -287,10 +289,10 @@ async function main() {
 function appliedFor(item: ReadingItem, accounts: LibraryAccount[]): boolean {
   // 2주 연속 책의 둘째 주 분: 같은 책 신청이 2건이어야 신청됨 (twoweek.ts)
   if (isSecondCopy(item)) return secondCopyInfo(item, accounts, repo.applyLog(), today()).done;
-  const k = titleKey(item.title);
-  const log = repo.applyLog().some((l) => l.ok && !l.test && ((item.isbn13 && l.isbn13 === item.isbn13) || titleKey(l.title) === k) && (!item.week || localDay(l.at) >= item.week));
+  const same = (t: string) => sameTitle(item.title, t);
+  const log = repo.applyLog().some((l) => l.ok && !l.test && ((item.isbn13 && l.isbn13 === item.isbn13) || same(l.title)) && (!item.week || localDay(l.at) >= item.week));
   if (log) return true;
-  return accounts.some((a) => !!a.status && (a.status.interloans.some((i) => i.active && titleKey(i.title) === k) || a.status.loans.some((l) => titleKey(l.title) === k) || a.status.reservations.some((r) => r.active && r.unmanned && titleKey(r.title) === k)));
+  return accounts.some((a) => !!a.status && (a.status.interloans.some((i) => i.active && same(i.title)) || a.status.loans.some((l) => same(l.title)) || a.status.reservations.some((r) => r.active && r.unmanned && same(r.title))));
 }
 
 async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickupId: string, day: string): Promise<number> {
@@ -309,11 +311,19 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   for (const i of reading) if (i.recheck && appliedFor(i, accounts)) i.recheck = null;
   const ready: ReadingItem[] = [];
   const continued = new Set<string>();
+  const mismatched = new Map<string, string>();
   const holdings: Record<string, Awaited<ReturnType<Api['availability']>>['holdings']> = {};
   for (const item of due) {
     try {
-      const av = await api.availability({ isbn: item.isbn13!, title: item.title, pickup: pickupId, savedPickup: s.defaultPickupId, uiwang: true });
+      const av = await api.availability({ isbn: item.isbn13!, title: item.title, authors: item.authors, pickup: pickupId, savedPickup: s.defaultPickupId, uiwang: true });
       if (anyangUnknown(av.holdings)) continue; // 못 읽은 것은 '없음'이 아니다. 다음에 다시
+      // 붙어 있는 도서관 책이 이 책이 아닐 수 있으면 신청·알림을 멈추고 고르게 한다
+      const issue = wrongBook(item, av);
+      if (issue) {
+        mismatched.set(item.id, issue);
+        notes.push({ key: `choice:${item.id}:${item.isbn13}`, at: day, title: `${item.title} · 맞는 책인지 확인해 주세요`, text: issue, target: 'reading' });
+        continue;
+      }
       holdings[item.id] = av.holdings;
       // 둘째 주 분은 첫 주 책을 보낸 도서관을 빼고 본다
       const info = isSecondCopy(item) ? secondCopyInfo(item, accounts, repo.applyLog(), day) : null;
@@ -376,6 +386,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
     const mine = reading.find((x) => x.id === i.id);
     if (mine && mine.recheck !== undefined) i.recheck = mine.recheck;
     if (mine && continued.has(i.id)) i.flag = mine.flag;
+    if (mine && mine.isbn13 === i.isbn13 && mismatched.has(i.id)) i.needsChoice = mismatched.get(i.id);
   }
   repo.saveReadingList(latest);
   return due.length;

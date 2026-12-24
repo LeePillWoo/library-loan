@@ -178,8 +178,8 @@ describe('의왕 세션이 끊겼을 때 저장된 정보로 한 번에 다시 �
 
 const REF = { recKey: '1', bookKey: '1', publishFormCode: 'BO' } as never;
 describe('의왕 자동 무인예약', () => {
-  const reading = [{ id: 'r1', title: '가짜 책', isbn13: '9780000000001', week: '2026-12-21', order: 1 }];
-  const availability = async () => ({ advice: { kind: 'uiwangOnly', libraryIds: ['uiwang-global'], message: '' }, holdings: [{ libraryId: 'uiwang-global', state: 'available', uw: REF }] }) as never;
+  const reading = [{ id: 'r1', title: '가짜 책', authors: ['김가짜'], isbn13: '9780000000001', week: '2026-12-21', order: 1 }];
+  const availability = async () => ({ book: { title: '가짜 책', authors: ['김가짜 지음'], isbn13: '9780000000001' }, advice: { kind: 'uiwangOnly', libraryIds: ['uiwang-global'], message: '' }, holdings: [{ libraryId: 'uiwang-global', state: 'available', uw: REF }] }) as never;
   const input = (accounts: LibraryAccount[], repo?: InstanceType<typeof Repo>) =>
     ({ today: '2026-12-22', accounts, autoSettings: Object.fromEntries(accounts.map((a) => [a.id, { enabled: true, maxPerRun: 5, whenAllOnLoan: 'defer' }])), reading, pickupId: 'anyang-pyeongchon', savedPickupId: null, myLibraryIds: [], applyLog: [], rules: RULES, apiBase: '', sending: repo && { has: (k: string) => repo.sending().some((s) => s.key === k), mark: (k: string) => repo.markSending(k) } }) as never;
 

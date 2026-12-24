@@ -4,7 +4,8 @@
 // 값 고르기는 src/core/bookinfo.ts(순수 함수), 실제 신청은 main.ts 의 기존 확인 화면(사용자가 '신청'을 눌러야 보냄).
 // 다른 기능이 버튼 동작을 바꾸려면 bookInfoHooks 에 함수를 넣는다 (없으면 main.ts 가 준 기본 동작).
 import { actionLabel, bookActions, minorLabel, pubLine, statusRows, type BookAction, type BookActionKind, type StatusRow } from '../../src/core/bookinfo.ts';
-import { sameTitle } from '../../src/core/cover-title.ts';
+import { isSameBook, linkBroken, SIMILAR_TEXT } from '../../src/core/same-book.ts';
+import { findBook } from './find-book.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import type { Availability } from './api.ts';
@@ -32,7 +33,9 @@ export interface BookInfoCtx {
   myLibraryIds: () => string[];
   openSheet: (html: string, opts?: { center?: boolean }) => void;
   toast: (msg: string) => void;
-  search: (q: string) => Promise<BookCandidate[]>;
+  search: (q: string, src?: 'uiwang') => Promise<BookCandidate[]>;
+  /** 사람이 '이 책이 맞아요'라고 한 ISBN (제목이 달라도 다시 찾지 않는다) */
+  confirmed?: (isbn13: string) => boolean;
   availability: (b: BookCandidate) => Promise<Availability>;
   readingItemFor: (b: { title: string; isbn13: string | null }) => ReadingItem | null;
   /** 도서관 이름 옆 작은 표: "오늘 휴관" (없으면 '') */
@@ -86,18 +89,39 @@ const toCandidate = (b: BookRef): BookCandidate => ({
   description: b.description ?? null,
 });
 
-/** 검색 후보에서 같은 책 고르기: ISBN 있는 것 중 제목·권차가 맞는 것만 */
-export function pickCandidate(title: string, cands: BookCandidate[]): BookCandidate | null {
-  const withIsbn = cands.filter((c) => c.isbn13);
-  return withIsbn.find((c) => sameTitle(title, c.title)) ?? null;
+/** 검색 후보에서 같은 책 고르기: ISBN 있는 것 중 same-book.ts 규칙에 맞는 것만 */
+export function pickCandidate(want: { title: string; authors?: string[] }, cands: BookCandidate[]): BookCandidate | null {
+  return cands.find((c) => c.isbn13 && isSameBook({ title: want.title, authors: want.authors }, c)) ?? null;
 }
+
+/**
+ * 소장을 돌려준 도서관 책으로 맞춘다: 제목·저자·표지·청구기호·대출 상태가 늘 한 책의 것이 되게.
+ * ISBN 이 다른 판이면 아는 표지도 쓰지 않는다(그 판의 표지를 따로 찾는다).
+ */
+export function libraryBook(asked: BookCandidate, a: Availability): BookCandidate {
+  const got = a.book;
+  if (!got?.title) return asked.title || !a.title ? asked : { ...asked, title: a.title };
+  const other = !!got.isbn13 && !!asked.isbn13 && got.isbn13 !== asked.isbn13;
+  return {
+    title: got.title,
+    authors: got.authors.length ? got.authors : asked.authors,
+    publisher: got.publisher ?? (other ? null : asked.publisher),
+    year: got.year ?? (other ? null : asked.year),
+    isbn13: got.isbn13 ?? asked.isbn13,
+    isbn10: null,
+    thumbnail: got.thumbnail ?? (other ? null : asked.thumbnail),
+    description: other ? null : (asked.description ?? null),
+  };
+}
+/** 물어본 ISBN 과 다른 판의 소장인지 */
+export const isOtherEdition = (a: Availability): boolean => !!a.book?.isbn13 && a.book.isbn13 !== a.isbn13;
 
 /** 시트 열기. ISBN 이 없으면 제목으로 한 번 찾아서 고른다 */
 export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availability | null = null): Promise<void> {
   const token = ++openToken;
   let book = toCandidate(ref);
-  const show = (a: Availability | null, state: 'loading' | 'ready' | 'error' | 'notFound', error = '') => {
-    ctx.openSheet(sheetHtml(book, a, state, error, ctx));
+  const show = (a: Availability | null, state: SheetState, error = '', similar: BookCandidate[] = []) => {
+    ctx.openSheet(sheetHtml(book, a, state, error, ctx, similar));
     const d = sheet();
     if (!d) return;
     d.dataset.bookinfo = String(token);
@@ -106,27 +130,41 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
       d.close();
       ctx.openSearch(book.title);
     });
+    d.querySelectorAll<HTMLElement>('[data-bi-pick]').forEach((el) => {
+      el.onclick = () => void openBookInfo(similar[Number(el.dataset.biPick)]!, ctx);
+    });
   };
-  const ready = known && known.isbn13 === book.isbn13 ? known : book.isbn13 ? cached(book.isbn13) : null;
+  // 아는 ISBN 이 다른 책의 것이면(옛 규칙으로 잘못 붙은 연결) 버리고 제목·저자로 다시 찾는다
+  const wrong = (a: Availability) => !(ref.isbn13 && ctx.confirmed?.(ref.isbn13)) && linkBroken(ref, a.book);
+  const hit = known && known.isbn13 === book.isbn13 ? known : book.isbn13 ? cached(book.isbn13) : null;
+  const ready = hit && !wrong(hit) ? hit : null;
   if (ready) {
+    book = libraryBook(book, ready);
     show(ready, 'ready');
     return fillIntro(book, ctx, () => stillOpen(token) && show(ready, 'ready'));
   }
   show(null, 'loading');
   try {
-    if (!book.isbn13) {
+    let a = book.isbn13 ? (hit ?? (await ctx.availability(book))) : null;
+    if (a && wrong(a)) {
+      a = null;
+      book = { ...toCandidate(ref), isbn13: null };
+    }
+    if (!a) {
       const resolved = await ctx.bookCover?.('', book.title, ref).catch(() => null);
-      const found = resolved?.isbn13 ? { ...book, isbn13: resolved.isbn13, thumbnail: resolved.url } : pickCandidate(book.title, await ctx.search(book.title));
+      const r = resolved?.isbn13 ? { book: { ...book, isbn13: resolved.isbn13, thumbnail: resolved.url }, similar: [] } : await findBook(ctx.search, { title: book.title, authors: ref.authors });
       if (!stillOpen(token)) return;
-      if (!found) return show(null, 'notFound');
+      const found = r.book;
+      if (!found) return show(null, r.similar.length ? 'similar' : 'notFound', '', r.similar);
       // 내가 아는 값(표지 등)은 지키고 검색 값으로 채운다
       book = { ...found, thumbnail: found.thumbnail ?? book.thumbnail, description: found.description ?? book.description };
+      a = await ctx.availability(book);
     }
-    const a = await ctx.availability(book);
-    rememberAvailability(a);
-    if (!book.title && a.title) book.title = a.title;
-    if (stillOpen(token)) show(a, 'ready');
-    await fillIntro(book, ctx, () => stillOpen(token) && show(a, 'ready'));
+    const got = a;
+    rememberAvailability(got);
+    book = libraryBook(book, got);
+    if (stillOpen(token)) show(got, 'ready');
+    await fillIntro(book, ctx, () => stillOpen(token) && show(got, 'ready'));
   } catch (e) {
     if (stillOpen(token)) show(null, 'error', (e as Error).message);
   }
@@ -222,16 +260,21 @@ function coverSourceHtml(book: BookCandidate, esc: BookInfoCtx['esc']): string {
   return c?.source && book.thumbnail === c.url ? `<p class="meta bi-cover-src">표지: ${esc(c.source)}</p>` : '';
 }
 
-export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'loading' | 'ready' | 'error' | 'notFound', error: string, ctx: BookInfoCtx): string {
+type SheetState = 'loading' | 'ready' | 'error' | 'notFound' | 'similar';
+export function sheetHtml(book: BookCandidate, a: Availability | null, state: SheetState, error: string, ctx: BookInfoCtx, similar: BookCandidate[] = []): string {
   const { esc, icon } = ctx;
   const pub = pubLine(book);
   const head = `<div class="bi-head">${coverHtml(book, esc)}<div class="grow">
       <h2>${esc(book.title || '책 정보')}</h2>
       ${book.authors.length ? `<p>${esc(book.authors.join(', '))}</p>` : ''}
       ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
-      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}</p>` : ''}${coverSourceHtml(book, esc)}${book.title ? bookInfoExtras.map((f) => f(book)).join('') : ''}</div></div>`;
+      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}${a && isOtherEdition(a) ? ' <span class="tag">다른 판</span>' : ''}</p>` : ''}${coverSourceHtml(book, esc)}${book.title ? bookInfoExtras.map((f) => f(book)).join('') : ''}</div></div>`;
   const close = `<div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`;
   if (state === 'loading') return `${head}<div class="loading bi-loading" role="status">${mascot('read', 56)}<p>도서관 서가를 살펴보는 중이에요</p></div>${close}`;
+  if (state === 'similar')
+    return `${head}<p class="note">${SIMILAR_TEXT}</p>
+      ${candidateListHtml(similar, esc, 'bi-pick')}
+      <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn" data-bi="search">찾기 화면으로</button></div>`;
   if (state === 'notFound')
     return `${head}<p class="note">이 제목으로 책을 찾지 못했어요. 찾기 화면에서 다른 검색어로 찾아보세요.</p>
       <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-bi="search">찾기 화면으로</button></div>`;
@@ -272,6 +315,15 @@ export function sheetHtml(book: BookCandidate, a: Availability | null, state: 'l
     <h3 class="sheet-sub">책 소개</h3>
     ${introHtml(book, a, esc)}
     <div class="sheet-actions ${ctx.openFull ? '' : 'one'}"><button class="btn" data-sheet="close">닫기</button>${ctx.openFull ? '<button class="btn" data-bi="full">찾기 화면에서 크게</button>' : ''}</div>`;
+}
+
+/** 고를 후보 카드 (표지·제목·저자·출판사). 여러 권 넣기·퍼플 후보와 같은 .bcand */
+export function candidateListHtml(list: BookCandidate[], esc: BookInfoCtx['esc'], attr: string): string {
+  return `<ul class="bcands">${list
+    .map(
+      (c, i) => `<li><button type="button" class="bcand" data-${attr}="${i}">${bookCover(c.thumbnail, esc, 'md', { ref: c })}<span><b>${esc(c.title)}</b>${c.authors.length ? `<small>${esc(c.authors.join(', '))}</small>` : ''}${pubLine(c) ? `<small>${esc(pubLine(c))}</small>` : ''}</span></button></li>`,
+    )
+    .join('')}</ul>`;
 }
 
 /** 한 줄 요약. 읽을 목록 책은 예약하지 않으니 '예약하세요' 대신 */

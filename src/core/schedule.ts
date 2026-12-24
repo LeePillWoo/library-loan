@@ -16,6 +16,8 @@ export interface ReadingItem {
   memo?: string | null;
   /** 판(개정판)·권차를 사람이 골라야 함. 이유 한 줄. 자동 신청은 건너뛰고 알림만 */
   needsChoice?: string | null;
+  /** 이 ISBN 의 도서관 책이 이 책이 맞다고 확인함 (사람이 고름, 또는 same-book.ts 규칙 통과) */
+  confirmedIsbn?: string | null;
   /** 판 상관없음: 대출 가능한 판 아무거나 (최신판 먼저) */
   anyEdition?: boolean;
   /** 같은 책의 다른 판 ISBN (최신 → 옛 순) */

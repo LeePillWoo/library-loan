@@ -24,6 +24,7 @@ import { isContinueNote, isSecondCopy, secondCopyInfo } from '../../src/core/two
 import type { AppliedBook, Notice } from '../../src/core/notify.ts';
 import { runNotice, type RunReason } from '../../src/core/run-notice.ts';
 import { arrivalShort } from '../../src/core/arrival.ts';
+import { applyIssue, SIMILAR_TEXT } from '../../src/core/same-book.ts';
 import { newId, type Repo } from './storage.ts';
 import { ensurePairs } from './academy-weeks.ts';
 
@@ -80,6 +81,10 @@ export const anyangUnknown = (holdings: LibraryHolding[]) => {
   return ay.some((h) => h.state === 'unknown') && !ay.some((h) => h.state === 'available');
 };
 
+/** 소장을 돌려준 도서관 책이 이 책이 맞는지. 확실하지 않으면 이유(자동으로 신청하지 않음). 소장이 없으면 볼 것도 없다 */
+export const wrongBook = (item: Pick<ReadingItem, 'title' | 'authors' | 'isbn13' | 'confirmedIsbn'>, av: Pick<Availability, 'book' | 'holdings'>): string | null =>
+  av.holdings.some((h) => h.state === 'available' || h.state === 'onLoan') ? applyIssue(item, av.book) : null;
+
 /** 실패하면 1번만 다시 (네트워크 오류 등). 세션 끊김은 withSession 이 처리 */
 async function once<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -93,7 +98,7 @@ async function once<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function runWeekly(
   input: AutoRunInput,
-  availability: (q: { isbn: string; title: string; pickup: string; savedPickup: string | null }) => Promise<Availability>,
+  availability: (q: { isbn: string; title: string; authors?: string[]; pickup: string; savedPickup: string | null }) => Promise<Availability>,
   /** 다시 확인해서 대출가능해진 책만 바로 신청할 때 (없으면 이번 주 책) */
   only?: ReadingItem[],
 ): Promise<AutoRunResult> {
@@ -138,8 +143,8 @@ export async function runWeekly(
 
   // 2) 책마다 지금 소장 현황 (실시간)
   const inputs: AutoBookInput[] = [];
-  const look = async (isbn: string, title: string) => {
-    const av = await availability({ isbn, title, pickup: input.pickupId, savedPickup: input.savedPickupId });
+  const look = async (isbn: string, title: string, authors?: string[]) => {
+    const av = await availability({ isbn, title, authors, pickup: input.pickupId, savedPickup: input.savedPickupId });
     if (anyangUnknown(av.holdings)) throw new Error('안양 도서관 조회 실패');
     return av;
   };
@@ -149,13 +154,13 @@ export async function runWeekly(
       continue;
     }
     try {
-      let av = await once(() => look(b.isbn13!, b.title));
+      let av = await once(() => look(b.isbn13!, b.title, b.authors));
       let isbn = b.isbn13;
       // 판 상관없음: 이 판을 바로 못 받으면 다른 판(옛 판)을 차례로 본다
       if (b.anyEdition && b.alternates?.length && av.advice.kind !== 'interloan' && av.advice.kind !== 'walkIn') {
         for (const alt of b.alternates) {
-          const other = await once(() => look(alt, b.title)).catch(() => null);
-          if (other && (other.advice.kind === 'interloan' || other.advice.kind === 'walkIn')) {
+          const other = await once(() => look(alt, b.title, b.authors)).catch(() => null);
+          if (other && !applyIssue({ title: b.title, authors: b.authors }, other.book) && (other.advice.kind === 'interloan' || other.advice.kind === 'walkIn')) {
             av = other;
             isbn = alt;
             break;
@@ -164,7 +169,7 @@ export async function runWeekly(
       }
       // 2주 연속 책의 둘째 주 분: 첫 주 책을 보낸 도서관은 빼고 (twoweek.ts)
       const secondCopy = isSecondCopy(b) ? secondCopyInfo(b, family, input.applyLog, input.today) : null;
-      inputs.push({ itemId: b.id, title: b.title, isbn13: isbn, needsChoice: b.needsChoice ?? null, advice: av.advice, holdings: av.holdings, secondCopy });
+      inputs.push({ itemId: b.id, title: b.title, isbn13: isbn, needsChoice: b.needsChoice ?? wrongBook(b, av), advice: av.advice, holdings: av.holdings, secondCopy });
     } catch (e) {
       result.rows.push({ itemId: b.id, title: b.title, isbn13: b.isbn13, done: 'failed', code: 'site', note: `소장 확인 실패: ${(e as Error).message}` });
     }
@@ -275,7 +280,7 @@ export async function runWeekly(
         }
       } else result.rows.push({ ...base, done: 'notice', note: `의왕 ${a.libraryIds.map(name).join(', ')}에만 대출가능${academy && machine && acc ? ' (학원 책은 안양만 자동 신청)' : ''}`, code: 'uiwang' });
     }
-    else if (a.kind === 'needChoice') result.rows.push({ ...base, done: 'notice', note: `판 고르기 필요: ${a.reason}`, code: 'choice' });
+    else if (a.kind === 'needChoice') result.rows.push({ ...base, done: 'notice', note: a.reason.startsWith(SIMILAR_TEXT) ? a.reason : `판 고르기 필요: ${a.reason}`, code: 'choice' });
     else if (a.kind === 'notFound') result.rows.push({ ...base, done: 'notice', note: '안양·의왕에 없어요', code: 'none' });
     // 로그인·읽기가 안 된 계정이 있어서 못 한 것이면 '권수를 다 썼어요'가 아니라 그 이유로
     else if (a.code === 'limit' && unread) result.rows.push({ ...base, done: 'failed', note: unread.reason, code: unread.code, ...(unread.accountId ? { accountId: unread.accountId } : {}) });
@@ -387,6 +392,8 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?
       });
     }
     const it = reading.find((i) => i.id === row.itemId);
+    // 다른 책이 붙어 있어 신청하지 않은 책: 고를 때까지 카드에 '확인 필요'
+    if (it && row.done === 'notice' && row.note.startsWith(SIMILAR_TEXT)) it.needsChoice = row.note;
     // 신청됐으면 다시 확인 끝, 안 됐으면 반납예정일 뒤에 다시 확인
     if (it && (row.done === 'applied' || row.done === 'unmanned')) it.recheck = null;
     // 둘째 주 분을 첫 주 책으로 이어 읽기로 했으면 카드에 그 안내를 남긴다

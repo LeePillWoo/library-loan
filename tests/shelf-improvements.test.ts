@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { parseLoans } from '../src/sources/anyang-mypage.ts';
-import { sameTitle, coverQueries } from '../src/core/cover-title.ts';
+import { coverQueries } from '../src/core/cover-title.ts';
+import { sameTitle } from '../src/core/same-book.ts';
 import { detailBook } from '../src/sources/uiwang.ts';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
 

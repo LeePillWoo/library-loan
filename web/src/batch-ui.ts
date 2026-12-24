@@ -5,6 +5,7 @@
 // - 날짜: 수업일이 있으면 수업일 기준 신청일(설정: 신청 요일·몇 주 전), 없으면 한 주에 n권씩 순서대로
 import { ask } from './dialog.ts';
 import { identifyBook, searchQuery, volumeNumbers, assignWeeks, undatedCount, type ListEntry, type ScoredCandidate } from '../../src/core/batch.ts';
+import { focusedQueries, isSameBook } from '../../src/core/same-book.ts';
 import { mondayOf, needPlan } from '../../src/core/needby.ts';
 import { weekStart, nextOrder, type ReadingItem } from '../../src/core/schedule.ts';
 import { libraryById, weekdayName } from '../../src/core/libraries.ts';
@@ -146,8 +147,15 @@ async function identify(card: Card, query: string | null) {
   try {
     const e = card.entry;
     const q = query ?? e.isbn13 ?? searchQuery(e.title ?? e.raw);
+    const want = query ? { ...e, title: query, isbn13: null } : e;
     const r = await ctx.api.search(q);
-    const id = identifyBook(query ? { ...e, title: query, isbn13: null } : e, r.candidates);
+    let id = identifyBook(want, r.candidates);
+    // 짧은 제목은 제목만으로는 묻히니 제목 + 저자로 한 번 더
+    const focused = id.kind === 'auto' || want.isbn13 ? undefined : focusedQueries({ title: want.title ?? '', authors: e.author ? [e.author] : [] })[0];
+    if (focused) {
+      r.candidates.push(...(await ctx.api.search(focused)).candidates);
+      id = identifyBook(want, r.candidates);
+    }
     card.ranked = id.ranked.slice(0, 5);
     card.picked = false;
     if (id.kind === 'auto') {
@@ -177,7 +185,7 @@ async function checkAvail(card: Card) {
   const b = card.book;
   if (!b?.isbn13) return;
   try {
-    const a = await ctx.api.availability({ isbn: b.isbn13, title: b.title, pickup: ctx.pickupId(), savedPickup: ctx.repo.settings().defaultPickupId });
+    const a = await ctx.api.availability({ isbn: b.isbn13, title: b.title, authors: b.authors, pickup: ctx.pickupId(), savedPickup: ctx.repo.settings().defaultPickupId });
     const anyang = a.holdings.filter((h) => libraryById(h.libraryId)?.city === 'anyang');
     const ok = anyang.filter((h) => h.state === 'available');
     if (ok.length) card.avail = { text: `안양 대출가능 ${ok.length}곳`, tone: 'ok' };
@@ -478,7 +486,7 @@ async function act(a: string, key: number, el: HTMLElement) {
     card.book = r.book;
     card.picked = true;
     card.expanded = false;
-    card.alternates = card.ranked.filter((x) => x !== r && x.book.isbn13 && x.score >= 80).map((x) => x.book.isbn13!);
+    card.alternates = card.ranked.filter((x) => x !== r && x.book.isbn13 && isSameBook(r.book, x.book)).map((x) => x.book.isbn13!);
     card.avail = null;
     updateCard(card);
     return void checkAvail(card);
@@ -587,7 +595,7 @@ function save(force: boolean) {
       anyEdition: e.anyEdition || undefined,
     };
     if (c.book) {
-      add.push({ ...base, authors: c.book.authors, isbn13: c.book.isbn13, publisher: c.book.publisher, alternates: c.alternates.length ? c.alternates : undefined, needsChoice: c.book.isbn13 ? null : 'ISBN 이 없어 자동 신청을 못 해요' });
+      add.push({ ...base, authors: c.book.authors, isbn13: c.book.isbn13, confirmedIsbn: c.book.isbn13, publisher: c.book.publisher, alternates: c.alternates.length ? c.alternates : undefined, needsChoice: c.book.isbn13 ? null : 'ISBN 이 없어 자동 신청을 못 해요' });
     } else {
       add.push({ ...base, authors: e.author ? [e.author] : undefined, publisher: e.publisher ?? null, isbn13: null, needsChoice: c.status === 'none' ? '못 찾은 책이에요. 찾기에서 골라 주세요' : (c.reason ?? '어느 책인지 골라 주세요') });
     }

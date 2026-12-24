@@ -97,3 +97,7 @@ export function coverLookup(repo: Repo): (title: string, id?: string) => string 
   }
   return (title, id = '') => byId.get(id) ?? byTitle.get(title.trim()) ?? null;
 }
+
+/** 신청 확인 화면의 책: 실제로 신청할 도서관 책의 제목·저자 */
+export const bookLine = (b: { title: string; authors?: string[] }, esc: (s: unknown) => string): string =>
+  `<b>${esc(b.title)}</b>${b.authors?.length ? `<br><small class="meta">${esc(b.authors.join(', '))}</small>` : ''}`;

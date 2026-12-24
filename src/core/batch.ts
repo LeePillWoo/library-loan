@@ -1,5 +1,6 @@
 // 책 리스트 한 번에 넣기: 붙여넣은 글(또는 사진에서 읽은 줄)을 책 목록으로, 판(개정판 등) 고르기, 주차 배정.
 // 순수 함수만. 검색·소장 조회는 화면 쪽에서 하고 결과를 여기로 넘긴다.
+import { compareBooks, SIMILAR_TEXT, type BookLike } from './same-book.ts';
 import { normalizeIsbn, toIsbn13 } from './urls.ts';
 import type { BookCandidate, HoldingState } from './types.ts';
 
@@ -181,7 +182,8 @@ export function assignWeeks(count: number, perWeek: number, todayIso: string, ro
 }
 
 // ---------- 책 식별 (점수) ----------
-// 검색 후보마다 점수를 매겨 확실하면 자동 선택, 애매하면 확인 필요, 없으면 못 찾음.
+// 같은 책인지는 same-book.ts 가 정하고, 점수는 그 안에서 고르고 후보를 줄 세우는 데만 쓴다.
+// 확실한 책이 하나(또는 같은 책의 여러 판)면 자동 선택, 비슷하기만 하면 확인 필요, 없으면 못 찾음.
 // 제목은 공백·문장부호·괄호를 무시하고 비교한다. 권차(1, 2, 10)가 다르면 크게 깎는다.
 
 const PUNCT = /[\s·.,:;!?'"“”‘’()\[\]{}<>〈〉《》「」『』\-–—_/~]/g;
@@ -274,18 +276,21 @@ const workKey = (c: BookCandidate) => `${normTitle(mainPart(c.title))}|${normPub
 
 /**
  * 후보 점수 → 자동/확인 필요/못 찾음.
- * - 1위가 80점 넘고, 비슷한 점수(15점 안)의 후보가 모두 같은 책의 다른 판이면 자동(그중 최신, ISBN 있는 것)
- * - 후보가 하나뿐이고 70점 넘으면 자동
+ * - 자동은 제목·저자가 맞는 책(same-book.ts) 중에서만. 비슷한 점수(15점 안)가 모두 같은 책의 다른 판이면 최신, ISBN 있는 것
+ * - 확실한 책이 없으면 점수가 높아도 확인 필요 ('Rocky' ↔ 'Rocky Zang in the …')
  * - 같은 제목인데 출판사·저자가 다른 책이 비슷한 점수면 확인 필요
  */
 export function identifyBook(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers' | 'isbn13' | 'anyEdition'>, candidates: BookCandidate[]): Identify {
   const r = identifyRaw(entry, candidates);
   if (r.kind !== 'auto' || r.book.isbn13) return r;
   // ISBN 없는 옛 자료로 정해졌으면: 판 상관없음이면 ISBN 있는 비슷한 책으로, 아니면 확인 필요
-  const alt = r.ranked.find((x) => x.book.isbn13 && x.score >= 80 && (entry.anyEdition || workKey(x.book) === workKey(r.book)));
+  const alt = r.ranked.find((x) => x.book.isbn13 && sameEntry(entry, x.book) && (entry.anyEdition || workKey(x.book) === workKey(r.book)));
   if (alt) return { ...r, book: alt.book, why: entry.anyEdition ? '다른 출판사 판(허용)' : r.why };
   return { kind: 'confirm', reason: 'ISBN 이 없는 옛 자료예요. 다른 판을 골라 주세요', ranked: r.ranked };
 }
+
+const likeOf = (e: Pick<ListEntry, 'title' | 'author'>): BookLike => ({ title: e.title ?? '', authors: e.author ? [e.author] : [] });
+const sameEntry = (e: Pick<ListEntry, 'title' | 'author'>, c: BookCandidate) => compareBooks(likeOf(e), c).level === 'same';
 
 function identifyRaw(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | 'altPublishers' | 'isbn13'>, candidates: BookCandidate[]): Identify {
   if (entry.isbn13) {
@@ -294,18 +299,18 @@ function identifyRaw(entry: Pick<ListEntry, 'title' | 'author' | 'publisher' | '
   }
   const ranked = candidates.map((c) => scoreCandidate(entry, c)).sort((a, b) => b.score - a.score || Number(b.book.year ?? 0) - Number(a.book.year ?? 0));
   const top5 = ranked.slice(0, 5);
-  const best = ranked[0];
-  if (!best || best.score < 45) return { kind: 'none', ranked: top5 };
-  const close = ranked.filter((r) => r.score >= best.score - 15 && r.score >= 45);
+  const sure = ranked.filter((r) => sameEntry(entry, r.book));
+  const best = sure[0];
+  if (!best) return (ranked[0]?.score ?? 0) >= 45 ? { kind: 'confirm', reason: SIMILAR_TEXT, ranked: top5 } : { kind: 'none', ranked: top5 };
+  const close = sure.filter((r) => r.score >= best.score - 15);
   const sameWork = close.every((r) => workKey(r.book) === workKey(best.book));
   const pickNewest = (list: ScoredCandidate[]) => [...list].sort((a, b) => Number(!!b.book.isbn13) - Number(!!a.book.isbn13) || Number(b.book.year ?? 0) - Number(a.book.year ?? 0) || editionRank(b.book.title) - editionRank(a.book.title))[0]!;
-  if (best.score >= 80 && sameWork) {
+  if (sameWork) {
     const chosen = pickNewest(close);
     return { kind: 'auto', book: chosen.book, ranked: top5, others: close.filter((r) => r !== chosen).map((r) => r.book).filter((b) => b.isbn13), why: close.length > 1 ? `같은 책 ${close.length}판 중 최신` : best.why.join(', ') };
   }
-  if (ranked.filter((r) => r.score >= 45).length === 1 && best.score >= 70) return { kind: 'auto', book: best.book, ranked: top5, others: [], why: best.why.join(', ') };
   const pubs = new Set(close.map((r) => normPub(r.book.publisher)));
-  const reason = !sameWork && pubs.size > 1 ? '제목이 같은 다른 출판사 책이 있어요' : best.score < 80 ? '제목이 딱 맞는 책이 없어요' : '비슷한 책이 여러 권이에요';
+  const reason = pubs.size > 1 ? '제목이 같은 다른 출판사 책이 있어요' : '비슷한 책이 여러 권이에요';
   return { kind: 'confirm', reason, ranked: top5 };
 }
 

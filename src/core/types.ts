@@ -99,6 +99,8 @@ export type SourceName = 'site' | 'data4library' | 'mock';
 export interface AvailabilityResult {
   isbn13: string;
   title: string | null;
+  /** 아래 소장이 실제로 어느 책의 것인지 (도서관 목록의 제목·저자·ISBN·표지). 못 찾았으면 null */
+  book?: BookCandidate | null;
   holdings: LibraryHolding[];
   /** 의왕 도서관을 조회했는지 (안양에 대출가능이 없거나 사용자가 의왕을 고른 경우에만 조회) */
   uiwangChecked: boolean;
