@@ -39,7 +39,8 @@ export function bookInfoData(ref: BookRowRef, esc: Esc): string {
     attr(esc, 'isbn', ref.isbn13) +
     attr(esc, 'authors', ref.authors?.length ? ref.authors.join('|') : null) +
     attr(esc, 'publisher', ref.publisher) +
-    attr(esc, 'cover', ref.cover)
+    attr(esc, 'cover', ref.cover) +
+    attr(esc, 'reg', ref.regNo)
   );
 }
 
@@ -58,6 +59,7 @@ export function refFromDataset(d: DOMStringMap): BookRowRef & { title: string } 
     authors: d.biAuthors ? d.biAuthors.split('|') : [],
     publisher: d.biPublisher || null,
     cover: d.biCover || null,
+    ...(d.biReg ? { regNo: d.biReg } : {}),
   };
 }
 

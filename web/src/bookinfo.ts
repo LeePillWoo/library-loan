@@ -22,6 +22,8 @@ export interface BookRef {
   year?: string | null;
   thumbnail?: string | null;
   description?: string | null;
+  /** 내 서재·대출 이력에서 온 책: 도서관 등록번호 (어느 권인지 정확히) */
+  regNo?: string;
 }
 
 export interface BookInfoCtx {
@@ -61,7 +63,13 @@ const coverSources = new Map<string, { url: string; source: string | null }>();
 export type BookInfoHook = (x: { book: BookCandidate; availability: Availability; libraryId: string | null }) => boolean | void;
 export const bookInfoHooks: Partial<Record<BookActionKind, BookInfoHook>> = {};
 /** 머리 아래 덧붙일 줄 (예: 읽음 체크·읽은 사람, read-tags.ts) */
-export const bookInfoExtras: Array<(book: { title: string; isbn13: string | null }) => string> = [];
+export const bookInfoExtras: Array<(book: ExtraBook) => string> = [];
+/** 누른 줄의 책 그대로(목록과 같은 결과가 나오게) + 도서관 책 제목 */
+export type ExtraBook = Pick<BookRef, 'title' | 'isbn13' | 'authors' | 'regNo'> & { found?: { title: string; isbn13: string | null } };
+export function extraBook(ref: BookRef, book: BookCandidate): ExtraBook {
+  if (!ref.title.trim()) return book;
+  return { title: ref.title, isbn13: ref.isbn13, authors: ref.authors, regNo: ref.regNo, found: { title: book.title, isbn13: book.isbn13 } };
+}
 
 // 같은 책을 잇달아 열 때 도서관 사이트에 다시 묻지 않게 (5분)
 const CACHE_MS = 5 * 60e3;
@@ -121,7 +129,7 @@ export async function openBookInfo(ref: BookRef, ctx: BookInfoCtx, known: Availa
   const token = ++openToken;
   let book = toCandidate(ref);
   const show = (a: Availability | null, state: SheetState, error = '', similar: BookCandidate[] = []) => {
-    ctx.openSheet(sheetHtml(book, a, state, error, ctx, similar));
+    ctx.openSheet(sheetHtml(book, a, state, error, ctx, similar, extraBook(ref, book)));
     const d = sheet();
     if (!d) return;
     d.dataset.bookinfo = String(token);
@@ -261,14 +269,14 @@ function coverSourceHtml(book: BookCandidate, esc: BookInfoCtx['esc']): string {
 }
 
 type SheetState = 'loading' | 'ready' | 'error' | 'notFound' | 'similar';
-export function sheetHtml(book: BookCandidate, a: Availability | null, state: SheetState, error: string, ctx: BookInfoCtx, similar: BookCandidate[] = []): string {
+export function sheetHtml(book: BookCandidate, a: Availability | null, state: SheetState, error: string, ctx: BookInfoCtx, similar: BookCandidate[] = [], extra: ExtraBook = book): string {
   const { esc, icon } = ctx;
   const pub = pubLine(book);
   const head = `<div class="bi-head">${coverHtml(book, esc)}<div class="grow">
       <h2>${esc(book.title || '책 정보')}</h2>
       ${book.authors.length ? `<p>${esc(book.authors.join(', '))}</p>` : ''}
       ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
-      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}${a && isOtherEdition(a) ? ' <span class="tag">다른 판</span>' : ''}</p>` : ''}${coverSourceHtml(book, esc)}${book.title ? bookInfoExtras.map((f) => f(book)).join('') : ''}</div></div>`;
+      ${book.isbn13 ? `<p class="meta num">ISBN ${esc(book.isbn13)}${a && isOtherEdition(a) ? ' <span class="tag">다른 판</span>' : ''}</p>` : ''}${coverSourceHtml(book, esc)}${book.title ? bookInfoExtras.map((f) => f(extra)).join('') : ''}</div></div>`;
   const close = `<div class="sheet-actions one"><button class="btn" data-sheet="close">닫기</button></div>`;
   if (state === 'loading') return `${head}<div class="loading bi-loading" role="status">${mascot('read', 56)}<p>도서관 서가를 살펴보는 중이에요</p></div>${close}`;
   if (state === 'similar')

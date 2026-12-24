@@ -954,8 +954,16 @@ function addToReading(b: BookCandidate): boolean {
 
 // ---------- 책 정보 팝업 (web/src/bookinfo.ts) ----------
 /** 내 서재 등 제목만 아는 줄: 누르면 책 정보 */
-function bookTitleBtn(title: string): string {
-  return bookTitleButton({ title }, esc, { cls: 'lib-name' });
+/** 내 서재 대출 줄에 이력이 아는 ISBN·저자를 더한다: 기록 탭·상세 화면과 읽음 체크가 같게 */
+function loanBooks(acc: LibraryAccount) {
+  const mine = repo.loanHistory().filter((e) => e.accountId === acc.id);
+  return (l: NonNullable<LibraryAccount['status']>['loans'][number]) => {
+    const e = mine.find((x) => x.title === l.title && x.loanDate === l.loanDate && (!x.regNo || !l.regNo || x.regNo === l.regNo));
+    return e ? { ...l, isbn13: l.isbn13 ?? e.isbn13 ?? undefined, authors: l.authors ?? e.authors } : l;
+  };
+}
+function bookTitleBtn(title: string, ref?: BookRowRef): string {
+  return bookTitleButton({ ...ref, title }, esc, { cls: 'lib-name' });
 }
 
 const searchCandidates = async (q: string, src?: 'uiwang') => (await api.search(q, src)).candidates;
@@ -1023,7 +1031,7 @@ function runBookAction(act: BookAction, book: BookCandidate, a: Availability) {
 
 // 어느 화면·시트에서든 책 제목·표지(data-bi-*)를 누르면 책 정보 (book-row.ts)
 bindBookTitleClicks((r) =>
-  void openBookInfo({ title: r.title, authors: r.authors ?? [], isbn13: r.isbn13, publisher: r.publisher, thumbnail: r.cover } satisfies BookRef, bookInfoCtx(true)),
+  void openBookInfo({ title: r.title, authors: r.authors ?? [], isbn13: r.isbn13, publisher: r.publisher, thumbnail: r.cover, regNo: r.regNo } satisfies BookRef, bookInfoCtx(true)),
 );
 
 function recordFromAvailability(kind: RecordKind) {
@@ -2792,6 +2800,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   const listed = new Set([...st.interloans.map((i) => titleKey(i.title)), ...st.reservations.map((r) => titleKey(r.title))]);
   const tags = sourceTagger(repo);
   const reads = readMarker(repo, esc);
+  const lent = loanBooks(acc);
   const pending = repo
     .applyLog()
     .filter((e) => e.accountId === acc.id && e.ok && !e.test && e.at > since && !listed.has(titleKey(e.title)));
@@ -2805,7 +2814,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
       '대출 중',
       st.loans.map((l) => {
         const late = l.overdueDays > 0 || (l.dueDate && l.dueDate < t);
-        return `<li class="lib-row shelf-row">${thumb(l.title, undefined, l)}${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(l)}${renewLink(acc, l)}</li>`;
+        return `<li class="lib-row shelf-row">${thumb(l.title, undefined, l)}${bookTitleBtn(l.title, lent(l))}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ""}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(lent(l))}${renewLink(acc, l)}</li>`;
       }),
       '빌린 책이 없어요',
     ),
@@ -2834,6 +2843,7 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
   const un = st.reservations.filter((r) => r.active && r.unmanned);
   const tags = sourceTagger(repo);
   const reads = readMarker(repo, esc);
+  const lent = loanBooks(acc);
   const rv = st.reservations.filter((r) => r.active && !r.unmanned);
   const can = nativeUi() && acc.sessionState === 'ok';
   const site = (act: string, label: string) => (can ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
@@ -2843,7 +2853,7 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
       <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${unread ? `목록을 읽지 못했어요 ${site(key === 'loans' ? 'site-loans' : 'site-reservations', '홈페이지에서 보기')}` : emptyShelf(empty)}</li>`}</ul></section>`;
   const loanRow = (l: (typeof st.loans)[number]) => {
     const late = l.overdueDays > 0 || (l.dueDate != null && l.dueDate < t);
-    return `<li class="lib-row shelf-row">${thumb(l.title, undefined, l)}${bookTitleBtn(l.title)}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(l)}${renewLink(acc, l)}</li>`;
+    return `<li class="lib-row shelf-row">${thumb(l.title, undefined, l)}${bookTitleBtn(l.title, lent(l))}<span class="lib-state ${late ? 'late' : ''}">${late ? `연체 ${l.overdueDays}일` : `반납 ${md(l.dueDate)}${l.dueDate ? ` · ${dLabel(t, l.dueDate)}` : ''}`}</span><span class="lib-sub">${l.library ? esc(l.library) : ''}${tags(l)}</span>${reads(lent(l))}${renewLink(acc, l)}</li>`;
   };
   const unRow = (r: (typeof un)[number]) => {
     const state = unmannedState(r.status);
@@ -3930,6 +3940,7 @@ if (isNative()) {
       toast(`같은 아이디로 두 번 있던 계정 ${merged}개를 하나로 합쳤어요`);
       render();
     }
+    repo.pinReadMarks();
     // 업데이트 뒤 처음이면 모든 계정을 다시 확인 (아래 한 계정 확인을 대신함)
     if (await recheckAfterUpdate().catch(() => false)) return;
     if (acc && (acc.sessionState === 'ok' || acc.autoLogin) && Date.now() - checked > 20 * 60 * 1000) await refreshAccount(acc.id, true);

@@ -1,7 +1,9 @@
 // 빌린 책 '읽었어요' 체크 + 읽은 사람 태그 (순수 함수).
-// 같은 책 = ISBN 이 같거나 제목(titleKey)이 같음. 내 서재·대출 이력은 제목뿐이라 제목으로 맞춘다.
+// 같은 책 = same-book.ts 규칙(부제·권차까지). 체크할 때의 전체 제목·저자·ISBN·등록번호를 같이 적는다.
+// 예전 체크(v 없음)는 부제 앞 제목으로만 맞췄다: 어느 권인지 알면 그 권에만, 모르면 예전처럼 보인다. 지우거나 나눠 붙이지 않는다.
 // 저장은 이 폰(localStorage 'read-marks'·'read-tags'), 백업 파일에는 넣는다(가족 데이터). 진단·서버에는 넣지 않는다.
 import { titleKey } from './account.ts';
+import { compareAuthors, compareTitles, otherVolume, sameTitle, titleIndexKeys } from './same-book.ts';
 import { localDay } from './libraries.ts';
 
 export interface ReadMark {
@@ -11,6 +13,15 @@ export interface ReadMark {
   isbn13?: string | null;
   read: boolean;
   readAt?: string | null;
+  /** 2 = 권별로 적은 체크. 없으면 예전 체크 */
+  v?: 2;
+  authors?: string[] | null;
+  /** 체크할 때(또는 상세 화면에서) 본 도서관 등록번호 */
+  regNos?: string[];
+  /** 같은 권의 다른 제목 표기 */
+  also?: string[];
+  /** 예전 체크가 보이지만 이 권은 읽지 않았다고 끈 것 */
+  off?: boolean;
   /** 읽은 사람 태그 (예: 아들·딸) */
   tags: string[];
   updatedAt: string;
@@ -25,6 +36,12 @@ export interface ReadStore {
 export interface BookLike {
   title: string;
   isbn13?: string | null;
+  authors?: string[] | null;
+  regNo?: string | null;
+  /** 같은 권의 다른 제목 표기 (백업 합치기) */
+  also?: string[];
+  /** 상세 화면에서 찾은 도서관 책. 저장할 때만 쓴다: 보일지는 목록과 같은 값으로 정해야 화면마다 같다 */
+  found?: { title: string; isbn13?: string | null };
 }
 
 export const EMPTY_READS: ReadStore = { marks: [], tags: [] };
@@ -45,29 +62,132 @@ const uniqTags = (list: string[]) => {
   return out;
 };
 
-export function findMark(store: ReadStore, book: BookLike): ReadMark | null {
-  const k = titleKey(book.title);
-  return store.marks.find((m) => (book.isbn13 && m.isbn13 === book.isbn13) || (k && m.key === k)) ?? null;
+const idsOf = (b: Pick<BookLike, 'title'> & { also?: string[] }) => [b.title, ...(b.also ?? [])];
+/** 부제·괄호까지 다 붙인 열쇠. titleKey 와 다르면 어느 권인지 적힌 제목 */
+const specific = (title: string) => titleKey(title.replace(/[:=/()[\]]|-/g, '')) !== titleKey(title);
+
+/**
+ * 이 체크가 바로 이 책의 것인지 (같은 책 규칙 same-book.ts, 부제·권차까지).
+ * 등록번호나 ISBN 이 같거나, 제목이 사실상 똑같고 저자가 다르지 않음. ISBN 이 서로 다르면 저자까지 맞아야 한다.
+ */
+function isMarkOf(m: ReadMark, book: BookLike): boolean {
+  const titles = idsOf(m);
+  const mine = idsOf(book);
+  const some = (f: (t: string, b: string) => boolean) => titles.some((t) => mine.some((b) => f(t, b)));
+  if (book.isbn13 && m.isbn13 === book.isbn13 && some((t, b) => !otherVolume(t, b))) return true;
+  if (book.regNo && m.regNos?.includes(book.regNo) && some((t, b) => sameText(t, b) || compareTitles(t, b) !== 'no')) return true;
+  if (!some(sameText)) return false;
+  const author = compareAuthors(m.authors, book.authors);
+  return author !== false && (!m.v || !differ(m, book) || author === true);
+}
+/** 제목이 사실상 똑같은지 (기호뿐인 제목은 글자 그대로) */
+const sameText = (a: string, b: string) => a.trim() === b.trim() || compareTitles(a, b) === 'exact';
+const differ = (a: { isbn13?: string | null }, b: { isbn13?: string | null }) => !!a.isbn13 && !!b.isbn13 && a.isbn13 !== b.isbn13;
+
+/**
+ * 예전 방식(부제 앞 제목만)으로 적힌 체크가 이 책에도 보이는지.
+ * 어느 권인지 알면(부제가 적혀 있거나 ISBN 이 다름) 다른 권에는 보이지 않고, 모르면 예전처럼 보인다.
+ */
+function isOldMarkOf(m: ReadMark, book: BookLike): boolean {
+  if (m.v || !m.key || differ(m, book) || m.key !== titleKey(book.title)) return false;
+  const known = idsOf(m).filter(specific);
+  return !known.length || known.some((t) => sameTitle(t, book.title));
 }
 
-/** 읽음·태그를 바꾼 새 저장값. 읽지 않음 + 태그 없음이면 기록을 뺀다 */
+interface MarkIndex {
+  id: Map<string, ReadMark[]>;
+  title: Map<string, ReadMark[]>;
+  old: Map<string, ReadMark[]>;
+}
+const indexes = new WeakMap<ReadMark[], MarkIndex>();
+function indexOf(marks: ReadMark[]): MarkIndex {
+  const hit = indexes.get(marks);
+  if (hit) return hit;
+  const x: MarkIndex = { id: new Map(), title: new Map(), old: new Map() };
+  const put = (map: Map<string, ReadMark[]>, k: string, m: ReadMark) => void (map.get(k)?.push(m) ?? map.set(k, [m]));
+  for (const m of marks) {
+    for (const k of new Set([m.isbn13, ...(m.regNos ?? [])])) if (k) put(x.id, k, m);
+    for (const k of new Set(idsOf(m).flatMap(titleIndexKeys))) put(x.title, k, m);
+    if (!m.v && m.key) put(x.old, m.key, m);
+  }
+  indexes.set(marks, x);
+  return x;
+}
+
+/** 바로 이 책의 체크 (새 방식으로 적은 것 먼저) */
+function exactMark(store: ReadStore, book: BookLike, kind?: 'new' | 'old'): ReadMark | null {
+  const x = indexOf(store.marks);
+  const near = [
+    ...[book.regNo, book.isbn13].flatMap((k) => (k ? (x.id.get(k) ?? []) : [])),
+    ...idsOf(book).flatMap(titleIndexKeys).flatMap((k) => x.title.get(k) ?? []),
+  ].filter((m) => isMarkOf(m, book));
+  if (kind) return near.find((m) => !!m.v === (kind === 'new')) ?? null;
+  return near.find((m) => m.v) ?? near[0] ?? null;
+}
+
+/** 이 책의 체크. 없으면 어느 권인지 모르는 옛 체크(예전처럼 앞 제목이 같은 책에 모두 보임) */
+export function findMark(store: ReadStore, book: BookLike): ReadMark | null {
+  return exactMark(store, book) ?? indexOf(store.marks).old.get(titleKey(book.title))?.find((m) => isOldMarkOf(m, book)) ?? null;
+}
+/** 이 체크가 어느 권인지 모른 채 예전처럼 보이는 것인지 */
+export const isLoose = (m: ReadMark, book: BookLike): boolean => !isMarkOf(m, book);
+
+/** 두 기록이 같은 책(같은 권)인지: 대출 이력 묶기·읽을 목록 맞추기 */
+export function sameVolume(a: BookLike, b: BookLike): boolean {
+  if (a.isbn13 && a.isbn13 === b.isbn13) return !otherVolume(a.title, b.title);
+  return sameText(a.title, b.title) && compareAuthors(a.authors, b.authors) !== false;
+}
+
+/**
+ * 읽음·태그를 바꾼 새 저장값. 읽지 않음 + 태그 없음이면 기록을 뺀다.
+ * 옛 체크가 여러 권에 보이던 것이면 그 체크는 두고, 이 권의 것만 따로 적는다(끄면 '이 권은 아님'으로).
+ */
 export function setMark(store: ReadStore, book: BookLike, patch: { read?: boolean; tags?: string[] }, nowIso: string): ReadStore {
-  const old = findMark(store, book);
-  const read = patch.read ?? old?.read ?? false;
-  const tags = uniqTags(patch.tags ?? old?.tags ?? []);
+  const seen = findMark(store, book);
+  const old = exactMark(store, book);
+  const read = patch.read ?? seen?.read ?? false;
+  const tags = uniqTags(patch.tags ?? seen?.tags ?? []);
   const rest = store.marks.filter((m) => m !== old);
   const known = uniqTags([...store.tags, ...tags]);
-  if (!read && !tags.length) return { marks: rest, tags: known };
+  const off = !read && !tags.length;
+  if (off && !findMark({ marks: rest, tags: [] }, book)) return { marks: rest, tags: known };
+  // 부제가 빠진 도서관 제목('Why?')까지 적으면 다른 권에도 맞게 되니 적지 않는다
+  const found = book.found && (!specific(book.title) || specific(book.found.title)) && !otherVolume(book.title, book.found.title) ? book.found : null;
+  const base: ReadMark = old ?? { key: titleKey(book.title), title: book.title, read, tags, updatedAt: nowIso, v: 2 };
+  const also = [...new Set([...(base.also ?? []), ...idsOf(book), ...(found ? [found.title] : [])])].filter((t) => t.trim() && !sameText(t, base.title));
+  const regNos = [...new Set([...(base.regNos ?? []), ...(book.regNo ? [book.regNo] : [])])];
+  const authors = base.authors?.length ? base.authors : book.authors;
   const mark: ReadMark = {
-    key: old?.key || titleKey(book.title),
-    title: old?.title || book.title,
-    isbn13: book.isbn13 || old?.isbn13 || null,
+    ...base,
+    isbn13: base.isbn13 || book.isbn13 || book.found?.isbn13 || null,
+    ...(authors?.length ? { authors } : {}),
+    ...(also.length ? { also } : {}),
+    ...(regNos.length ? { regNos } : {}),
     read,
-    readAt: read ? (old?.read ? (old.readAt ?? localDay(nowIso)) : localDay(nowIso)) : null,
+    readAt: read ? (seen?.read ? (seen.readAt ?? localDay(nowIso)) : localDay(nowIso)) : null,
     tags,
     updatedAt: nowIso,
   };
+  delete mark.off;
+  if (off) mark.off = true;
   return { marks: [mark, ...rest], tags: known };
+}
+
+/**
+ * 옛 체크 중 어느 권인지 알아낼 수 있는 것에 전체 제목을 적는다: 체크의 ISBN 과 같은 책이 이 폰의 기록에 있을 때만.
+ * 체크는 지우거나 나누지 않는다. 바뀐 게 없으면 null
+ */
+export function pinOldMarks(store: ReadStore, books: BookLike[]): ReadStore | null {
+  let changed = false;
+  const marks = store.marks.map((m) => {
+    if (m.v || !m.isbn13 || idsOf(m).some(specific)) return m;
+    const titles = [...new Set(books.filter((b) => b.isbn13 === m.isbn13 && titleKey(b.title) === m.key && specific(b.title)).map((b) => b.title))];
+    // 같은 ISBN 이 여러 권에 적혀 있으면 믿을 수 없다
+    if (!titles.length || titles.some((t) => otherVolume(t, titles[0]!))) return m;
+    changed = true;
+    return { ...m, also: [titles[0]!] };
+  });
+  return changed ? { ...store, marks } : null;
 }
 
 /** 쓰인 책 수 (태그 관리 화면). 한 번 쓴 태그는 0권이어도 나온다 */
@@ -89,7 +209,7 @@ export function suggestTags(store: ReadStore, family: string[], picked: string[]
 const mapTags = (store: ReadStore, fn: (t: string) => string | null): ReadStore => {
   const marks = store.marks
     .map((m) => ({ ...m, tags: uniqTags(m.tags.map(fn).filter((t): t is string => !!t)) }))
-    .filter((m) => m.read || m.tags.length);
+    .filter((m) => m.read || m.tags.length || m.off);
   return { marks, tags: uniqTags(store.tags.map(fn).filter((t): t is string => !!t)) };
 };
 
@@ -120,16 +240,17 @@ export function filterByReader<T extends BookLike>(list: T[], store: ReadStore, 
 
 /** 읽을 목록의 같은 책 '다 읽음'을 읽음 체크와 맞춘다. 바뀐 게 없으면 null */
 export function syncReadingDone<T extends BookLike & { done?: boolean; alternates?: string[] }>(items: T[], book: BookLike, read: boolean): T[] | null {
-  const k = titleKey(book.title);
   let changed = false;
   const next = items.map((i) => {
-    const same = (book.isbn13 && (i.isbn13 === book.isbn13 || i.alternates?.includes(book.isbn13))) || (k && titleKey(i.title) === k);
+    const same = sameVolume(i, book) || (!!book.isbn13 && !!i.alternates?.includes(book.isbn13) && !otherVolume(i.title, book.title));
     if (!same || !!i.done === read) return i;
     changed = true;
     return { ...i, done: read };
   });
   return changed ? next : null;
 }
+
+const strings = (v: unknown) => (Array.isArray(v) && v.length && v.every((x) => typeof x === 'string') ? (v as string[]) : undefined);
 
 /** 백업 파일에서 읽은 값 확인 (모양이 이상한 건 버림) */
 export function parseReads(v: unknown): ReadStore | null {
@@ -146,23 +267,41 @@ export function parseReads(v: unknown): ReadStore | null {
         readAt: typeof m.readAt === 'string' ? m.readAt : null,
         tags: uniqTags(Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : []),
         updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : '',
+        ...(m.v === 2 ? { v: 2 as const } : {}),
+        ...(m.off === true ? { off: true } : {}),
+        ...(strings(m.authors) ? { authors: strings(m.authors) } : {}),
+        ...(strings(m.regNos) ? { regNos: strings(m.regNos) } : {}),
+        ...(strings(m.also) ? { also: strings(m.also) } : {}),
       }),
     )
-    .filter((m) => m.read || m.tags.length);
+    .filter((m) => m.read || m.tags.length || m.off);
   const tags = uniqTags(Array.isArray(o.tags) ? o.tags.filter((t): t is string => typeof t === 'string') : []);
   return { marks, tags };
+}
+
+function union(a: ReadMark, b: ReadMark): ReadMark {
+  const list = (k: 'regNos' | 'also') => [...new Set([...(a[k] ?? []), ...(b[k] ?? [])])].filter((t) => k === 'regNos' || t.trim() !== a.title.trim());
+  const m: ReadMark = { ...a, read: a.read || b.read, readAt: a.readAt ?? b.readAt ?? null, tags: uniqTags([...a.tags, ...b.tags]), isbn13: a.isbn13 || b.isbn13 || null };
+  if (list('regNos').length) m.regNos = list('regNos');
+  if (list('also').length) m.also = list('also');
+  if (m.read || m.tags.length) delete m.off;
+  return m;
 }
 
 /** 백업 합치기: 같은 책은 읽음이면 읽음, 태그는 둘 다. 없는 책은 더함 */
 export function mergeReads(mine: ReadStore | null | undefined, theirs: ReadStore | null | undefined): ReadStore {
   const out: ReadStore = { marks: [...(mine?.marks ?? [])], tags: uniqTags([...(mine?.tags ?? []), ...(theirs?.tags ?? [])]) };
   for (const m of theirs?.marks ?? []) {
-    const old = findMark(out, m);
-    if (!old) out.marks.push(m);
-    else {
-      const merged: ReadMark = { ...old, read: old.read || m.read, readAt: old.readAt ?? m.readAt ?? null, tags: uniqTags([...old.tags, ...m.tags]), isbn13: old.isbn13 || m.isbn13 || null };
-      out.marks = out.marks.map((x) => (x === old ? merged : x));
-    }
+    const book = { ...m, regNo: m.regNos?.[0] };
+    const same = exactMark(out, book, m.v ? 'new' : 'old');
+    const other = exactMark(out, book, m.v ? 'old' : 'new');
+    // '이 권은 아님'은 내 폰에 그 책 체크가 없을 때만 (합치면서 읽음을 끄지 않게)
+    if (!same && m.off && findMark(out, book)) continue;
+    // 새로 적은 체크와 옛 체크는 범위가 달라 둘 다 둔다
+    // (화면에는 새 체크가 먼저 보이니 옛 체크의 읽음·태그도 거기에 합친다)
+    if (same) out.marks = out.marks.map((x) => (x === same ? union(same, m) : x));
+    else out.marks = [...out.marks, m.v && other ? union(m, other) : m];
+    if (!m.v && other) out.marks = out.marks.map((x) => (x === other ? union(other, m) : x));
   }
   out.tags = uniqTags([...out.tags, ...out.marks.flatMap((m) => m.tags)]);
   return out;

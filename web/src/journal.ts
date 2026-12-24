@@ -1,6 +1,6 @@
 import { titleKey } from '../../src/core/account.ts';
 import type { HistoryEntry } from '../../src/core/history.ts';
-import { findMark } from '../../src/core/read-tags.ts';
+import { findMark, isLoose, sameVolume } from '../../src/core/read-tags.ts';
 import { bookRow, coverLookup, type BookRowRef } from './book-row.ts';
 import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
 import { readerChipFace, readerFilterTags, readMarker } from './read-tags.ts';
@@ -18,13 +18,15 @@ export function renderJournal(view: HTMLElement, ctx: HistoryCtx, header: string
   const marker = readMarker(repo, esc);
   const cover = coverLookup(repo);
   const loans = repo.loanHistory().sort((a, b) => (b.loanDate ?? '').localeCompare(a.loanDate ?? ''));
-  const known = new Map(loans.filter(e => e.isbn13).map(e => [titleKey(e.title), e.isbn13]));
-  const groups = new Map<string, HistoryEntry[]>();
+  // 같은 권끼리만 묶는다 ('Why? : 우주' 와 'Why? : 바다' 는 따로). 앞 제목이나 ISBN 이 같은 묶음만 견준다
+  const groups: HistoryEntry[][] = [];
+  const near = new Map<string, HistoryEntry[][]>();
   for (const e of loans) {
-    const key = e.isbn13 || known.get(titleKey(e.title)) || titleKey(e.title);
-    const group = groups.get(key) ?? [];
-    group.push(e);
-    groups.set(key, group);
+    const keys = [titleKey(e.title), e.isbn13].filter((k): k is string => !!k);
+    let group = keys.flatMap(k => near.get(k) ?? []).find(g => sameVolume(g[0]!, e));
+    if (group) group.push(e);
+    else groups.push(group = [e]);
+    for (const k of keys) if (!near.get(k)?.includes(group)) near.set(k, [...(near.get(k) ?? []), group]);
   }
   const chip = (key: string, label: string, on: boolean) =>
     `<button class="chip${on ? ' on' : ''}" data-journal="${esc(key)}" aria-pressed="${on}">${label}</button>`;
@@ -43,7 +45,8 @@ export function renderJournal(view: HTMLElement, ctx: HistoryCtx, header: string
     const byReader = new Map<(typeof reads.marks)[number], HistoryEntry>();
     for (const e of loans) {
       const mark = findMark(reads, e);
-      if (mark && !byReader.has(mark)) byReader.set(mark, e);
+      // 어느 권인지 모르는 옛 체크는 아무 권이나 대신 보여 주지 않고 적힌 제목 그대로
+      if (mark && !isLoose(mark, e) && !byReader.has(mark)) byReader.set(mark, e);
     }
     const read = reads.marks.filter(m => m.tags.includes(selected)).map(m => {
       const latest = byReader.get(m);
@@ -54,7 +57,7 @@ export function renderJournal(view: HTMLElement, ctx: HistoryCtx, header: string
       <h3>빌린 책 · ${borrowed.length}건</h3>${list(borrowed)}
       <h3>읽은 책 · ${read.length}권</h3>${list(read)}`;
   } else {
-    body = loans.length ? list([...groups.values()].map(group => {
+    body = loans.length ? list(groups.map(group => {
       const latest = group[0]!;
       return row(latest, `${group.length}회 대출 · ${latest.loanDate ? '최근 ' + latest.loanDate : '대출일 미상'}`);
     })) : emptyShelf('내 서재를 새로 읽으면 빌린 책이 여기에 쌓여요');
