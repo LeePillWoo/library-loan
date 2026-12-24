@@ -1,7 +1,8 @@
 // MSC(학원 커리큘럼) 탭의 책 카드·텍스트·인쇄 (순수 함수). 퍼플 탭과 같은 모양으로 보여 주려고 만든 값.
 // 수업 주차(토요일) 순. 책마다 수업일·신청일·지금 단계(weekplan.ts)와 받는 곳, 책 없는 주는 이유 한 줄.
 // 학생 이름·계정 별명은 넣지 않는다 (화면·텍스트·인쇄 모두).
-import { titleKey, type LibraryAccount } from './account.ts';
+import type { LibraryAccount } from './account.ts';
+import { sameTitle } from './same-book.ts';
 import type { AcademyGap } from './academy-gaps.ts';
 import { weekdayName } from './libraries.ts';
 import { md, localDay, type PrintCard, type PrintDoc } from './print-books.ts';
@@ -38,14 +39,12 @@ export interface MscWeek {
 
 /** 받는 곳: 진행 중 상호대차의 수령처 → 대출 중이면 빌린 도서관 */
 export function mscPlace(title: string, accounts: Array<Pick<LibraryAccount, 'status'>>): string | null {
-  const k = titleKey(title);
-  if (!k) return null;
   for (const a of accounts) {
-    const i = a.status?.interloans.find((x) => x.active && titleKey(x.title) === k);
+    const i = a.status?.interloans.find((x) => x.active && sameTitle(x.title, title));
     if (i?.to) return `받는 곳 ${i.to}`;
   }
   for (const a of accounts) {
-    const l = a.status?.loans.find((x) => titleKey(x.title) === k);
+    const l = a.status?.loans.find((x) => sameTitle(x.title, title));
     if (l?.library) return `빌린 곳 ${l.library}`;
   }
   return null;

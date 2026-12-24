@@ -22,6 +22,9 @@ import { purpleLoginOf, purpleSecretState, removePurpleSecret, savePurpleSecret,
 import { maskLoginId } from '../../src/core/people.ts';
 import { purpleFailNotice } from '../../src/core/session.ts';
 import { mergeAccounts } from './accounts-ui.ts';
+import { shortAuthor } from '../../src/core/purple-similar.ts';
+import { purpleLike } from '../../src/core/purple-match.ts';
+import { compareWorks, SIMILAR_TEXT } from '../../src/core/same-book.ts';
 import { openSimilar } from './purple-similar.ts';
 import { bindEditionLinks, editionLinkHtml } from './purple-edition.ts';
 import { refreshPurple } from './purple-sync.ts';
@@ -51,7 +54,7 @@ function refOf(e: PurpleEntry): BookRowRef {
   const b = e.book;
   const m = e.match;
   return m?.isbn13
-    ? { title: m.title, isbn13: m.isbn13, authors: m.authors, cover: b.cover }
+    ? { title: m.title, isbn13: m.isbn13, authors: m.authors, cover: m.editions?.find((x) => x.isbn13 === m.isbn13)?.thumbnail }
     : { title: b.title, authors: b.author ? [b.author] : [], cover: b.cover };
 }
 
@@ -66,9 +69,9 @@ function bookHtml(e: PurpleEntry, key: string): string {
   const body = `${
         canOpen
           ? `<button type="button" class="bchip ${badge.tone} pbadge" data-pb="${esc(key)}" aria-expanded="false" aria-controls="pl-${esc(key)}">${esc(badge.text)}${icon('down', 'pchev')}</button>
-      <ul class="plibs" id="pl-${esc(key)}" hidden>${libs
+      <ul class="plibs" id="pl-${esc(key)}" hidden>${e.match ? `<li class="plib-book"><small class="meta">도서관 책 · ${esc(e.match.title)}${e.match.authors[0] ? ` · ${esc(shortAuthor(e.match.authors[0]))}` : ''}</small></li>` : ''}${libs
         .map(
-          (h) => `<li><span class="plib-name">${fav.has(h.libraryId) ? `<span class="pfav" title="즐겨찾기">${icon('star')}<span class="sr-only">즐겨찾기</span></span>` : ''}${esc(libName(h.libraryId))}</span>
+          (h) => `<li><span class="plib-name">${fav.has(h.libraryId) ? `<span class="pfav" title="즐겨찾기">${icon('star')}<span class="sr-only">즐겨찾기</span></span>` : ''}${esc(libName(h.libraryId))}${h.otherEdition ? ' <span class="tag">다른 판</span>' : ''}</span>
           <span class="lib-state ${h.state === 'available' ? 'ok' : h.state === 'onLoan' ? 'busy' : ''}">${esc(holdingStateText(h))}</span>
           <small class="meta">청구기호 ${h.callNos.length ? esc(h.callNos.join(', ')) : '정보 없음'}</small></li>`,
         )
@@ -83,6 +86,8 @@ function bookHtml(e: PurpleEntry, key: string): string {
 function similarHtml(e: PurpleEntry): string {
   const k = ctx.esc(e.book.kplbn);
   if (e.match?.picked) return `<small class="meta">직접 고른 책 · <button type="button" class="link inline psim" data-psim="${k}">바꾸기</button></small>`;
+  // 비슷하지만 확실하지 않은 책이 있으면 붙이지 않고 묻는다
+  if (e.status === 'none' && e.suggestions?.some((s) => compareWorks(purpleLike(e.book), s).level !== 'no')) return `<small class="meta">${SIMILAR_TEXT}</small><button type="button" class="link inline psim" data-psim="${k}">비슷한 책 보기</button>`;
   if (e.status === 'none' || (e.status === 'found' && !e.holdings.length)) return `<button type="button" class="link inline psim" data-psim="${k}">비슷한 책 찾기</button>`;
   return '';
 }

@@ -20,6 +20,9 @@
 - `src/sources/` 기본 데이터 소스 = 도서관 홈페이지 (`anyang.ts`, `uiwang.ts`, 파서는 순수 함수 + `tests/fixtures`). 요청은 반드시 `polite.ts` 의 `politeFetch`(사이트별 0.8초 간격)와 캐시를 거친다. 카카오·정보나루는 키 있을 때만, `mock.ts` 는 `MOCK=1` 테스트용
   - 사이트 화면이 바뀌어 파서가 깨지면: 실제 페이지를 한 번 받아 fixture 를 갱신하고 테스트부터 고친다
 - `src/core/holdings.ts` 권별 상태 → 도서관별 상태(반납예정일, 권 식별자 bookKey/regNo), `routine.ts` 주간 신청(기본 화요일), `needby.ts` 수업일 → 신청일(수업 주 토요일의 N주 전 신청 요일, 기본 2주), `account.ts` 계정별 남은 권수·신청 막기·가족 중복 경고
+- **같은 책인지는 `src/core/same-book.ts` 한 곳에서만 정한다**(ISBN 같음 / ISBN 이 다르거나 없으면 제목이 사실상 같고 저자도 맞음. 앞부분만 겹침·다른 권은 아님, 짧은 제목은 저자·시리즈 확인 필요). 점수(`batch.ts`·`purple-match.ts`)는 후보를 줄 세우는 데만 쓴다. 확실하지 않으면 붙이지 않고 `SIMILAR_TEXT` 와 후보를 보여 준다. 검색 첫 결과를 그냥 쓰지 않는다. 앱에서 제목으로 찾기는 `web/src/find-book.ts`
+  - 소장 조회 응답의 `book` = 그 소장의 도서관 책. 화면·신청 확인은 이 책으로 맞추고(`libraryBook`, ISBN 이 다르면 '다른 판'), 자동 신청·다시 확인은 `wrongBook`(`autorun.ts`)이 이유를 돌려주면 신청하지 않고 `needsChoice` 에 남긴다. 사람이 고른 ISBN 은 `confirmedIsbn`
+  - 이미 저장된 연결은 `web/src/repair-links.ts` 가 다시 본다(퍼플은 한 번, 읽을 목록은 하루 8권까지. 목록·기록은 지우지 않음). 규칙을 바꾸면 `api.ts` 의 `MATCH_VERSION` 과 `Repo.matchRulesDone` 의 번호를 올린다
 - `src/core/batch.ts` 여러 권 식별(점수: 제목·권차·부제·저자·출판사), `curriculum.ts` 커리큘럼 사진 표 복원(OCR 줄 위치), `academy.ts` 학원 커리큘럼 사이트 응답·차이·시즌 알림 날짜, `walkin.ts` 자동 신청 실패 시 직접 빌릴 곳·직접 빌리러 가기 목록(`walkInOptions`: 지금 열린 곳 → 내 도서관 순서, 시트는 `web/src/walkin-ui.ts`)
 - 학원 커리큘럼(`web/src/academy-*.ts`, APK 전용): '확인하기'를 눌렀을 때만 폰에서 사이트로 묻는다(매일 자동 조회 없음). 학생 이름·전화는 보관함 `msc:<id>` 에만, 백업·디버그·서버에 넣지 않는다
 - 학원 책 없는 주·2주 연속 책: `src/core/academy-gaps.ts`(itemId 0·빠진 주 → 빈 칸 + 이유, 학생 `gaps`에 저장, 읽을 목록·스케줄에 점선 칸), `src/core/twoweek.ts`(같은 책 2주 → 둘째 주 항목 `pair.part 2`, 첫 주 도서관 빼고 따로 상호대차 / 다른 곳 대출중이면 다시 확인 / 첫 주 도서관에만 있으면 '이어 읽기' + 반납기한 경고. `autoapply`·`auto-entry` 다시 확인·`weekplan` 단계가 이걸 씀), 화면 연결 `web/src/academy-weeks.ts`

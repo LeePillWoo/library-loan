@@ -243,11 +243,12 @@ li:nth-child(3n) .bk-cover, .bk-cover.coral { --spine: #f78f79; background: var(
 .lib-list { list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border-radius: var(--r-card); overflow: hidden; box-shadow: var(--shadow); }
 .lib-list > li + li { border-top: 1px solid var(--line); }
 .lib-row {
-  display: grid; grid-template-columns: 1fr auto; column-gap: 12px; align-items: center;
+  display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(0, auto); column-gap: 12px; align-items: center;
   width: 100%; min-height: 52px; padding: 12px 16px; text-align: left; background: none; border: 0; font-size: 0.9375rem;
 }
 .lib-row.empty { display: block; color: var(--muted); font-size: 0.875rem; }
-.lib-name { font-weight: 600; min-width: 0; }
+.lib-name { font-weight: 600; min-width: 0; word-break: keep-all; overflow-wrap: break-word; }
+#choice-list { margin: 12px 0; }
 .lib-state { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; justify-self: end; padding: 4px 10px; border-radius: 999px; background: #eef3f1; color: var(--text-2); }
 .lib-state.ok { background: var(--mint-weak); color: var(--mint); }
 .lib-state.busy { background: var(--busy-weak); color: var(--busy); }
@@ -640,7 +641,7 @@ details[open] > summary + .rows { margin-top: 10px; }
 
 /* 모달이 열린 동안 배경 스크롤과 시트 끝의 스크롤 전파를 차단한다. */
 html:has(.sheet[open]) { overflow: hidden; }
-.sheet-body { overscroll-behavior: contain; max-height: 92dvh; }
+.sheet-body { overscroll-behavior: contain; max-height: min(92dvh, calc(100dvh - var(--sat) - 12px - var(--sab))); }
 .sheet h2:focus { outline: none; }
 .sheet .sheet-kicker { font-size: 0.875rem; }
 .sheet-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
@@ -1052,9 +1053,12 @@ details.mcard-lib:not([open]) { padding-bottom: 4px; }
 .pbadge[aria-expanded="true"] .pchev { transform: rotate(180deg); }
 .plibs[hidden] { display: none; }
 .plibs { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
-.plibs li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: #f6f8f7; }
-.plibs li .meta { grid-column: 1 / -1; }
-.plib-name { font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+/* 도서관 이름은 끊지 않는다. 상태 글이 길어 자리가 모자라면 상태가 다음 줄로 내려간다 */
+.plibs li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: #f6f8f7; }
+.plibs li .meta { flex: 1 0 100%; }
+.plibs .lib-state { word-break: keep-all; }
+.plibs .plib-book { display: block; padding: 0 10px; background: none; }
+.plib-name { font-weight: 600; word-break: keep-all; overflow-wrap: normal; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .pfav svg { width: 14px; height: 14px; fill: #ebbf53; stroke: #c89a2a; }
 .ppast { margin-top: 16px; }
 .ppast > summary, .ppast-week > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }

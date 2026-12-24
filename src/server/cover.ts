@@ -1,4 +1,5 @@
-import { key, coverQueries, sameTitle } from '../core/cover-title.ts';
+import { coverQueries } from '../core/cover-title.ts';
+import { focusedQueries, isSameBook } from '../core/same-book.ts';
 import { toIsbn13 } from '../core/urls.ts';
 import { detailBook, uiwangDetailUrl, type UiwangDetailRef, type UiwangCopy } from '../sources/uiwang.ts';
 import type { AnyangBook } from '../sources/anyang.ts';
@@ -25,15 +26,15 @@ async function detail(ref: UiwangDetailRef, regNo?: string) {
 }
 
 export async function resolveTitle(title: string, hints: CoverHints, search: (q: string) => Promise<AnyangBook[]>, copies: (q: string) => Promise<UiwangCopy[]>) {
-  const author = key(hints.author?.replace(/\s+(지음|저|글|옮김).*$/, '') ?? '');
-  const matches = (name: string, authors: string) => sameTitle(title, name) && (!author || !authors || key(authors).includes(author));
+  const want = { title, authors: hints.author ? [hints.author] : [] };
+  const matches = (name: string, authors: string) => isSameBook(want, { title: name, authors: [authors] });
   const uw = (isbn13: string | null, url?: string | null) => ({ isbn13, url: usable(url, hints) ? url! : null, source: '의왕시 도서관' });
   if (hints.detail) {
     const d = await detail(hints.detail).catch(() => null);
     if (d?.isbn13 || d?.cover) return uw(d.isbn13, d.cover);
   }
   let checked = 0;
-  for (const q of coverQueries(title).slice(0, 6)) {
+  for (const q of [...focusedQueries(want), ...coverQueries(title)].slice(0, 6)) {
     const [ay, ui] = await Promise.all([search(q).catch(() => []), copies(q).catch(() => [])]);
     const rows = ui.filter(c => (!c.kind || c.kind === '도서') && matches(c.title, c.authors));
     for (const c of rows) {

@@ -159,8 +159,8 @@ describe('신청은 한 번만', () => {
   });
 
   const PICKUP = 'anyang-small-56';
-  const reading = [1, 2].map((n) => ({ id: `r${n}`, title: `가짜 책 ${n}`, isbn13: `978000000000${n}`, week: '2026-12-21', order: n }));
-  const availability = async () => ({ advice: { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu'], message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'available', items: [{ ...copy, state: 'available', interloan: true }] }] }) as never;
+  const reading = [1, 2].map((n) => ({ id: `r${n}`, title: `가짜 책 ${n}`, isbn13: `978000000000${n}`, authors: ['김가짜'], week: '2026-12-21', order: n }));
+  const availability = async (q: { isbn: string; title: string }) => ({ book: { title: q.title, authors: ['김가짜 지음'], isbn13: q.isbn }, advice: { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu'], message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'available', items: [{ ...copy, state: 'available', interloan: true }] }] }) as never;
   const input = (a: LibraryAccount, sending?: { has: (k: string) => boolean; mark: (k: string) => void }) =>
     ({ today: '2026-12-22', accounts: [a], autoSettings: { [a.id]: { enabled: true, maxPerRun: 5, whenAllOnLoan: 'defer' } }, reading, pickupId: 'anyang-pyeongchon', savedPickupId: null, myLibraryIds: [], applyLog: [], rules: RULES, apiBase: '', sending }) as never;
 

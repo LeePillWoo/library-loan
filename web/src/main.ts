@@ -2,7 +2,7 @@ import { observeCovers } from './cover-loader.ts';
 import { greetSituations, greetingPool, pickGreeting, rememberGreeting, seoulParts, withName } from '../../src/core/greeting.ts';
 import { GREETINGS } from './greetings.ts';
 import { emptyShelf, shelfCovers } from './shelf.ts';
-import { bindBookTitles as bindBookTitleClicks, bookCover, bookRow, bookTitleBtn as bookTitleButton, coverLookup, type BookRowRef } from './book-row.ts';
+import { bindBookTitles as bindBookTitleClicks, bookCover, bookLine, bookRow, bookTitleBtn as bookTitleButton, coverLookup, type BookRowRef } from './book-row.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './avatar.ts';
 // 웹앱 진입점. 화면 6개(찾기·읽을 목록·내 서재·기록·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
@@ -59,7 +59,7 @@ import { libInfoSheetHtml, statusChip, statusLine } from './libinfo-ui.ts';
 import { walkInOptions } from '../../src/core/walkin.ts';
 import { walkInSheetHtml } from './walkin-ui.ts';
 import { cardOpen, closeCard, openCardLink, openMemberCards, type CardCtx, type CardLoad } from './membercard-ui.ts';
-import { openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
+import { candidateListHtml, isOtherEdition, libraryBook, openBookInfo, rememberAvailability, type BookInfoCtx, type BookRef } from './bookinfo.ts';
 import type { BookAction } from '../../src/core/bookinfo.ts';
 import { bindSchedule, scheduleHtml, type ScheduleCtx } from './schedule.ts';
 import { renderJournal } from './journal.ts';
@@ -68,6 +68,9 @@ import { bindReadTags, closeReadPick, openTagManager, readBadges, readingDoneCha
 import { bookInfoExtras } from './bookinfo.ts';
 import { seedLoanHistory } from '../../src/core/history.ts';
 import { openAnyangReserve, type AyReserveDeps } from './anyang-reserve-ui.ts';
+import { findBook } from './find-book.ts';
+import { repairLinks } from './repair-links.ts';
+import { compareAuthors, linkBroken, sameTitle, SIMILAR_TEXT } from '../../src/core/same-book.ts';
 import { sendAnyangReserve } from './anyang-reserve-client.ts';
 
 bindAvatars();
@@ -571,21 +574,27 @@ async function checkRoutine() {
   const out: RoutineRow[] = [];
   const s = repo.settings();
   const foundBooks = new Map<string, { isbn13: string | null; authors: string[] }>();
+  const none = (b: ReadingItem, text: string) => out.push({ itemId: b.id, title: b.title, isbn13: null, tone: 'none', text, uiwang: null });
   for (const b of booksForWeek(repo.readingList().filter((i) => !isPurpleItem(i)), day)) {
     try {
       let isbn = b.isbn13 ?? null;
       let authors = b.authors ?? [];
       if (!isbn) {
-        const found = (await api.search(b.title)).candidates.find((c) => c.isbn13);
-        isbn = found?.isbn13 ?? null;
-        authors = found?.authors ?? authors;
-        if (found) foundBooks.set(b.id, { isbn13: found.isbn13, authors: found.authors });
-      }
-      if (!isbn) {
-        out.push({ itemId: b.id, title: b.title, isbn13: null, tone: 'none', text: '책을 찾지 못했어요', uiwang: null });
-        continue;
+        // 확실히 같은 책만 붙인다 (첫 검색 결과를 그냥 쓰지 않는다)
+        const { book: found, similar } = await findBook(searchCandidates, b);
+        if (!found) {
+          none(b, similar.length ? SIMILAR_TEXT : '책을 찾지 못했어요');
+          continue;
+        }
+        isbn = found.isbn13!;
+        authors = found.authors;
+        foundBooks.set(b.id, { isbn13: isbn, authors });
       }
       const a = await api.availability({ isbn, title: b.title, authors, savedPickup: s.defaultPickupId, uiwang: hasUiwang() });
+      if (b.confirmedIsbn !== isbn && linkBroken({ title: b.title, authors }, a.book)) {
+        none(b, SIMILAR_TEXT);
+        continue;
+      }
       const line = routineLine(a.advice);
       const uw = a.uiwangChecked ? a.holdings.filter((h) => lib(h.libraryId)?.city === 'uiwang' && h.state === 'available') : [];
       out.push({
@@ -700,8 +709,8 @@ function callLabel(items: CopyRef[] | undefined): string {
 }
 
 /** 이 책이 읽을 목록(안 읽음)에 있으면 그 항목 */
-function readingItemFor(book: { title: string; isbn13: string | null }): ReadingItem | null {
-  return repo.readingList().find((i) => !i.done && ((book.isbn13 && (i.isbn13 === book.isbn13 || i.alternates?.includes(book.isbn13))) || titleKey(i.title) === titleKey(book.title))) ?? null;
+function readingItemFor(book: { title: string; isbn13: string | null; authors?: string[] }): ReadingItem | null {
+  return repo.readingList().find((i) => !i.done && ((book.isbn13 && (i.isbn13 === book.isbn13 || i.alternates?.includes(book.isbn13))) || (sameTitle(i.title, book.title) && compareAuthors(i.authors, book.authors) !== false))) ?? null;
 }
 
 function availabilityHtml(book: BookCandidate, a: Availability) {
@@ -738,7 +747,7 @@ function availabilityHtml(book: BookCandidate, a: Availability) {
       <div class="grow"><h2>${esc(book.title)}</h2>
         <p>${esc(book.authors.join(', '))}</p>
         ${pub ? `<p class="meta">${esc(pub)}</p>` : ''}
-        <p class="meta num">ISBN ${esc(a.isbn13)}</p>
+        <p class="meta num">ISBN ${esc(book.isbn13 ?? a.isbn13)}${isOtherEdition(a) ? ' <span class="tag">다른 판</span>' : ''}</p>
         <button class="link inline" data-act="book-info">책 소개 보기</button></div>
     </section>
     <p class="summary">${esc(summaryLine(a))}</p>
@@ -949,6 +958,8 @@ function bookTitleBtn(title: string): string {
   return bookTitleButton({ title }, esc, { cls: 'lib-name' });
 }
 
+const searchCandidates = async (q: string, src?: 'uiwang') => (await api.search(q, src)).candidates;
+
 function bookInfoCtx(withFull: boolean): BookInfoCtx {
   return {
     esc,
@@ -959,7 +970,8 @@ function bookInfoCtx(withFull: boolean): BookInfoCtx {
     myLibraryIds: () => repo.settings().myLibraryIds,
     openSheet,
     toast,
-    search: async (q) => (await api.search(q)).candidates,
+    search: searchCandidates,
+    confirmed: (isbn) => repo.readingList().some((i) => i.confirmedIsbn === isbn),
     availability: (b) =>
       api.availability({ isbn: b.isbn13!, title: b.title, authors: b.authors, savedPickup: repo.settings().defaultPickupId, uiwang: hasUiwang() }),
     readingItemFor,
@@ -1299,7 +1311,7 @@ function renderUwSheet() {
         <p class="meta">1인 ${UW_RESERVE_RULES.max}권 · 한 권에 ${UW_RESERVE_RULES.perBook}명까지 · 도착 문자를 받고 ${UW_RESERVE_RULES.keepOpenDays}일(개관일) 안에 안 빌리면 취소되고, 안 찾아가면 14일 동안 예약을 못 해요</p>`;
   const label = st.kind === 'unmanned' ? `무인예약대출 신청 · ${m?.short ?? name} 기기` : `예약 신청 · ${name}`;
   openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">의왕 ${esc(name)}</p><h2>${kindWord} 신청</h2></div></div>
-    <p><b>${esc(book.title)}</b></p>
+    <p>${bookLine(book, esc)}</p>
     ${accs.length > 1 ? `<div class="chips" role="radiogroup" aria-label="누구 계정으로">${accs.map((x) => `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-uw-acc="${x.id}">${avatar(x.id,x.nickname)}${esc(x.nickname)}</button>`).join('')}</div>` : `<p class="meta">계정 ${avatar(acc.id,acc.nickname)}${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`}
     ${rows}
     ${block || suspended ? `<p class="warn-line">${esc((block ?? suspended)!)}</p>` : ''}
@@ -1404,7 +1416,7 @@ function renderConfirm() {
         : '';
   const rows: Array<[string, string]> = [
     ['계정', `${acc?avatar(acc.id,acc.nickname):""}<select id="confirm-account" aria-label="계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
-    ['책', `<b>${esc(book.title)}</b><span class="meta num">ISBN ${esc(a.isbn13)}</span>`],
+    ['책', `${bookLine(book, esc)}<span class="meta num">ISBN ${esc(book.isbn13 ?? a.isbn13)}</span>`],
     [c.kind === 'interloan' ? '책 있는 곳' : '예약할 곳', `<b>${esc(libName(c.libraryId))}</b>${copy ? `<span class="meta">${copy.callNo ? `<span class="spine">${esc(copy.callNo)}</span> ` : ''}<span class="num">${esc(copy.regNo)}</span></span>` : '<span class="warn-line">이 도서관 책의 등록번호를 못 찾았어요</span>'}`],
   ];
   if (c.kind === 'interloan') rows.push(['받는 곳', `<b>${esc(libName(a.pickupId))}</b><span class="meta">${esc(arrivalText(today(), lib(a.pickupId)))}</span>`]);
@@ -1620,9 +1632,15 @@ async function choose(b: BookCandidate) {
       savedPickup: repo.settings().defaultPickupId,
       uiwang: hasUiwang(),
     });
-    // 검색 결과에 없던 표지·출판사는 그대로 두고, 서버가 알려 준 제목으로 보강
-    if (!b.title && search.availability.title) b.title = search.availability.title;
-    rememberAvailability(search.availability);
+    const a = search.availability;
+    rememberAvailability(a);
+    if (linkBroken(b, a.book) && !repo.readingList().some((i) => i.confirmedIsbn === b.isbn13)) {
+      // 저장돼 있던 ISBN 이 다른 책의 것: 제목으로 다시 찾는다
+      toast(SIMILAR_TEXT);
+      return void doSearch(b.title);
+    }
+    // 화면·신청은 소장을 돌려준 도서관 책으로 (제목·저자·표지·청구기호가 한 책의 것)
+    search.chosen = libraryBook(b, a);
   } catch (e) {
     search.error = (e as Error).message;
   }
@@ -1705,7 +1723,7 @@ function renderReading(view: HTMLElement) {
     </div>
     ${(() => {
       const n = items.filter((i) => !i.done && i.needsChoice).length;
-      return n ? `<p class="warn-line">판을 골라야 하는 책이 ${n}권 있어요. 책을 눌러 골라 주세요 (고르기 전엔 자동 신청하지 않아요)</p>` : '';
+      return n ? `<p class="warn-line">확인할 책이 ${n}권 있어요. 책을 눌러 골라 주세요 (고르기 전엔 자동 신청하지 않아요)</p>` : '';
     })()}
     <form id="add-form" class="add-form">
       <input name="title" placeholder="책 제목" required autocomplete="off" aria-label="책 제목" />
@@ -1769,14 +1787,16 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
   }
   if (act === 'save') {
     const li = el.closest('[data-item]')!;
-    item.title = ($<HTMLInputElement>('input[name=title]', li).value || item.title).trim();
+    const title = ($<HTMLInputElement>('input[name=title]', li).value || item.title).trim();
+    if (title !== item.title) item.confirmedIsbn = null;
+    item.title = title;
     const w = $<HTMLInputElement>('input[name=week]', li).value;
     item.week = w ? weekStart(w) : null;
     item.memo = $<HTMLInputElement>('input[name=memo]', li).value.trim() || null;
     item.done = $<HTMLInputElement>('input[name=done]', li).checked;
     readingDoneChanged(repo, item, item.done);
     item.anyEdition = $<HTMLInputElement>('input[name=anyEdition]', li).checked || undefined;
-    if (item.anyEdition) item.needsChoice = null;
+    if (item.anyEdition && !isMismatch(item)) item.needsChoice = null;
     editingId = null;
   }
   if (act === 'choose') return editionChoiceSheet(item.id);
@@ -1859,19 +1879,27 @@ async function batchFromPhoto(input: HTMLInputElement | null, shared = false) {
   }
 }
 
+/** 붙어 있던 도서관 책이 다른 책일 수 있어 사람이 봐야 하는 항목 */
+const isMismatch = (i: ReadingItem) => !!i.needsChoice?.startsWith(SIMILAR_TEXT);
+
 /** 확인 필요 책: 최신판 기다리기 / 옛 판 / 판 상관없음 / 다시 찾기 */
 function editionChoiceSheet(id: string) {
   const item = repo.readingList().find((i) => i.id === id);
   if (!item) return;
-  const older = item.alternates?.[0];
-  openSheet(`<h2>${item.isbn13 ? '판 고르기' : '어느 책인지 고르기'}</h2><p><b>${esc(item.title || '(제목 없음)')}</b></p><p class="meta">${esc(item.needsChoice ?? '')}</p>
+  const mismatch = isMismatch(item);
+  const older = mismatch ? undefined : item.alternates?.[0];
+  openSheet(`<h2>${item.isbn13 && !mismatch ? '판 고르기' : '어느 책인지 고르기'}</h2><p><b>${esc(item.title || '(제목 없음)')}</b></p><p class="meta">${esc(item.needsChoice ?? '')}</p>
+    ${mismatch || !item.isbn13 ? '<div id="choice-list"><p class="meta" role="status">도서관에서 비슷한 책을 찾는 중이에요</p></div>' : ''}
     <div class="stack">
-      ${item.isbn13 ? '<button class="btn" data-ec="wait">최신판 기다리기</button>' : ''}
+      ${mismatch && item.isbn13 ? '<button class="btn" data-ec="right">지금 붙어 있는 책이 맞아요</button>' : ''}
+      ${item.isbn13 && !mismatch ? '<button class="btn" data-ec="wait">최신판 기다리기</button>' : ''}
       ${older ? '<button class="btn" data-ec="older">옛 판 빌리기</button>' : ''}
-      <button class="btn" data-ec="any">판 상관없음 (대출가능한 판 아무거나)</button>
+      ${mismatch ? '' : '<button class="btn" data-ec="any">판 상관없음 (대출가능한 판 아무거나)</button>'}
       <button class="btn ghost" data-ec="find">다시 찾아서 고르기</button>
     </div>
     <div class="sheet-actions"><button class="btn danger" data-ec="delete">지우기</button><button class="btn" data-ec="edit">고치기</button><button class="btn" data-sheet="close">닫기</button></div>`);
+  const choices = document.getElementById('choice-list');
+  if (choices) void fillChoices(choices, item);
   $('#sheet').querySelectorAll<HTMLElement>('[data-ec]').forEach((el) => {
     el.onclick = async () => {
       const items = repo.readingList();
@@ -1895,12 +1923,37 @@ function editionChoiceSheet(id: string) {
       if (act === 'older' && older) {
         it.alternates = [it.isbn13, ...(it.alternates ?? []).slice(1)].filter((x): x is string => !!x);
         it.isbn13 = older;
+        it.confirmedIsbn = older;
       }
+      if (act === 'right') it.confirmedIsbn = it.isbn13;
       if (act === 'any') it.anyEdition = true;
       it.needsChoice = null;
       repo.saveReadingList(items);
       closeSheet();
       render();
+    };
+  });
+}
+
+/** 후보(표지·제목·저자)를 보여 주고, 고르면 그 책의 ISBN 을 붙인다. 적어 둔 제목·주차·메모는 그대로 */
+async function fillChoices(box: HTMLElement, item: ReadingItem) {
+  let list: BookCandidate[] = [];
+  try {
+    const r = await findBook(searchCandidates, { title: item.title, authors: item.authors });
+    list = r.book ? [r.book, ...r.similar] : r.similar;
+  } catch (e) {
+    if (box.isConnected) box.innerHTML = `<p class="note error">${esc((e as Error).message)}</p>`;
+    return;
+  }
+  if (!box.isConnected) return;
+  box.innerHTML = list.length ? candidateListHtml(list, esc, 'choice') : '<p class="meta">안양·의왕 도서관에서 비슷한 책을 찾지 못했어요</p>';
+  box.querySelectorAll<HTMLElement>('[data-choice]').forEach((el) => {
+    el.onclick = () => {
+      const c = list[Number(el.dataset.choice)]!;
+      repo.saveReadingList(repo.readingList().map((i) => (i.id === item.id ? { ...i, isbn13: c.isbn13, confirmedIsbn: c.isbn13, authors: c.authors, publisher: c.publisher, cover: c.thumbnail, alternates: undefined, needsChoice: null, recheck: null } : i)));
+      closeSheet();
+      render();
+      toast('이 책으로 정했어요');
     };
   });
 }
@@ -2541,7 +2594,7 @@ function openTarget(target: string) {
   else if (kind === 'book') {
     // 알림의 책 이력: 한 권이면 바로, 여러 권이면 고르기
     const titles = arg.split('|').filter(Boolean);
-    const itemOf = (t: string) => repo.readingList().find((i) => titleKey(i.title) === titleKey(t)) ?? ({ id: '', title: t, order: 0 } as ReadingItem);
+    const itemOf = (t: string) => repo.readingList().find((i) => sameTitle(i.title, t)) ?? ({ id: '', title: t, order: 0 } as ReadingItem);
     if (titles.length === 1) timelineSheet(itemOf(titles[0]!));
     else if (titles.length) {
       openSheet(`<h2>어느 책 이력을 볼까요</h2><div class="stack">${titles.map((t, i) => `<button class="btn" data-bt="${i}">${esc(t)}</button>`).join('')}</div><div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
@@ -3861,6 +3914,9 @@ later(200, () => void loadConfig(false).then(() => {
     void checkRoutine();
   }
 }));
+
+// 저장된 책 연결을 새 규칙으로 다시 본다 (퍼플은 업데이트 뒤 한 번, 읽을 목록은 하루 몇 권씩). 목록·읽음·기록은 지우지 않는다
+later(3000, () => void repairLinks(repo, api, { day: today(), pickup: currentPickupId(), onUpdate: render }).catch(() => {}));
 
 // 앱을 열 때 지금 계정의 로그인을 미리 확인 (마지막 확인이 20분보다 오래됐으면). 풀렸으면 묻지 않고 다시 로그인
 if (isNative()) {

@@ -9,6 +9,7 @@ import type { BookCandidate } from '../../src/core/types.ts';
 import { ANYANG_RESERVE_NOTES, reserveAccountRows, reserveCopyOf, reserveFailHelp, type ReserveResult } from '../../src/sources/anyang-reserve.ts';
 import type { Availability } from './api.ts';
 import type { SessionExpired } from './library.ts';
+import { bookLine } from './book-row.ts';
 import { mascot } from './mascot.ts';
 
 export interface AyReserveDeps {
@@ -122,7 +123,7 @@ function render() {
   const due = copy?.dueDate ?? h?.earliestDue ?? null;
   const canSend = !s.busy && !blocks.length && (!!copy || !h?.items?.length);
   d.openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">안양 ${esc(name)}</p><h2>대출예약 신청</h2></div></div>
-    <p><b>${esc(s.book.title)}</b></p>
+    <p>${bookLine(s.book, esc)}</p>
     ${accs.length > 1 ? '<p class="meta">누구 이름으로 예약할까요?</p>' : ''}
     ${chips}
     <dl class="confirm">

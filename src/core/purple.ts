@@ -16,6 +16,8 @@ export interface PurpleHolding {
   /** 대출중이면 가장 빠른 반납예정일 */
   due: string | null;
   callNos: string[];
+  /** 고른 책과 ISBN 이 다른 판의 소장 */
+  otherEdition?: boolean;
 }
 
 export interface PurpleEntry {
