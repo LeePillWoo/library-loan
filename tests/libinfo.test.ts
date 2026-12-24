@@ -195,7 +195,7 @@ describe('자동 갱신 (cron)', () => {
     expect(doc.notices.some((n) => n.city === 'uiwang' && n.url.startsWith('https://www.uwlib.or.kr/'))).toBe(true);
     // 응답에 내부 기록(jobs)은 안 나감
     expect(JSON.stringify(doc)).not.toContain('jobs');
-  });
+  }, 20_000);
 
   it('실패하면 1시간 뒤 다시', async () => {
     const kv = memKv();

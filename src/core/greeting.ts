@@ -30,6 +30,9 @@ export function seoulParts(d: Date = new Date()): { date: string; hour: number; 
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, weekday: WD[p.weekday ?? ''] ?? d.getDay() };
 }
 
+/** 한국 날짜의 낮 12시. 서버(Workers)는 UTC 라 한국 오전 9시 전엔 '오늘'이 하루 늦다 → 날짜로 판단하는 곳에 이걸 넘긴다 */
+export const seoulNoon = (d: Date = new Date()) => new Date(`${seoulParts(d).date}T12:00:00`);
+
 /** 한국 시간의 시(0~23) */
 export const seoulHour = (d: Date = new Date()) => seoulParts(d).hour;
 
