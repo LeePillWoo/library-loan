@@ -71,9 +71,29 @@ export const isNative = () => Capacitor.isNativePlatform();
 
 /** 네이티브 HTTP 한 번 (앱: CapacitorHttp, 백그라운드 자동 신청: 자바 쪽 AutoHost) */
 type NativeRequest = (o: { url: string; method: 'GET' | 'POST'; headers: Record<string, string>; data?: Record<string, string> }) => Promise<{ status: number; url: string; body: string }>;
+/**
+ * 의왕 서버는 이동할 주소를 http:// 로 준다. 폰의 HTTP 는 https → http 이동을 따라가지 않아 302 와 빈 화면만 남는다
+ * → 같은 주소를 https 로 이어서 연다 (도서관 주소만, 브라우저처럼 GET 으로). 이을 것이 없으면 null
+ */
+export function secureRedirect(status: number, location: string | null | undefined, current: string): string | null {
+  if (status < 300 || status >= 400 || status === 304 || !location) return null;
+  const next = new URL(location, current);
+  if (next.protocol === 'http:') next.protocol = 'https:';
+  return isLibraryHost(next.href) ? uwCanonical(next.href) : null;
+}
+/** 의왕 세션 쿠키는 www 에만 있다: www 없는 주소도 www 로 */
+const uwCanonical = (url: string) => url.replace(/^https:\/\/uwlib\.or\.kr(?=[/?#]|$)/, UW_HOST);
 let nativeRequest: NativeRequest = async (o) => {
-  const r = await CapacitorHttp.request({ ...o, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
-  return { status: r.status, url: r.url ?? o.url, body: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '') };
+  let req: Parameters<NativeRequest>[0] = o;
+  for (let hop = 0; ; hop++) {
+    const r = await CapacitorHttp.request({ ...req, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+    const url = r.url ?? req.url;
+    const location = Object.entries(r.headers ?? {}).find(([k]) => k.toLowerCase() === 'location')?.[1];
+    const next = hop < 5 ? secureRedirect(r.status, location, url) : null;
+    if (!next) return { status: r.status, url, body: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? '') };
+    const { 'Content-Type': _, ...headers } = req.headers;
+    req = { url: next, method: 'GET', headers };
+  }
 };
 
 /** 백그라운드 자동 신청(화면 없는 WebView)에서 플러그인 대신 쓸 것을 끼운다 */
@@ -216,7 +236,7 @@ const stepName = (s: string) => STEP_NAMES[s] ?? (s.startsWith('mypage:') ? `세
 
 /** 도서관 서버가 오류 화면을 주면 '로그인 풀림'으로 보지 않고 사이트 문제로 멈춘다 (비밀번호를 괜히 다시 보내지 않게) */
 function siteUp(r: LibResponse): LibResponse {
-  if (r.status < 500) return r;
+  if (r.status < 400) return r;
   debugDecision(`도서관 서버 오류 ${r.status} (로그인 문제 아님)`);
   throw new Error(`도서관 홈페이지에 문제가 있어요 (HTTP ${r.status})`);
 }
@@ -224,6 +244,7 @@ function siteUp(r: LibResponse): LibResponse {
 /** structureOnly: 디버그 기록에 응답 문구를 남기지 않는다 (안양 대출예약 결과: 구조만, anyang-reserve-client.ts) */
 export async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: Record<string, string>; referer?: string; ajax?: boolean; step?: string; structureOnly?: boolean } = {}): Promise<LibResponse> {
   await politeGap();
+  url = uwCanonical(url);
   // 앱 안 브라우저(로그인한 곳)와 같은 브라우저 이름으로 보낸다. 세션을 브라우저 이름에 묶는 사이트가 있다
   const headers: Record<string, string> = { 'Accept-Language': 'ko-KR,ko;q=0.9', 'User-Agent': navigator.userAgent };
   if (opts.referer) headers.Referer = opts.referer;
@@ -356,6 +377,8 @@ export async function openPlainInApp(url: string): Promise<void> {
   await InAppBrowser.openInWebView({ url, options: WEBVIEW_OPTIONS });
   await closed;
   InAppBrowser.removeAllListeners();
+  // 그 화면이 쿠키를 바꿨을 수 있다(손님 세션, 직접 로그인) → 다음 요청 때 계정 쿠키를 다시 심는다
+  resetActive();
   debugNote({ step: '앱 안 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['닫음'] });
 }
 
@@ -364,13 +387,26 @@ export async function openPopupInApp(account: LibraryAccount, url: string) {
   await openInApp(account, url);
 }
 
+/** 로그인해야 보이는 화면: 내 서재, 신청 팝업 */
+const NEEDS_LOGIN_PAGE = /\/mypage\/|ApplyPop\.do/;
+
 /**
  * 도서관 화면을 앱 안 브라우저로 연다 (닫힐 때까지 기다림).
  * 열기 직전에 그 계정 쿠키를 심고, 열린 화면이 로그인 화면으로 넘어가면 닫고 자동 재로그인 뒤 한 번 다시 연다.
  */
 async function openInAppNow(account: LibraryAccount, url: string, retried = false): Promise<void> {
   const site = siteOf(account);
+  url = uwCanonical(url);
   if (!url.startsWith(`${libHost(site)}/`)) throw new Error(site === 'uiwang' ? '의왕시 도서관 주소만 열어요' : '안양시 도서관 주소만 열어요');
+  // 로그인해야 보이는 화면은 열기 전에 로그인을 확인한다 ('로그인 후 이용' 알림창을 사용자가 닫지 않아도 되게)
+  if (!retried && NEEDS_LOGIN_PAGE.test(url)) {
+    try {
+      await withSessionNow(account, () => checkSessionNow(account));
+    } catch (e) {
+      if (e instanceof SessionExpired) throw e;
+      debugDecision('열기 전 로그인 확인을 못 함 → 그대로 연다');
+    }
+  }
   await activate(account, true);
   if (!(await hasLibSession(site))) debugDecision('앱 안 화면 열기: 보관된 도서관 세션 쿠키 없음');
   let bounced = false;
@@ -587,9 +623,10 @@ async function reloginNow(account: LibraryAccount): Promise<string | null> {
   }
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise((r) => setTimeout(r, 1000 * 2 ** (i - 1)));
-    // 처음엔 통합로그인 쿠키가 남아 있도록 보관함 쿠키를 그대로 올린 채 들어가고,
+    // 안양: 처음엔 통합로그인 쿠키가 남아 있도록 보관함 쿠키를 그대로 올린 채 들어가고,
     // 안 되면 끊긴 옛 쿠키가 방해했을 수 있으니 쿠키를 비우고 새로 로그인한다
-    if (i === 0) await activate(account, true);
+    // 의왕: 통합로그인이 없어 옛 쿠키가 도움이 안 된다 → 처음부터 비우고
+    if (i === 0 && siteOf(account) === 'anyang') await activate(account, true);
     else {
       await SessionCookies.clear();
       activeId = null;
@@ -993,6 +1030,7 @@ async function uwRows(account: LibraryAccount, ref: UwRef): Promise<UwRow[]> {
   const r = await http(UW_PAGES.collection, { method: 'POST', data: collectionForm(ref), referer: UW_PAGES.search, ajax: true, step: '의왕 권별 표' });
   siteUp(r);
   const rows = parseUiwangCollection(r.body);
+  if (!rows.length && loginEvidence(r.body).state === 'out') throw new SessionExpired();
   keepText('의왕 권별 표 서비스 칸', rows.map((x) => `${x.manageCode} ${x.loanable ? '대출가능' : '대출중'} ${x.service.kind}${'fn' in x.service ? ` ${x.service.fn}` : ''}`).join('\n') || '(줄 없음)');
   if (collectionLoggedOut(rows)) {
     debugDecision('의왕 권별 표에 로그인 안내 버튼만 있음 → 로그인 풀림');

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
 import { accountsToRecheck, accountsToRevive, useSavedLogin, updateLoginNotice, versionChanged } from '../src/core/session.ts';
-import { shouldAutoRelogin, vaultKeys } from '../src/core/login-failure.ts';
+import { LOGIN_RULE, shouldAutoRelogin, vaultKeys } from '../src/core/login-failure.ts';
 
 const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/upgrade/v0.3.38-store.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 
@@ -156,7 +156,9 @@ describe('0.3.74(의왕 계정 있음) → 지금 판 업데이트', () => {
     repo.updateAccount('uw1', { loginProblem: { kind: 'password_change', at: '2026-12-19T06:00:00.000Z', url: null } });
     let uw = new Repo(store).accounts().find((a) => a.id === 'uw1')!;
     expect(uw).toMatchObject({ site: 'uiwang', autoLogin: true, loginProblem: { kind: 'password_change' } });
-    expect(shouldAutoRelogin(uw)).toBe(false);
+    // 예전 판이 적은 것(규칙 번호 없음)은 로그인은 된 채 받은 안내일 수 있어 한 번 더 해 본다. 지금 규칙으로 막힌 것은 멈춘다
+    expect(shouldAutoRelogin(uw)).toBe(true);
+    expect(shouldAutoRelogin({ ...uw, loginProblem: { ...uw.loginProblem!, rule: LOGIN_RULE } })).toBe(false);
     repo.updateAccount('uw1', { loginProblem: null, sessionState: 'ok' });
     uw = new Repo(store).accounts().find((a) => a.id === 'uw1')!;
     expect(uw).toMatchObject({ site: 'uiwang', autoLogin: true, sessionState: 'ok', loginProblem: null });

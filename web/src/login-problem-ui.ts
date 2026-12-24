@@ -2,7 +2,7 @@
 // 그 계정에만 보인다. 누르면 그 계정 로그인 화면(아이디는 저장된 값으로 채움)으로,
 // 도서관이 비밀번호를 바꾸라고 하면 '비밀번호 바꾸기'로 그 화면을 앱 안 브라우저에서 열고, 닫으면 새 비밀번호를 다시 저장하게 한다.
 // 판단은 src/core/login-failure.ts, 화면 연결은 main.ts 가 여기 함수만 부른다.
-import { loginProblemText, passwordChangePage, type LoginProblem } from '../../src/core/login-failure.ts';
+import { loginProblemText, passwordChangePage, solvedOnSite, type LoginProblem } from '../../src/core/login-failure.ts';
 import type { LibraryAccount } from '../../src/core/account.ts';
 
 type Esc = (s: unknown) => string;
@@ -35,13 +35,13 @@ export function loginProblemBannerHtml(accounts: LibraryAccount[], esc: Esc): st
   return `<section class="login-problem" aria-live="polite">${list
     .map(({ account: a, problem: p }) => {
       const soft = a.sessionState !== 'expired' && p.kind === 'password_change';
-      const change = p.kind === 'consent' ? '약관 동의하러 가기' : p.kind === 'password_change' && (site(a) === 'anyang' || passwordChangePage(site(a), p.url)) ? '비밀번호 바꾸기' : null;
+      const change = p.kind === 'consent' ? '약관 동의하러 가기' : p.kind === 'dormant' ? '휴면 풀러 가기' : p.kind === 'password_change' && (site(a) === 'anyang' || passwordChangePage(site(a), p.url)) ? '비밀번호 바꾸기' : null;
       const text = soft ? '도서관이 비밀번호를 바꾸라고 해요. 바꾼 뒤 앱에도 새 비밀번호를 넣어 주세요' : loginProblemText(p.kind);
       return `<div class="login-problem-item" data-lp-id="${esc(a.id)}">
         <p><b>${esc(a.nickname)}</b>${a.site === 'uiwang' ? ' <small class="chip-note">의왕</small>' : ''}<br>${esc(text)}</p>
         <div class="login-problem-actions">
-          ${change ? `<button class="btn${p.kind === 'consent' ? ' primary' : ''}" data-lp="change">${change}</button>` : ''}
-          ${soft ? '<button class="btn ghost" data-lp="dismiss">나중에</button>' : p.kind === 'consent' ? '' : '<button class="btn primary" data-lp="login">다시 로그인</button>'}
+          ${change ? `<button class="btn${solvedOnSite(p.kind) ? ' primary' : ''}" data-lp="change">${change}</button>` : ''}
+          ${soft ? '<button class="btn ghost" data-lp="dismiss">나중에</button>' : solvedOnSite(p.kind) ? '' : '<button class="btn primary" data-lp="login">다시 로그인</button>'}
         </div>
       </div>`;
     })
@@ -69,13 +69,15 @@ export function mountLoginProblemBanner(view: HTMLElement, accounts: LibraryAcco
 
 /** 비밀번호 바꾸기: 도서관 변경 화면을 앱 안에서 열고, 닫으면 새 비밀번호를 앱에 다시 저장하는 로그인 화면 */
 export async function changePassword(acc: LibraryAccount, h: LoginProblemHooks) {
-  const url = passwordChangePage(site(acc), acc.loginProblem?.url);
+  // 약관·휴면은 비밀번호 변경 화면이 아니라 도서관 로그인 화면에서 풀린다
+  const onSite = !!acc.loginProblem && solvedOnSite(acc.loginProblem.kind);
+  const url = onSite ? null : passwordChangePage(site(acc), acc.loginProblem?.url);
   try {
     await h.openChange(acc, url);
   } catch {
     /* 못 열면 로그인 화면으로 바로 */
   }
-  // 약관 동의는 비밀번호가 그대로라 저장된 정보로 다시 확인한다
-  if (acc.loginProblem?.kind === 'consent') h.recheck(acc.id);
+  // 약관·휴면은 비밀번호가 그대로라 저장된 정보로 다시 확인한다
+  if (onSite) h.recheck(acc.id);
   else h.retype(acc.id);
 }

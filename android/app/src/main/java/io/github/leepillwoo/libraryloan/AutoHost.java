@@ -109,6 +109,13 @@ final class AutoHost {
         }
     }
 
+    /** 도서관 서버가 이동할 주소를 http 로 주면(의왕) 같은 주소를 https 로 */
+    static URL secure(URL u) throws java.net.MalformedURLException {
+        if (!"http".equals(u.getProtocol()) || (u.getPort() != -1 && u.getPort() != 80)) return u;
+        URL https = new URL("https", u.getHost(), u.getFile());
+        return allowedUrl(https.toString()) ? https : u;
+    }
+
     private void reply(int id, JSONObject result) {
         if (closed) return;
         final String js = "window.__host&&window.__host(" + id + "," + result.toString() + ")";
@@ -197,7 +204,7 @@ final class AutoHost {
                         String loc = conn.getHeaderField("Location");
                         if (loc != null && !loc.isEmpty()) {
                             if (++hops > 10) return error("too_many_redirects");
-                            URL next = new URL(current, loc);
+                            URL next = secure(new URL(current, loc));
                             if (!allowedUrl(next.toString())) return error("blocked");
                             if (code == 303 || ((code == 301 || code == 302) && "POST".equals(method))) {
                                 method = "GET";
