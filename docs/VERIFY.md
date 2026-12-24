@@ -412,3 +412,15 @@ API 키를 받을 수 없어 도서관 홈페이지를 기본 소스로 쓰기�
 - 백그라운드 재로그인: HTTP 가 아니라 화면에 붙이지 않은 WebView(`AutoHost.login` → `LoginSession`, 앱 화면과 같은 코드). WorkManager 가 돌 때만 되고, 폰이 꺼졌거나 '강제 종료'한 앱에서는 안 돈다.
 - 신청은 보내기 직전 로그인을 확인하고 한 번만 보낸다. 보낸 뒤 응답을 못 받으면 같은 책은 하루 동안 또 보내지 않는다.
 - **실기기에서 확인 못 함**: 위 2번 물음이 주인 폰에서 실제로 떴는지, '확인' 뒤 로그인이 이어지는지, 백그라운드 WebView 로그인이 갤럭시에서 되는지. 디버그 기록의 '로그인' 줄과 '재로그인 기록'에 이유가 남는다.
+
+## 의왕 로그인·재로그인 따로 점검 (2026-12-24, 로그인 없이 공개 화면만)
+
+사이트에서 확인한 것
+- 세션 쿠키는 `JSESSIONID` 하나(`path=/; secure; SameSite=None; HttpOnly`, 만료 없음 = 브라우저 세션). `/intro`·`/jungang` 이 같은 쿠키를 쓴다. 안양의 `Path=/sso` 같은 빠짐은 없다. 쿠키는 `www.uwlib.or.kr` 과 `uwlib.or.kr` 에 따로 생긴다(Domain 없음) → 앱은 늘 www 로 맞춘다.
+- 로그아웃 상태의 대출현황·예약현황·대출이력·나의정보·비밀번호변경은 모두 HTTP 200 + `alert("로그인 후 이용이 가능합니다.")` + `redirectForm`. 리다이렉트가 아니다. 공개 화면 어디에도 '로그아웃' 글자가 없어 판정(`loginEvidence`)이 헷갈릴 일이 없다.
+- 서버가 이동시킬 때는 `Location: http://…` 를 준다(예: `/` → `http://www.uwlib.or.kr/intro/index.do`). 폰의 HTTP 는 https → http 를 따라가지 않고, 자동 로그인 창은 http 를 막는다 → 같은 주소를 https 로 연다(`secureRedirect`, `LoginSession.uiwangHttps`, `AutoHost.secure`). 로그인 성공 뒤의 이동도 이런 모양인지는 못 봤다(#46 의 '성공했는데 화면이 안 넘어감'과 들어맞는 추정).
+- 로그인 화면엔 보안문자·중복 로그인 물음이 없다. 공개 화면에서 비밀번호 변경 주기·휴면·세션 시간 안내도 찾지 못했다.
+
+못 본 것: 로그인 성공 뒤 이동 순서, 정기 변경·약관 재동의·휴면·잠금이 뜨는 모양과 문구, 세션이 유지되는 시간. 그래서 모르는 알림은 거절로 단정하지 않고 내 서재를 열어 로그인됐는지로 가른다(비밀번호는 다시 보내지 않음).
+
+테스트: `tests/uiwang-session.test.ts`(쿠키 저장소 하나 + 두 도서관 서버 흉내), `tests/native-redirect.test.ts`, `LoginSessionTest.java`. 자동 로그인 창의 화면 순서(`onUiwangPage`)는 폰에서만 확인된다.
