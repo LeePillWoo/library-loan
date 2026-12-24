@@ -1,6 +1,7 @@
 import { coverQueries } from '../core/cover-title.ts';
 import { resolveTitle, usable, type CoverHints } from './cover.ts';
 import { decideAdvice } from '../core/advice.ts';
+import { seoulNoon, seoulParts } from '../core/greeting.ts';
 import { aggregateCopies } from '../core/holdings.ts';
 import { PUBLIC_LIBRARIES, isTemporarilyClosed, libraryById } from '../core/libraries.ts';
 import { resolvePickup } from '../core/pickup.ts';
@@ -171,8 +172,8 @@ export async function checkAvailability(env: Env, q: AvailabilityQuery): Promise
     caveats.push('도서관 홈페이지 실시간 정보예요 (최대 10분 캐시). 신청 화면에서 한 번 더 확인하세요.');
   }
 
-  const pickupDecision = resolvePickup({ requestedId: q.pickupId, savedDefaultId: q.savedPickupId });
-  const advice = decideAdvice(holdings, pickupDecision.pickupId);
+  const pickupDecision = resolvePickup({ requestedId: q.pickupId, savedDefaultId: q.savedPickupId }, undefined, undefined, seoulNoon());
+  const advice = decideAdvice(holdings, pickupDecision.pickupId, undefined, seoulNoon());
   if (holdings.some((h) => h.state === 'unknown')) caveats.push('일부 도서관은 조회하지 못했어요.');
   return {
     isbn13,
@@ -201,24 +202,25 @@ function searchableLibraries(): Library[] {
 
 async function siteAvailability(isbn13: string, hint: { title: string | null; authors: string[] }, includeUiwang: boolean) {
   const caveats: string[] = [];
+  const today = seoulParts().date;
   let title = hint.title;
   let authors = hint.authors;
   let anyangHoldings: LibraryHolding[];
   try {
-    const hit = await holdingsCache.wrap(`a:${isbn13}`, async () => {
+    const hit = await holdingsCache.wrap(`a:${isbn13}|${hint.title ?? ''}|${today}`, async () => {
       const r = await anyangItems(isbn13);
       // 같은 ISBN 이 여러 서지로 나뉜 책(옛 10자리 ISBN 자료와 새 자료 등)은 소장을 합친다 (3개까지)
       const same = r.items.filter((i) => i.isbn13 === isbn13).slice(0, 3);
       let book = same[0] ?? r.items[0];
       if (!book && hint.title) {
         // 같은 책 다른 판: 제목으로 다시 찾는다
-        const r2 = await searchCache.wrap(`q:${hint.title}`, () => anyang.search(hint.title!.split(/\s:\s/)[0]!));
+        const r2 = await anyangItems(hint.title.split(/\s:\s/)[0]!);
         book = r2.items.find((i) => normTitle(i.title) === normTitle(hint.title!) && (!hint.authors[0] || i.authors.join(' ').includes(hint.authors[0])));
       }
       const books = same.length ? same : book ? [book] : [];
       const copies: Awaited<ReturnType<typeof anyang.holdings>> = [];
       for (const b of books) copies.push(...(await anyang.holdings(b)));
-      return { holdings: aggregateCopies(copies, 'anyang'), title: book?.title ?? null, authors: book?.authors ?? [] };
+      return { holdings: aggregateCopies(copies, 'anyang', undefined, today), title: book?.title ?? null, authors: book?.authors ?? [] };
     });
     anyangHoldings = hit.holdings;
     title ??= hit.title;
@@ -232,15 +234,15 @@ async function siteAvailability(isbn13: string, hint: { title: string | null; au
 
   const anyangAvailable = anyangHoldings.some((h) => {
     const l = libraryById(h.libraryId);
-    return h.state === 'available' && l && !isTemporarilyClosed(l);
+    return h.state === 'available' && l && !isTemporarilyClosed(l, seoulNoon());
   });
   let uiwangHoldings: LibraryHolding[] = [];
   let uiwangChecked = false;
   if ((includeUiwang || !anyangAvailable) && title) {
     try {
-      uiwangHoldings = await uiwangCache.wrap(`u:${isbn13}`, async () => {
+      uiwangHoldings = await uiwangCache.wrap(`u:${isbn13}|${title}|${authors[0] ?? ''}|${today}`, async () => {
         const r = await uiwang.search(title!);
-        return aggregateCopies(r.items.filter((c) => matchesBook(c, { title: title!, authors, isbn13 })), 'uiwang');
+        return aggregateCopies(r.items.filter((c) => matchesBook(c, { title: title!, authors, isbn13 })), 'uiwang', undefined, today);
       });
       uiwangChecked = true;
     } catch (e) {

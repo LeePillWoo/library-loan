@@ -155,7 +155,7 @@ function noticeJob(city: City, url: string, detail: (idx: string) => string): Jo
     url,
     apply(html, s) {
       const rows = parseNoticeList(html);
-      if (!rows.length && !/<tbody/.test(html)) throw new Error('공지 목록이 아니에요');
+      if (!rows.length && !/<tbody[\s\S]*?없습니다/.test(html)) throw new Error('공지 목록이 아니에요');
       s.notices[city] = rows
         .filter((r) => isClosureNotice(r.title))
         .slice(0, 8)

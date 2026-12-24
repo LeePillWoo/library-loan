@@ -149,8 +149,11 @@ export function uiwangClient(fetchFn: FetchFn = politeFetch) {
       const res = await fetchFn(uiwangSearchUrl(title));
       if (!res.ok) throw new Error(`의왕 도서관 검색 실패: HTTP ${res.status}`);
       const html = await res.text();
-      if (/자료 검색에 실패/.test(html.slice(0, 500))) return { total: 0, items: [] };
-      return parseUiwangSearch(html);
+      if (/자료 검색에 실패/.test(html.slice(0, 500))) throw new Error('의왕 홈페이지가 검색에 실패했어요');
+      const r = parseUiwangSearch(html);
+      // 오류 화면이나 바뀐 화면을 '0건 = 소장 없음'으로 보지 않는다 (진짜 0건에도 '총 0 건'은 있음)
+      if (!/총\s*<strong class="highlight">\d+<\/strong>\s*건/.test(html) || (r.total > 0 && !r.items.length)) throw new Error('의왕 검색 화면을 읽지 못했어요');
+      return r;
     },
     async intro(ref: UiwangDetailRef) {
       const res = await fetchFn(uiwangDetailUrl(ref));
