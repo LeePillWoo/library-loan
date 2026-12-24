@@ -346,12 +346,13 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
         const result = await guarded(day, () => runWeekly(input, (q) => api.availability(q), ready));
         saveAutoRun(repo, { ...result, week: `${result.week}:recheck` }, { moveItems: false, holdings: result.holdings });
         keepLoginNotices(result, day);
-        notes.push(noticeForRun(result, repo.accounts(), input.pickupId, day, `recheck:${day}:${ready.map((r) => r.title).sort().join(',')}`.slice(0, 300)));
+        // 뒤에 남은 확인을 기다리지 않고 바로 (그 사이 끊겨도 결과는 알린다)
+        post([noticeForRun(result, repo.accounts(), input.pickupId, day, `recheck:${day}:${ready.map((r) => r.title).sort().join(',')}`.slice(0, 300))]);
         done = new Set(result.rows.filter((r) => r.done === 'applied' || r.done === 'unmanned').map((r) => r.itemId));
       } catch (e) {
         const n = runErrorNotice(day, String((e as Error)?.message ?? e));
         saveFailedRun(repo, day, n.title);
-        notes.push(n);
+        post([n]);
       }
     }
     const now: { title: string; libraries: string[] }[] = [];
