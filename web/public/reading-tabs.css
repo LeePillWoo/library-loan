@@ -25,7 +25,8 @@
 #ac-panel .pbook .bbadges .tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .psim-orig-text .bbadges .tag { padding: 1px 5px; font-size: .6875rem; background: #f1edfc; color: #63488c; }
 .seg.reading-sub { margin: 16px auto 12px; max-width: 22rem; padding: 3px; }
-.seg.reading-sub a { min-height: 36px; font-size: .875rem; }
+.seg.reading-sub a { position: relative; min-height: 36px; font-size: .875rem; }
+.seg.reading-sub a::before { content: ''; position: absolute; inset: -4px 0; } /* 누르는 곳은 44px */
 
 /* 텍스트로 보기 팝업 */
 .tp-text { margin: 12px 0 4px; padding: 12px 14px; max-height: 52vh; overflow: auto; background: #f4faf7; border: 1px solid var(--line); border-radius: 14px; font: .9375rem/1.6 system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }

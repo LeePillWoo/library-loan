@@ -1,4 +1,4 @@
-﻿import { titleKey } from '../../src/core/account.ts';
+import { titleKey } from '../../src/core/account.ts';
 import type { HistoryEntry } from '../../src/core/history.ts';
 import { findMark } from '../../src/core/read-tags.ts';
 import { bookRow, coverLookup, type BookRowRef } from './book-row.ts';

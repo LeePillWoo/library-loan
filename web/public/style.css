@@ -164,7 +164,8 @@ input:not([type='checkbox']), select {
 button.fig { border: 0; cursor: pointer; }
 button.fig:active { transform: scale(.98); }
 [data-shelf] { scroll-margin-top: 4rem; }
-.notice-dismiss { float: right; border: 0; background: transparent; color: var(--muted); font-size: 1.25rem; width: 40px; height: 40px; cursor: pointer; }
+.notice-dismiss { position: relative; float: right; border: 0; background: transparent; color: var(--muted); font-size: 1.25rem; width: 40px; height: 40px; cursor: pointer; }
+.notice-dismiss::before { content: ''; position: absolute; inset: -2px; } /* 누르는 곳은 44px */
 .fig { border-radius: 18px; padding: 14px 4px; display: grid; gap: 3px; text-align: center; align-content: start; }
 .fig b { font-weight: 750; letter-spacing: -0.04em; font-size: 2.125rem; line-height: 1.1; }
 .fig b small { font-size: 1rem; font-weight: 600; letter-spacing: 0; }

@@ -187,11 +187,6 @@ async function printThisWeek() {
   await printBooks(doc, `퍼플 ${md(week)} 주 추천 도서`);
 }
 
-/** 알림(퍼플 이번 주 추천)을 눌러 열었을 때 */
-export function openPurple() {
-  location.hash = '#reading';
-}
-
 let saving = false;
 /** 퍼플 계정 추가·설정 시트 (로그인 관리 화면에서도 연다) */
 export async function accountSheet(id: string | null) {

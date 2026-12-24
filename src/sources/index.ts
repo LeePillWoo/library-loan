@@ -9,14 +9,14 @@ export interface Env {
   MOCK?: string;
   /** "data4library" 면 소장 확인을 정보나루로 (키 필요). 기본은 도서관 홈페이지 실시간 */
   HOLDINGS_SOURCE?: string;
-  /** 쉼표로 구분한 허용 Origin (APK 감쌀 때 capacitor://localhost 등). 비우면 * */
+  /** 쉼표로 구분한 허용 Origin (기본 앱 주소에 더함: app.ts DEFAULT_CORS_ORIGINS) */
   CORS_ORIGINS?: string;
   /** 도서관 정보 자동 갱신 저장소 (Workers KV 바인딩, Node 는 파일) */
   LIBINFO?: import('./libinfo-refresh.ts').KvLike;
 }
 
 export interface BookSearch {
-  name: 'kakao' | 'data4library' | 'site' | 'mock';
+  name: 'kakao' | 'site' | 'mock';
   search(query: string): Promise<BookCandidate[]>;
 }
 
@@ -70,39 +70,8 @@ export function fromKakao(d: KakaoDoc): BookCandidate {
 }
 
 // ---------- 도서관 정보나루 ----------
-// https://www.data4library.kr/apiUtilization  (srchBooks, bookExist, libSrch)
+// https://www.data4library.kr/apiUtilization  (bookExist, libSrch)
 export const DATA4LIBRARY_BASE = 'http://data4library.kr/api';
-
-export function data4librarySearch(authKey: string, fetchFn: FetchFn = fetch): BookSearch {
-  return {
-    name: 'data4library',
-    async search(query) {
-      const params = new URLSearchParams({ authKey, keyword: query, pageSize: '10', format: 'json' });
-      const res = await fetchFn(`${DATA4LIBRARY_BASE}/srchBooks?${params}`);
-      if (!res.ok) throw new Error(`정보나루 srchBooks 실패: HTTP ${res.status}`);
-      const json = (await res.json()) as { response: { docs?: Array<{ doc: D4lDoc }>; error?: string } };
-      if (json.response.error) throw new Error(`정보나루 오류: ${json.response.error}`);
-      return (json.response.docs ?? []).map(({ doc }) => ({
-        title: doc.bookname,
-        authors: doc.authors ? [doc.authors] : [],
-        publisher: doc.publisher || null,
-        isbn13: doc.isbn13 || null,
-        isbn10: null,
-        thumbnail: doc.bookImageURL || null,
-        year: doc.publication_year || null,
-      }));
-    },
-  };
-}
-
-interface D4lDoc {
-  bookname: string;
-  authors: string;
-  publisher: string;
-  isbn13: string;
-  bookImageURL: string;
-  publication_year: string;
-}
 
 export function data4libraryHoldings(authKey: string, fetchFn: FetchFn = fetch): HoldingLookup {
   return {

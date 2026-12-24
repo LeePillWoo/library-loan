@@ -2,7 +2,7 @@
   "name": "library-loan",
   "version": "0.1.0",
   "private": true,
-  "description": "안양·의왕 도서관 상호대차 도우미 (조회 전용, 신청은 사용자가 직접)",
+  "description": "안양·의왕 도서관 상호대차 도우미 (서버는 조회만, 신청은 앱에서 사용자가 직접)",
   "type": "module",
   "scripts": {
     "build:web": "node scripts/build-web.mjs",

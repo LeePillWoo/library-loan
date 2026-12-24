@@ -42,8 +42,6 @@ export interface LibInfoDoc {
   notices: LibNotice[];
 }
 
-export const EMPTY_LIBINFO: LibInfoDoc = { at: null, libs: {}, notices: [] };
-
 // ---------- 운영 시간 ----------
 
 /** 분 단위 [여는 시각, 닫는 시각] */
