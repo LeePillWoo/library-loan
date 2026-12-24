@@ -56,7 +56,7 @@ export function parseBookList(text: string): ListEntry[] {
       author = author?.replace(/\s*(지음|저|글|옮김|역|외)\s*$/g, '').trim() || null;
       entry = { raw: rawLine.trim(), isbn13: null, title: title.trim(), author };
     }
-    const key = entry.isbn13 ?? `${baseTitle(entry.title ?? '')}|${entry.author ?? ''}`;
+    const key = entry.isbn13 ?? `${baseTitle((entry.title ?? '').replace(/\s[:=]\s/g, ' '))}|${entry.author ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(entry);

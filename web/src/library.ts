@@ -9,7 +9,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { describePage, diagnosticText, type PageShape } from '../../src/sources/diagnose.ts';
 import { text } from '../../src/sources/html.ts';
 import { DefaultAndroidWebViewOptions, DefaultWebViewOptions, InAppBrowser } from '@capacitor/inappbrowser';
-import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
+import { keepUnreadable, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
 import {
   ANYANG_HOST,
   ANYANG_MYPAGE,
@@ -1151,7 +1151,7 @@ export function openPasswordChangeInApp(account: LibraryAccount, url: string): P
 }
 
 // ---------- 한 번에 한 계정 (쿠키 저장소가 하나라 안양·의왕·가족 계정이 겹치면 서로 로그인을 끊는다) ----------
-export const readMyLibrary = (account: LibraryAccount, todayIso: string) => withAccountLease(account.id, () => readMyLibraryNow(account, todayIso));
+export const readMyLibrary = (account: LibraryAccount, todayIso: string) => withAccountLease(account.id, async () => ({ status: keepUnreadable(account.status, (await readMyLibraryNow(account, todayIso)).status) }));
 export const readMemberCard = (account: LibraryAccount) => withAccountLease(account.id, () => readMemberCardNow(account));
 export const readLoanHistory = (account: LibraryAccount) => withAccountLease(account.id, () => readLoanHistoryNow(account));
 export const prepareApply = (account: LibraryAccount, kind: 'interloan' | 'reservation', copy: { bookKey: string; regNo: string }, pickupName: string | null) =>

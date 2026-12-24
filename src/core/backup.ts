@@ -1,9 +1,9 @@
 // 백업·가족 공유 파일 (순수 함수). 로그인 정보(계정·세션·비밀번호)와 신청 기록은 넣지 않는다.
-// 합치기: 내 설정은 그대로 두고 없는 책·기록만 더한다. 덮어쓰기: 파일 내용으로 바꾼다.
+// 합치기: 내 설정은 그대로 두고 없는 책·기록만 더한다(같은 책인지 확실하지 않으면 둘 다 남김). 덮어쓰기: 파일 내용으로 바꾼다.
 import type { LoanRecord } from './quota.ts';
 import type { ReadingItem } from './schedule.ts';
 import type { WatchItem } from './notify.ts';
-import { titleKey } from './account.ts';
+import { sameTitle, surelySame, titleIndexKeys } from './same-book.ts';
 import { mergeReads, parseReads, type ReadStore } from './read-tags.ts';
 
 export const BACKUP_APP = 'library-loan';
@@ -65,19 +65,72 @@ export function parseBackup(text: string): BackupData {
   return {
     settings,
     reading: arr<ReadingItem>(o.reading, (x) => typeof x.id === 'string' && typeof x.title === 'string'),
-    records: arr<LoanRecord>(o.records, (x) => typeof x.title === 'string'),
+    records: arr<LoanRecord>(o.records, (x) => typeof x.title === 'string').map((r) => (r.id ? r : { ...r, id: `b-${r.kind}-${r.libraryId}-${r.requestedAt}-${r.title}` })),
     watch: arr<WatchItem>(o.watch, (x) => typeof x.isbn13 === 'string' && typeof x.title === 'string'),
     history: o.history && typeof o.history === 'object' ? stripSecrets(o.history as BackupData['history']) : null,
     reads: parseReads(o.reads),
   };
 }
 
-const bookKey = (b: { isbn13?: string | null; title: string }) => b.isbn13 || `t:${titleKey(b.title)}`;
+/**
+ * 읽을 목록 합치기. 확실히 같은 책(same-book.ts surelySame)만 한 번 두고, 조금이라도 모르면 둘 다 남긴다.
+ * 2주 연속 책의 둘째 주 항목은 첫 주 항목을 따라간다(첫 주를 더했을 때만 같이 더함).
+ */
+function mergeReading(mine: ReadingItem[], theirs: ReadingItem[]): { list: ReadingItem[]; added: number } {
+  const list = [...mine];
+  const ids = new Set(mine.map((r) => r.id));
+  // 제목·ISBN·id 가 겹칠 수 있는 것끼리만 견준다
+  const near = new Map<string, ReadingItem[]>();
+  const keys = (r: ReadingItem) => [`id:${r.id}`, ...(r.isbn13 ? [`i:${r.isbn13}`] : []), ...titleIndexKeys(r.title).map((k) => `t:${k}`)];
+  const index = (r: ReadingItem) => keys(r).forEach((k) => near.set(k, [...(near.get(k) ?? []), r]));
+  mine.forEach(index);
+  // 같은 폰에서 만든 같은 항목은 그 뒤 제목을 조금 고쳤어도 하나
+  const same = (a: ReadingItem, b: ReadingItem) => surelySame(a, b) || (a.id === b.id && sameTitle(a.title, b.title));
+  const fileIds = new Set(theirs.map((r) => r.id));
+  const isSecond = (r: ReadingItem) => r.pair?.part === 2 && r.pair.otherId !== r.id && fileIds.has(r.pair.otherId);
+  const newIds = new Map<string, string>();
+  const add = (r: ReadingItem) => {
+    let id = r.id;
+    while (ids.has(id)) id += '-b';
+    ids.add(id);
+    newIds.set(r.id, id);
+  };
+  const picked = new Set<ReadingItem>();
+  for (const r of theirs) {
+    if (isSecond(r) || keys(r).some((k) => near.get(k)?.some((x) => same(x, r)))) continue;
+    add(r);
+    picked.add(r);
+    index(r);
+  }
+  for (const r of theirs) {
+    if (!isSecond(r) || !newIds.has(r.pair!.otherId)) continue;
+    add(r);
+    picked.add(r);
+  }
+  for (const r of theirs) {
+    if (!picked.has(r)) continue;
+    const other = r.pair && newIds.get(r.pair.otherId);
+    list.push({ ...r, id: newIds.get(r.id)!, ...(r.pair ? { pair: other ? { ...r.pair, otherId: other } : null } : {}) });
+  }
+  return { list, added: picked.size };
+}
 
 function mergeBy<T>(mine: T[], theirs: T[], key: (x: T) => string): { list: T[]; added: number } {
   const seen = new Set(mine.map(key));
   const add = theirs.filter((x) => !seen.has(key(x)) && (seen.add(key(x)), true));
   return { list: [...mine, ...add], added: add.length };
+}
+
+/** 커리큘럼 판·책 이력: 내 것에 없는 것만 더한다 (내용이 똑같으면 한 번, 최근 것 먼저) */
+function mergeHistory(mine: BackupData['history'], file: BackupData['history']): BackupData['history'] {
+  if (!mine || !file) return mine ?? file;
+  const at = (x: unknown) => String((x as { at?: unknown } | null)?.at ?? '');
+  const join = (a: unknown[] = [], b: unknown[] = []) => {
+    const seen = new Set(a.map((x) => JSON.stringify(x)));
+    const add = b.filter((x) => !seen.has(JSON.stringify(x)) && seen.add(JSON.stringify(x)));
+    return add.length ? [...a, ...add].sort((x, y) => at(y).localeCompare(at(x))) : a;
+  };
+  return { academy: join(mine.academy, file.academy), events: join(mine.events, file.events), students: mine.students?.length ? mine.students : file.students };
 }
 
 export interface ImportResult {
@@ -94,12 +147,12 @@ export function applyBackup(mine: BackupData, file: BackupData, mode: 'merge' | 
   }
   // 합치기: 가져온 책은 내 목록 뒤에, 순서 번호를 이어서
   const maxOrder = Math.max(0, ...mine.reading.map((r) => r.order));
-  const merged = mergeBy(mine.reading, file.reading, bookKey);
+  const merged = mergeReading(mine.reading, file.reading);
   const reading = { list: merged.list.map((r, i) => (i < mine.reading.length ? r : { ...r, order: maxOrder + 1 + i - mine.reading.length })), added: merged.added };
   const records = mergeBy(mine.records, file.records, (r) => r.id);
   const watch = mergeBy(mine.watch, file.watch, (w) => w.isbn13);
   return {
-    data: { settings: mine.settings, reading: reading.list, records: records.list, watch: watch.list, history: mine.history ?? file.history, reads: file.reads ? mergeReads(mine.reads, file.reads) : (mine.reads ?? null) },
+    data: { settings: mine.settings, reading: reading.list, records: records.list, watch: watch.list, history: mergeHistory(mine.history, file.history), reads: file.reads ? mergeReads(mine.reads, file.reads) : (mine.reads ?? null) },
     added: { reading: reading.added, records: records.added, watch: watch.added },
   };
 }
