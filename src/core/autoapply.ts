@@ -3,6 +3,7 @@
 import { accountQuota, duplicateWarnings, titleKey, type ApplyLogEntry, type LibraryAccount, type MyLibraryStatus } from './account.ts';
 import { libraryById } from './libraries.ts';
 import { continueNote, type SecondCopyInput } from './twoweek.ts';
+import type { RunReason } from './run-notice.ts';
 import type { Rules } from './quota.ts';
 import type { Advice, CopyRef, LibraryHolding } from './types.ts';
 
@@ -40,7 +41,7 @@ export type AutoAction =
   | { kind: 'uiwangOnly'; libraryIds: string[] }
   | { kind: 'notFound' }
   | { kind: 'needChoice'; reason: string }
-  | { kind: 'skip'; reason: string };
+  | { kind: 'skip'; reason: string; code: RunReason };
 
 export interface AutoPlanRow {
   itemId: string;
@@ -112,10 +113,13 @@ export function planAutoApply(
     chosen.set(k, [...(chosen.get(k) ?? []), src]);
     return { kind: 'interloan', accountId: acc.account.id, libraryId: src, copy: pickCopy(b.holdings, src, 'interloan')! };
   };
-  const noAccount = () => {
+  const noAccount = (): AutoAction => {
     const why = enabled.map((a) => left.get(a.account.id)!.blocks[0]).find(Boolean);
-    return why ?? '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)';
+    return { kind: 'skip', reason: why ?? '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)', code: why && /연체|정지/.test(why) ? 'blocked' : 'limit' };
   };
+  /** 상호대차 버튼이 있는 권을 가진 도서관 먼저, 그 안에서 내 도서관 순서 (버튼 없는 권만 있는 곳을 골라 실패하지 않게) */
+  const canSend = (b: AutoBookInput, id: string) => !!b.holdings.find((h) => h.libraryId === id)?.items?.some((c) => c.state === 'available' && c.interloan);
+  const bySource = (b: AutoBookInput) => (x: string, y: string) => Number(canSend(b, y)) - Number(canSend(b, x)) || orderIdx(x) - orderIdx(y);
   for (const b of books) {
     const row = (action: AutoAction) => out.push({ itemId: b.itemId, title: b.title, action });
     // 둘째 주 분: 첫 주 책을 보낸 도서관(이번 실행에서 잡은 것 포함)을 빼고 정한다
@@ -123,7 +127,7 @@ export function planAutoApply(
     const second = b.secondCopy ? { ...b.secondCopy, first: b.secondCopy.first || sameRun.length > 0, excludeLibraryIds: [...b.secondCopy.excludeLibraryIds, ...sameRun] } : null;
     if (second?.first && b.isbn13 && !b.needsChoice) {
       if (second.done) {
-        row({ kind: 'skip', reason: '둘째 주 책도 이미 신청했어요' });
+        row({ kind: 'skip', reason: '둘째 주 책도 이미 신청했어요', code: 'already' });
         continue;
       }
       const ex = new Set(second.excludeLibraryIds);
@@ -138,11 +142,11 @@ export function planAutoApply(
       const src = others
         .filter((h) => h.state === 'available')
         .map((h) => h.libraryId)
-        .sort((x, y) => orderIdx(x) - orderIdx(y))
+        .sort(bySource(b))
         .find((id) => pickCopy(b.holdings, id, 'interloan'));
       if (src) {
         const act = takeInterloan(b, src);
-        row(act ?? { kind: 'skip', reason: noAccount() });
+        row(act ?? noAccount());
         continue;
       }
       // (b) 다른 도서관에 있는데 대출중 → 읽을 목록 규칙대로 반납 뒤 다시 확인 (예약 안 씀)
@@ -152,7 +156,7 @@ export function planAutoApply(
         continue;
       }
       // (c) 첫 주 도서관에만 있음 → 첫 주 책을 이어 읽기
-      row({ kind: 'skip', reason: continueNote(second) });
+      row({ kind: 'skip', reason: continueNote(second), code: 'continue' });
       continue;
     }
     if (!b.isbn13) {
@@ -166,7 +170,7 @@ export function planAutoApply(
     // 가족 누구든 이미 빌렸거나 신청한 책
     const dup = duplicateWarnings({ title: b.title, isbn13: b.isbn13 }, '', allAccounts, applyLog.filter((e) => !e.test));
     if (dup.length) {
-      row({ kind: 'skip', reason: dup[0]! });
+      row({ kind: 'skip', reason: dup[0]!, code: 'already' });
       continue;
     }
     const adv = b.advice;
@@ -187,13 +191,13 @@ export function planAutoApply(
       continue;
     }
     if (adv.kind === 'interloan') {
-      const sources = [...adv.sourceLibraryIds].sort((x, y) => orderIdx(x) - orderIdx(y));
+      const sources = [...adv.sourceLibraryIds].sort(bySource(b));
       const src = sources.find((id) => pickCopy(b.holdings, id, 'interloan'));
       if (!src) {
-        row({ kind: 'skip', reason: '대출가능한 권의 등록번호를 못 찾았어요' });
+        row({ kind: 'skip', reason: '대출가능한 권의 등록번호를 못 찾았어요', code: 'other' });
         continue;
       }
-      row(takeInterloan(b, src) ?? { kind: 'skip', reason: noAccount() });
+      row(takeInterloan(b, src) ?? noAccount());
       continue;
     }
     // 안양 모두 대출중 (reserveOrWatch / reserveAtPickup 대안 없음)

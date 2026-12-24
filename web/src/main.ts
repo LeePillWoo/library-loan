@@ -8,6 +8,7 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './a
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
 import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, titleKey, type LibraryAccount } from '../../src/core/account.ts';
+import { runErrorNotice } from '../../src/core/run-notice.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
 import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
 import { booksForWeek, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
@@ -17,10 +18,9 @@ import { groupByWeek, reorderWithin, nextOrder, renumber, weekStart, type Readin
 import { sortByMyLibraries, sortLibraries } from '../../src/core/sort.ts';
 import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } from '../../src/core/types.ts';
 import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
-import { appliedNotice, dedupe, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
+import { appliedNotice, dedupe, noticePayload, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
 import { loanRule, recheckLine } from '../../src/core/loanrule.ts';
-import { noticeId } from './background.ts';
-import { appliedBooks, runWeekly, saveAutoRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
+import { appliedBooks, noticeForRun, runWeekly, saveAutoRun, saveFailedRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
@@ -1139,6 +1139,12 @@ function planFieldsHtml(plan: ApplyPlan, member: string | null): string {
       .join('')}</ul>${plan.notes.map((n) => `<p class="meta">${esc(n)}</p>`).join('')}`;
 }
 
+/** 책 이력에 신청 한 줄 */
+function recordApplied(items: AppliedBook[]) {
+  const at = new Date().toISOString();
+  repo.addBookEvents(items.map((i) => ({ key: titleOf(i.title), title: i.title, at, kind: 'apply' as const, text: `${{ interloan: '상호대차', reservation: '예약', unmanned: '무인예약' }[i.kind]} 신청 · ${i.who}${i.to ? ` · ${i.to}` : ''}${i.arrival ? ` · ${i.arrival}` : ''}` })));
+}
+
 /** 앱에서 바로 보낸 신청이 성공했을 때: 폰 알림 + 알림함 + 책 이력 (주간 자동·다시 확인 신청과 같은 모양) */
 function notifyApplied(items: AppliedBook[]) {
   const n = appliedNotice(items, today(), new Date().toISOString().slice(0, 16));
@@ -1146,9 +1152,8 @@ function notifyApplied(items: AppliedBook[]) {
   const { fresh, sent } = dedupe([n], repo.noticeSent());
   repo.saveNoticeSent(sent);
   repo.addNotices(fresh.map((x) => ({ ...x, read: true })));
-  const at = new Date().toISOString();
-  repo.addBookEvents(items.map((i) => ({ key: titleOf(i.title), title: i.title, at, kind: 'apply' as const, text: `${{ interloan: '상호대차', reservation: '예약', unmanned: '무인예약' }[i.kind]} 신청 · ${i.who}${i.to ? ` · ${i.to}` : ''}${i.arrival ? ` · ${i.arrival}` : ''}` })));
-  if (isNative()) for (const x of fresh) void Background.postNotice({ id: noticeId(x.key), title: x.title, text: x.text, target: x.target }).catch(() => {});
+  recordApplied(items);
+  if (isNative()) for (const x of fresh) void Background.postNotice(noticePayload(x)).catch(() => {});
 }
 
 // ---------- 안양 대출예약 (APK) ----------
@@ -2215,7 +2220,7 @@ async function refreshAccount(id: string, quiet = false) {
       // 비밀번호가 바뀌었거나 변경이 필요하면 그 계정에만 알림 (하루 한 번)
       if (problem && !acc.loginProblem && isNative()) {
         const n = loginProblemNotice(acc, problem, today());
-        void Background.postNotice({ id: noticeId(n.key), title: n.title, text: n.text, target: n.target }).catch(() => {});
+        void Background.postNotice(noticePayload(n)).catch(() => {});
       }
       lastReadError = { id, message: `로그인이 풀렸어요: ${e.autoLoginFailed ?? ''}` };
       toast(`${acc.nickname}: 다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`);
@@ -2325,6 +2330,8 @@ function renderRecords(view: HTMLElement) {
   view.querySelectorAll<HTMLElement>('[data-wfind]').forEach((b) => {
     b.onclick = () => searchFor({ title: b.dataset.title ?? '', isbn13: b.dataset.wfind || null });
   });
+  if (!bg.loaded) void loadBgStatus();
+  view.querySelectorAll<HTMLElement>('[data-an="perm"]').forEach((b) => (b.onclick = () => void askNotifications(true)));
   bindPullRefresh();
   // 본 알림은 읽음으로 (이번 화면에선 새 알림 표시를 그대로 둔다)
   if (notices.some((n) => !n.read)) {
@@ -2367,22 +2374,26 @@ function bindNotices(view: HTMLElement) {
 
 let weeklyRunning = false;
 /** 자동 신청 결과: 책마다 됐는지, 안 됐으면 이유와 직접 가서 빌릴 곳 */
-function autorunResultSheet(week: string) {
+function autorunResultSheet(id: string) {
   const findCover = coverLookup(repo);
   const ref = (r: AutoRunResult['rows'][number]): BookRowRef => {
     const item = repo.readingList().find((i) => i.id === r.itemId);
     return { title: r.title, isbn13: r.isbn13 ?? item?.isbn13, authors: item?.authors, cover: findCover(r.title, r.itemId) };
   };
-  const run = repo.autoRuns<AutoRunResult>().find((r) => r.week === week && !r.test) ?? repo.autoRuns<AutoRunResult>()[0];
+  // id: 실행 시각(ranAt), 예전 알림은 주(week)
+  const runs = repo.autoRuns<AutoRunResult>().filter((r) => !r.test);
+  const run = runs.find((r) => r.ranAt === id) ?? runs.find((r) => r.week === id) ?? runs[0];
   if (!run) return toast('자동 신청 기록이 없어요');
-  const ok = run.rows.filter((r) => r.done === 'applied' || r.done === 'reserved');
-  const rest = run.rows.filter((r) => r.done !== 'applied' && r.done !== 'reserved');
+  const isOk = (r: AutoRunResult['rows'][number]) => r.done === 'applied' || r.done === 'reserved' || r.done === 'unmanned';
+  const ok = run.rows.filter(isOk);
+  const rest = run.rows.filter((r) => !isOk(r));
+  const others = runs.filter((r) => r !== run).slice(0, 5);
   const accName = (id?: string) => accounts().find((a) => a.id === id)?.nickname ?? '';
   const DONE: Record<string, string> = { failed: '안 됐어요', deferred: '다음 주로', walkIn: '직접 가서 빌리기', notice: '확인 필요', skipped: '건너뜀' };
-  openSheet(`<h2>${md(run.week)} 주 자동 신청 결과</h2>
-    <p class="meta">${esc(run.summary)}</p>
-    ${!run.rows.length ? emptyShelf('이번 주 신청할 책이 없어요') : ''}
-    ${ok.length ? `<h3>신청됨 ${ok.length}권</h3><ul class="plain-list">${ok.map((r) => bookRow(ref(r), esc, { cls: 'result-book', sub: `<small class="meta">${r.done === 'reserved' ? '예약' : '상호대차'} · ${avatar(r.accountId,accName(r.accountId))}${esc(accName(r.accountId))}${r.libraryName ? ` · ${esc(r.libraryName)}` : ''}</small>` })).join('')}</ul>` : ''}
+  openSheet(`<h2>${md(run.week.slice(0, 10))} 주 자동 신청 결과</h2>
+    <p class="meta">${ranAtText(run.ranAt)} 실행 · ${esc(run.summary)}</p>
+    ${!run.rows.length && !run.week.endsWith(':error') ? emptyShelf('이번 주 신청할 책이 없어요') : ''}
+    ${ok.length ? `<h3>신청됨 ${ok.length}권</h3><ul class="plain-list">${ok.map((r) => bookRow(ref(r), esc, { cls: 'result-book', sub: `<small class="meta">${r.done === 'reserved' ? '예약' : r.done === 'unmanned' ? '무인예약' : '상호대차'} · ${avatar(r.accountId,accName(r.accountId))}${esc(accName(r.accountId))}${r.libraryName ? ` · ${esc(r.libraryName)}` : ''}</small>` })).join('')}</ul>` : ''}
     ${
       rest.length
         ? `<h3>안 된 책 ${rest.length}권</h3><ul class="plain-list result-fail">${rest
@@ -2397,7 +2408,9 @@ function autorunResultSheet(week: string) {
             .join('')}</ul>`
         : ''
     }
+    ${others.length ? `<h3>지난 실행</h3><ul class="run-list">${others.map((r) => `<li><button class="link" data-run="${esc(r.ranAt)}">${ranAtText(r.ranAt)}</button><small class="meta">${esc(r.summary)}</small></li>`).join('')}</ul>` : ''}
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
+  $('#sheet').querySelectorAll<HTMLElement>('[data-run]').forEach((b) => (b.onclick = () => autorunResultSheet(b.dataset.run!)));
   $('#sheet').querySelectorAll<HTMLElement>('[data-rr="retry"]').forEach((b) => {
     b.onclick = () => {
       const item = repo.readingList().find((i) => i.id === b.dataset.id);
@@ -2407,12 +2420,19 @@ function autorunResultSheet(week: string) {
   });
 }
 
+/** 실행 시각 "12/22 09:03" (폰 현지 시각) */
+function ranAtText(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function lastRunHtml(): string {
   if (!nativeUi()) return '';
   const run = repo.autoRuns<AutoRunResult>().find((r) => !r.test);
-  if (!run || run.week !== weekStart(today())) return '';
+  if (!run) return '';
+  const thisWeek = run.week.slice(0, 10) === weekStart(today());
   const fail = run.rows.filter((r) => r.done === 'failed' || r.done === 'walkIn' || r.done === 'notice').length;
-  return `<button class="card result-link" data-act="autorun-result" data-week="${run.week}"><b>이번 주 자동 신청 결과</b><span class="meta">${esc(run.summary)}${fail ? ` · 안 된 책 ${fail}권 안내` : ''}</span></button>`;
+  return `<button class="card result-link" data-act="autorun-result" data-week="${esc(run.ranAt)}"><b>${thisWeek ? '이번 주' : '지난'} 자동 신청 결과</b><span class="meta">${ranAtText(run.ranAt)} · ${esc(run.summary)}${fail ? ` · 안 된 책 ${fail}권 안내` : ''}</span></button>`;
 }
 
 function missedRunHtml(): string {
@@ -2420,6 +2440,12 @@ function missedRunHtml(): string {
   return `<section class="card routine-card"><p><b>이번 주 자동 신청이 아직 안 됐어요</b></p>
     <p class="meta">폰이 꺼져 있었거나 절전 때문에 못 돌았을 수 있어요</p>
     <button class="btn primary" data-act="run-weekly" ${weeklyRunning ? 'disabled' : ''}>${weeklyRunning ? '신청하는 중' : '지금 신청하기'}</button></section>`;
+}
+
+/** 신청하는 동안 다른 앱으로 갔을 수 있어 성공·실패 모두 폰 알림으로도 (알림함엔 읽음으로) */
+function notifyRun(n: Notice) {
+  repo.addNotices([{ ...n, read: true }]);
+  if (isNative()) void Background.postNotice(noticePayload(n)).catch(() => {});
 }
 
 /** 놓친 주간 자동 신청을 앱 화면에서 바로 (켠 계정만) */
@@ -2433,13 +2459,16 @@ async function runWeeklyNow() {
     const input = weeklyInputFrom(repo, today(), base);
     const result = await runWeekly(input, (q) => api.availability(q));
     saveAutoRun(repo, result, { holdings: result.holdings });
-    notifyApplied(appliedBooks(result, accounts(), input.pickupId, today()));
-    repo.addNotices([{ key: `auto:${result.week}:${result.test ? 't' : 'r'}:app`, at: today(), title: '이번 주 자동 신청', text: result.summary, target: `autorun:${result.week}`, read: true }]);
+    recordApplied(appliedBooks(result, accounts(), input.pickupId, today()));
+    notifyRun(noticeForRun(result, accounts(), input.pickupId, today(), `auto:${result.week}:r:app`));
     weeklyRunning = false;
     render();
-    autorunResultSheet(result.week);
+    autorunResultSheet(result.ranAt);
   } catch (e) {
     toast(`자동 신청 중 문제가 생겼어요: ${(e as Error).message}`);
+    const n = runErrorNotice(today(), (e as Error).message);
+    saveFailedRun(repo, today(), n.title);
+    notifyRun(n);
   } finally {
     weeklyRunning = false;
     render();
@@ -2598,7 +2627,7 @@ function autoApplyRowHtml(acc: LibraryAccount): string {
         a.enabled ? `${esc(weekdayName(routineWeekday()))}요일·다시 확인 때 안양에 없는 이번 주 책을 내손·글로벌 무인예약으로 신청해요` : block ? esc(block) : '안양에서 못 받는 읽을 목록 책을 의왕 무인예약으로 대신 신청해요 (기본 꺼짐)'
       }</small></span>
       <input type="checkbox" role="switch" class="switch" data-acc-sw="${a.enabled ? 'aa-off' : 'aa-on'}" data-id="${acc.id}" ${a.enabled ? 'checked' : ''} ${!a.enabled && block ? 'disabled' : ''} />
-    </label>`;
+    </label>${a.enabled ? notifOffHtml() : ''}`;
   const members = repo.memberOptions(acc.id);
   return `<label class="auto-login auto-apply sw">
       <span>매주 자동 신청<small class="meta">${
@@ -2613,6 +2642,7 @@ function autoApplyRowHtml(acc: LibraryAccount): string {
     ${
       a.enabled
         ? `<div class="auto-apply-opts">
+      ${notifOffHtml()}
       <label class="field"><span>한 번에 최대</span><select data-aa="maxPerRun" data-id="${acc.id}">${[1, 2, 3].map((n) => `<option value="${n}" ${n === a.maxPerRun ? 'selected' : ''}>${n}권</option>`).join('')}</select></label>
       <p class="meta">안양에 모두 대출중이면 예약하지 않고, 반납예정일 다음 날부터 다시 확인해서 대출가능해지면 바로 신청해요</p>
       ${
@@ -3230,7 +3260,7 @@ function checkLibClosures() {
   repo.saveNoticeSent(sent);
   repo.addNotices(fresh);
   renderNav();
-  if (isNative()) for (const x of fresh) void Background.postNotice({ id: noticeId(x.key), title: x.title, text: x.text, target: x.target }).catch(() => {});
+  if (isNative()) for (const x of fresh) void Background.postNotice(noticePayload(x)).catch(() => {});
 }
 
 // ---------- 설정 ----------
@@ -3312,18 +3342,18 @@ function renderSettings(view: HTMLElement) {
 }
 
 // ---------- 알림·자동 실행 (APK) ----------
-const bg: { notif: boolean | null; battery: boolean | null; weeklyAt: number | null; loaded: boolean; hibernation: 'on' | 'off' | 'unknown' | null } = { notif: null, battery: null, weeklyAt: null, loaded: false, hibernation: null };
+const bg: { notif: boolean | null; canAsk: boolean; battery: boolean | null; weeklyAt: number | null; loaded: boolean; hibernation: 'on' | 'off' | 'unknown' | null } = { notif: null, canAsk: true, battery: null, weeklyAt: null, loaded: false, hibernation: null };
 
 async function loadBgStatus() {
   if (!isNative()) return;
   try {
     const [n, b, s] = await Promise.all([Background.notificationStatus(), Background.batteryStatus(), Background.status()]);
-    Object.assign(bg, { notif: n.granted, battery: b.ignoring, weeklyAt: s.weeklyAt || null, loaded: true });
+    Object.assign(bg, { notif: n.granted, canAsk: n.canAsk !== false, battery: b.ignoring, weeklyAt: s.weeklyAt || null, loaded: true });
     bg.hibernation = (await Background.hibernation().catch(() => ({ status: 'unknown' as const }))).status;
   } catch {
     bg.loaded = true;
   }
-  if (currentTab() === 'settings') render();
+  if (currentTab() === 'settings' || currentTab() === 'records') render();
 }
 
 // 로그인 관리 화면(accounts-ui.ts)이 쓰는 도서관 계정 동작 (원래 있던 것 그대로)
@@ -3352,6 +3382,10 @@ function resyncSchedule() {
     .catch(() => {});
 }
 
+const notifButtonText = () => (bg.canAsk ? '알림 허용' : '알림 설정 열기');
+/** 자동 신청을 켠 계정 아래: 알림이 꺼져 있으면 결과를 못 받는다는 작은 안내 */
+const notifOffHtml = () => (bg.notif === false ? `<p class="meta"><span class="late">알림이 꺼져 있어 신청 결과를 못 받아요</span> <button class="link inline" data-an="perm">${notifButtonText()}</button></p>` : '');
+
 function autoNotifyCardHtml(): string {
   if (!nativeUi()) return '';
   const s = repo.settings();
@@ -3362,7 +3396,7 @@ function autoNotifyCardHtml(): string {
   return `<section class="card" id="auto-notify">
     <h2>알림과 자동 실행</h2>
     <p class="meta">${bg.notif === false ? '<span class="late">알림이 꺼져 있어요</span>' : bg.notif ? '알림 허용됨' : '알림 확인 중'}${next ? ` · 다음 실행 ${next.getMonth() + 1}/${next.getDate()} ${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}` : ''}</p>
-    ${bg.notif === false ? '<button class="btn small" data-an="perm">알림 허용</button>' : ''}
+    ${bg.notif === false ? `<button class="btn small" data-an="perm">${notifButtonText()}</button>` : ''}
     <label class="toggle sw"><span class="sw-text">신청 요일 아침 "이번 주 책 n권 준비됐어요"</span><input type="checkbox" role="switch" class="switch" data-nt="weekly" ${n.weekly ? 'checked' : ''} /></label>
     <label class="field"><span>알림·자동 신청 시각 (${esc(weekdayName(routineWeekday()))}요일)</span><input type="time" id="nt-time" value="${hhmm}" /></label>
     <label class="toggle sw"><span class="sw-text">반납 3일 전·1일 전</span><input type="checkbox" role="switch" class="switch" data-nt="due" ${n.due ? 'checked' : ''} /></label>
@@ -3405,7 +3439,7 @@ function bindAutoNotify(view: HTMLElement) {
     resyncSchedule();
     toast('시각을 바꿨어요');
   });
-  view.querySelector<HTMLElement>('[data-an="perm"]')?.addEventListener('click', () => void askNotifications());
+  view.querySelector<HTMLElement>('[data-an="perm"]')?.addEventListener('click', () => void askNotifications(true));
   view.querySelector<HTMLElement>('[data-an="hibernation"]')?.addEventListener('click', () => {
     bg.loaded = false;
     void Background.openHibernationSettings().catch(() => toast('설정 화면을 열지 못했어요'));
@@ -3419,10 +3453,12 @@ function bindAutoNotify(view: HTMLElement) {
   view.querySelector<HTMLElement>('[data-an="battery"]')?.addEventListener('click', () => void Background.openBatterySettings().catch(() => toast('설정 화면을 열지 못했어요')));
 }
 
-async function askNotifications() {
+async function askNotifications(fromButton = false) {
   try {
+    // 권한 창을 더 못 띄우거나(두 번 거부) 알림 종류만 꺼졌으면 폰의 알림 설정 화면으로
+    if (fromButton && bg.notif === false && !bg.canAsk) return await Background.openNotificationSettings();
     const r = await Background.requestNotifications();
-    bg.notif = r.granted;
+    Object.assign(bg, { notif: r.granted, canAsk: r.canAsk !== false });
     if (!r.granted) toast('알림이 꺼져 있으면 폰 설정 > 애플리케이션 > 콩이의 도서관 > 알림에서 켜 주세요');
   } catch {
     /* 웹 */
@@ -3739,6 +3775,8 @@ if (isNative()) {
     // 돌아올 때 콩이 인사를 새로 (시간대가 바뀌었을 수 있음)
     greetLine = null;
     resetActive();
+    bg.loaded = false; // 폰 설정에서 알림을 켜고 돌아왔을 수 있다
+    void loadBgStatus();
     void takeLaunch();
     render();
   });

@@ -9,7 +9,6 @@ import { booksForWeek, routinePhase } from '../../src/core/routine.ts';
 import { weekStart } from '../../src/core/schedule.ts';
 import { toIsoDate } from '../../src/core/libraries.ts';
 import {
-  appliedNotice,
   arrivalNotice,
   arrivedInterloans,
   dedupe,
@@ -18,7 +17,8 @@ import {
   pickupDeadlineNotice,
   pickupWatch,
   readyNotice,
-  readyNowNotice,
+  noticePayload,
+  readyNowNotices,
   nextWeeklyAt,
   watchHit,
   watchNotice,
@@ -27,7 +27,8 @@ import {
 } from '../../src/core/notify.ts';
 import { seasonAlertDue } from '../../src/core/academy.ts';
 import { Api, type AppConfig } from './api.ts';
-import { appliedBooks, markRecheck, runWeekly, saveAutoRun, weeklyInputFrom, type AutoRunResult } from './autorun.ts';
+import { anyangUnknown, markRecheck, noticeForRun, runWeekly, saveAutoRun, saveFailedRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
+import { runErrorNotice, runMissedNotice } from '../../src/core/run-notice.ts';
 import { anyangSummary, loanRule, needsRecheck, recheckDue } from '../../src/core/loanrule.ts';
 import { titleKey, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
 import { libraryById } from '../../src/core/libraries.ts';
@@ -53,6 +54,8 @@ interface AutoHostApi {
   postNotice(json: string): void;
   scheduleWeekly(epochMs: number): void;
   schedulePurple(epochMs: number): void;
+  /** 신청 중에 끊기면(앱을 엶·시간 초과) 자바가 대신 띄울 알림. 빈 글이면 지움 */
+  setInterruptNotice(json: string): void;
   finish(json: string): void;
 }
 
@@ -73,11 +76,6 @@ function call<T>(fn: (id: number) => void): Promise<T> {
 
 const repo = new Repo(new LocalStorageStore());
 const today = () => toIsoDate(new Date());
-const noticeId = (key: string) => {
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
-  return Math.abs(h % 100000) + 1000;
-};
 
 /** 새 알림만 폰 알림으로 보내고 앱 알림함에도 남긴다 */
 function post(list: Notice[]) {
@@ -87,7 +85,29 @@ function post(list: Notice[]) {
   // 같은 날에도 실패 사유는 갱신하되 휴대폰 알림은 한 번만 보낸다.
   const saved = repo.notices();
   repo.addNotices(current.filter((n) => fresh.includes(n) || (n.target.startsWith('login:') && !saved.some((old) => old.key === n.key && old.text === n.text))));
-  for (const n of fresh) host?.postNotice(JSON.stringify({ id: noticeId(n.key), title: n.title, text: n.text, target: n.target }));
+  for (const n of fresh) host?.postNotice(JSON.stringify(noticePayload(n)));
+}
+
+/** 신청 실행은 7분 안에 (자바 쪽 한도 8분 전에 스스로 끝내고 알린다) */
+const RUN_LIMIT_MS = 7 * 60_000;
+const withLimit = <T>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('시간 초과')), RUN_LIMIT_MS))]);
+
+/** 신청하는 동안만: 중간에 끊겨도 말없이 끝나지 않게 */
+async function guarded<T>(day: string, fn: () => Promise<T>): Promise<T> {
+  host?.setInterruptNotice(JSON.stringify(noticePayload(runErrorNotice(day, ''))));
+  try {
+    return await withLimit(fn());
+  } finally {
+    host?.setInterruptNotice('');
+  }
+}
+
+/** 결과 알림에 이미 들어간 로그인 안내: 앱 알림함에만 남기고, 같은 날 폰 알림을 또 보내지 않는다 */
+function keepLoginNotices(result: AutoRunResult, day: string) {
+  const list = result.needLogin.map((n) => ({ key: `login:${n.accountId}:${day}`, at: day, title: '로그인이 풀렸어요', text: n.reason, target: `login:${n.accountId}` }));
+  if (!list.length) return;
+  repo.saveNoticeSent([...repo.noticeSent(), ...list.flatMap((n) => [n.key, n.key.replace('login:', 'login-problem:')])].slice(-300));
+  repo.addNotices(list);
 }
 
 async function main() {
@@ -126,28 +146,32 @@ async function main() {
   }
 
   if (mode === 'weekly') {
-    // 다음 주 같은 시각으로 다시 예약 (먼저 걸어 둔다: 중간에 멈춰도 다음 주는 돈다)
+    // 다음 주 시각을 먼저 정해 둔다. 실제 예약은 자바가 이 실행이 끝날 때 (실행 중에 걸면 자기 자신이 취소된다)
     host.scheduleWeekly(nextWeeklyAt(new Date(Date.now() + 60_000), weekday, s.notify.hour, s.notify.minute));
-    if (routinePhase(day, weekday) !== 'today') return void (report.skipped = '신청 요일 아님');
+    const phase = routinePhase(day, weekday);
+    // 폰 꺼짐·절전으로 날이 지나 깨어남: 마음대로 신청하지 않고 알린다
+    if (phase === 'after' && weeklyMissed(repo, day, weekday)) post([runMissedNotice(day, weekStart(day))]);
+    if (phase !== 'today') return void (report.skipped = '신청 요일 아님');
     const books = booksForWeek(repo.readingList(), day).filter((i) => !isPurpleItem(i));
     const anyAuto = accounts.some((a) => s.autoApply[a.id]?.enabled);
     const week = weekStart(day);
     const ran = repo.autoRuns<AutoRunResult>().some((r) => r.week === week && !r.test);
     if (anyAuto && books.length && !ran) {
-      const input = weeklyInputFrom(repo, day, apiBase);
-      const result = await runWeekly(input, (q) => api.availability(q));
-      saveAutoRun(repo, result, { holdings: result.holdings });
-      // 신청된 책은 '신청됐어요' 한 건(제목·누구·어디서→받는 곳·도착 예상), 나머지가 있으면 요약 한 건
-      const ok = appliedNotice(appliedBooks(result, accounts, input.pickupId, day), day, result.ranAt.slice(0, 16));
-      const rest = result.rows.some((r) => r.done !== 'applied' && r.done !== 'unmanned');
-      const notes: Notice[] = [...(ok ? [ok] : []), ...(rest || !ok ? [{ key: `auto:${week}:${result.test ? 't' : 'r'}`, at: day, title: '이번 주 자동 신청', text: result.summary, target: `autorun:${week}` }] : [])];
-      for (const n of result.needLogin)
-        notes.push({ key: `login:${n.accountId}:${day}`, at: day, title: `${accounts.find((a) => a.id === n.accountId)?.nickname ?? ''} · 앱 열어 로그인해 주세요`, text: n.reason, target: `login:${n.accountId}` });
-      const choices = result.rows.filter((r) => /판 고르기/.test(r.note));
-      if (choices.length) notes.push({ key: `choices:${week}`, at: day, title: '판을 골라 주세요', text: `${choices.map((r) => r.title).join(' · ')}: 최신판을 기다릴지 옛 판을 빌릴지`, target: 'choices' });
-      post(notes);
-      report.summary = result.summary;
-    } else if (s.notify.weekly) {
+      try {
+        const input = weeklyInputFrom(repo, day, apiBase);
+        const result = await guarded(day, () => runWeekly(input, (q) => api.availability(q)));
+        saveAutoRun(repo, result, { holdings: result.holdings });
+        keepLoginNotices(result, day);
+        // 성공·일부·실패 모두 한 건 (누르면 결과 화면)
+        post([noticeForRun(result, accounts, input.pickupId, day, `auto:${week}:r`)]);
+        report.summary = result.summary;
+      } catch (e) {
+        const n = runErrorNotice(day, String((e as Error)?.message ?? e));
+        saveFailedRun(repo, day, n.title);
+        post([n]);
+        throw e;
+      }
+    } else if (s.notify.weekly && !ran) {
       const n = weeklyReadyNotice(day, books.map((b) => b.title));
       if (n) post([n]);
     }
@@ -156,6 +180,8 @@ async function main() {
 
   // daily
   const notes: Notice[] = [];
+  // 신청 요일이 지났는데 주간 실행이 없었으면 한 번 알린다 (폰 꺼짐·절전, 앱을 켜 둔 채 지나감)
+  if (routinePhase(day, weekday) === 'after' && weeklyMissed(repo, day, weekday)) notes.push(runMissedNotice(day, weekStart(day)));
   let arrivals = repo.arrivals();
   /** 찾아가야 할 책: 새로 도착(무인예약 기기·예약) 알림, 찾아갈 기한 하루 전 알림 */
   const pickupNotes = (a: LibraryAccount, st: MyLibraryStatus, fresh: boolean) => {
@@ -286,6 +312,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   for (const item of due) {
     try {
       const av = await api.availability({ isbn: item.isbn13!, title: item.title, pickup: pickupId, savedPickup: s.defaultPickupId, uiwang: true });
+      if (anyangUnknown(av.holdings)) continue; // 못 읽은 것은 '없음'이 아니다. 다음에 다시
       holdings[item.id] = av.holdings;
       // 둘째 주 분은 첫 주 책을 보낸 도서관을 빼고 본다
       const info = isSecondCopy(item) ? secondCopyInfo(item, accounts, repo.applyLog(), day) : null;
@@ -315,20 +342,30 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
     if (anyAuto) {
       const input = weeklyInputFrom(repo, day, apiBase);
       input.reading = reading;
-      const result = await runWeekly(input, (q) => api.availability(q), ready);
-      saveAutoRun(repo, { ...result, week: `${result.week}:recheck` }, { moveItems: false, holdings: result.holdings });
-      const n = appliedNotice(appliedBooks(result, repo.accounts(), input.pickupId, day), day, result.ranAt.slice(0, 16));
-      if (n) notes.push(n);
-      done = new Set(result.rows.filter((r) => r.done === 'applied' || r.done === 'unmanned').map((r) => r.itemId));
+      try {
+        const result = await guarded(day, () => runWeekly(input, (q) => api.availability(q), ready));
+        saveAutoRun(repo, { ...result, week: `${result.week}:recheck` }, { moveItems: false, holdings: result.holdings });
+        keepLoginNotices(result, day);
+        notes.push(noticeForRun(result, repo.accounts(), input.pickupId, day, `recheck:${day}:${ready.map((r) => r.title).sort().join(',')}`.slice(0, 300)));
+        done = new Set(result.rows.filter((r) => r.done === 'applied' || r.done === 'unmanned').map((r) => r.itemId));
+      } catch (e) {
+        const n = runErrorNotice(day, String((e as Error)?.message ?? e));
+        saveFailedRun(repo, day, n.title);
+        notes.push(n);
+      }
     }
+    const now: { title: string; libraries: string[] }[] = [];
     for (const item of ready) {
       if (done.has(item.id)) {
         item.recheck = null;
         continue;
       }
-      const libs = (holdings[item.id] ?? []).filter((h) => h.state === 'available' && libraryById(h.libraryId)?.city === 'anyang').map((h) => libraryById(h.libraryId)?.name ?? h.libraryId);
-      notes.push(readyNowNotice(item.title, libs, day));
+      const libraries = (holdings[item.id] ?? []).filter((h) => h.state === 'available' && libraryById(h.libraryId)?.city === 'anyang').map((h) => libraryById(h.libraryId)?.name ?? h.libraryId);
+      now.push({ title: item.title, libraries });
     }
+    // 자동 신청을 켰으면 위 결과 알림에 이유가 들어 있다
+    const n = anyAuto ? null : readyNowNotices(now, day);
+    if (n) notes.push(n);
   }
   // saveAutoRun 이 읽을 목록을 다시 저장했을 수 있으니 다시 확인 표시만 합쳐 저장
   const latest = repo.readingList();
@@ -346,7 +383,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
  */
 async function purpleWeekly(api: Api, pickupId: string, day: string) {
   if (!host) return;
-  // 다음 주 월요일을 먼저 걸어 둔다 (중간에 멈춰도 다음 주는 돈다)
+  // 다음 주 월요일 시각을 먼저 정해 둔다 (실제 예약은 이 실행이 끝날 때)
   host.schedulePurple(nextWeeklyAt(new Date(Date.now() + 60_000), 1, 11, 0));
   usePurpleHost({
     request: async (o) => {
