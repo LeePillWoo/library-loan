@@ -50,6 +50,51 @@ describe('대출 이력 쌓기', () => {
     h = mergeLoanHistory(h, A, st([], { unreadable: ['loans'] }), '2026-12-03');
     expect(h[0]!.returnedAt).toBeNull();
   });
+  describe('같은 날 빌린 시리즈', () => {
+    const day = { loanDate: '2026-12-01', dueDate: '2026-12-15' };
+    const sea = { title: 'Why? : 바다', ...day };
+    const space = { title: 'Why? : 우주', ...day };
+    const withNo = (rows: Array<{ title: string; loanDate: string; dueDate: string; regNo: string }>): MyLibraryStatus => {
+      const s = st(rows);
+      return { ...s, loans: s.loans.map((l, i) => ({ ...l, regNo: rows[i]!.regNo })) };
+    };
+    it('서로 덮어쓰지 않고, 한 권만 반납하면 그 권만 반납', () => {
+      let h = mergeLoanHistory([], A, st([sea, space]), '2026-12-01');
+      expect(h.map((x) => x.title)).toEqual([sea.title, space.title]);
+      expect(new Set(h.map((x) => x.id)).size).toBe(2);
+      // 순서가 바뀌어도 같은 기록
+      h = mergeLoanHistory(h, A, st([space, sea]), '2026-12-02');
+      expect(h).toHaveLength(2);
+      h = mergeLoanHistory(h, A, st([space]), '2026-12-10');
+      expect(h.find((x) => x.title === sea.title)!.returnedAt).toBe('2026-12-10');
+      expect(h.find((x) => x.title === space.title)!.returnedAt).toBeNull();
+    });
+    it('제목이 똑같은 권은 등록번호로 가른다', () => {
+      const one = { title: '가짜 시리즈 (1)', ...day, regNo: 'EM1' };
+      const two = { title: '가짜 시리즈 (1)', ...day, regNo: 'EM2' };
+      let h = mergeLoanHistory([], A, withNo([one, two]), '2026-12-01');
+      expect(h.map((x) => x.regNo)).toEqual(['EM1', 'EM2']);
+      h = mergeLoanHistory(h, A, withNo([two]), '2026-12-05');
+      expect(h.map((x) => x.returnedAt)).toEqual(['2026-12-05', null]);
+    });
+    it('예전 판이 쌓은 기록(id)은 그대로 쓰고 빠졌던 권만 더한다', () => {
+      const old = mergeLoanHistory([], A, st([space]), '2026-12-01');
+      expect(old[0]!.id).toBe('a|why|2026-12-01');
+      const h = mergeLoanHistory(old, A, st([sea, space]), '2026-12-02');
+      expect(h[0]).toMatchObject({ id: old[0]!.id, title: space.title });
+      expect(h.map((x) => x.title)).toEqual([space.title, sea.title]);
+    });
+    it('한 권뿐이면 제목 표기가 달라져도 새 줄을 만들지 않는다', () => {
+      const h = mergeLoanHistory(mergeLoanHistory([], A, st([{ title: '책 하나', ...day }]), '2026-12-01'), A, st([{ title: '책 하나 / 가짜 저자', ...day }]), '2026-12-02');
+      expect(h).toHaveLength(1);
+    });
+    it('계정을 합친 뒤에도 빌리는 중인 책이 반납으로 바뀌거나 두 줄이 되지 않는다', () => {
+      const merged = mergeLoanHistory([], { id: 'dup', site: 'anyang' }, st([sea]), '2026-12-01').map((x) => ({ ...x, accountId: 'a' }));
+      const h = mergeLoanHistory(merged, A, st([sea]), '2026-12-02');
+      expect(h).toHaveLength(1);
+      expect(h[0]!.returnedAt).toBeNull();
+    });
+  });
   it('같은 책을 다시 빌리면 새 줄', () => {
     let h = mergeLoanHistory([], A, st([{ title: '책 하나', loanDate: '2026-11-01', dueDate: '2026-11-15' }]), '2026-11-01');
     h = mergeLoanHistory(h, A, st([]), '2026-11-14');
