@@ -344,6 +344,17 @@ export class Repo {
     if (marked) this.saveReadingList(marked);
   }
 
+  /** 자동 신청을 보내기 직전에 적어 두고, 결과를 저장하면 지운다. 남아 있으면 결과를 모르는 신청 → 하루 동안 또 보내지 않는다 */
+  sending(now = Date.now()): { key: string; at: string }[] {
+    return (this.store.get<{ key: string; at: string }[]>('auto-sending') ?? []).filter((s) => now - Date.parse(s.at) < 24 * 3600_000);
+  }
+  markSending(key: string) {
+    this.store.set('auto-sending', [...this.sending().filter((s) => s.key !== key), { key, at: new Date().toISOString() }]);
+  }
+  clearSending(key: string) {
+    this.store.set('auto-sending', this.sending().filter((s) => s.key !== key));
+  }
+
   /** 날짜별 캐시 (예: 주간 신청 카드 결과). 하루 지나면 무시 */
   dayCache<T>(key: string, day: string): T | null {
     const v = this.store.get<{ day: string; value: T }>(`day:${key}`);

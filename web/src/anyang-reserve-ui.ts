@@ -8,6 +8,7 @@ import type { Rules } from '../../src/core/quota.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
 import { ANYANG_RESERVE_NOTES, reserveAccountRows, reserveCopyOf, reserveFailHelp, type ReserveResult } from '../../src/sources/anyang-reserve.ts';
 import type { Availability } from './api.ts';
+import type { SessionExpired } from './library.ts';
 import { mascot } from './mascot.ts';
 
 export interface AyReserveDeps {
@@ -27,13 +28,13 @@ export interface AyReserveDeps {
   addApplyLog: (e: ApplyLogEntry & { id: string; accountName: string; libraryName: string; pickupName: string | null; message: string; test: boolean }) => void;
   notifyApplied: (items: AppliedBook[]) => void;
   refreshAccount: (id: string) => void;
-  setSessionState: (id: string, s: 'ok' | 'expired') => void;
+  setSessionState: (id: string, s: 'ok' | 'expired', e?: SessionExpired) => void;
   send: (acc: LibraryAccount, copy: { bookKey: string; regNo: string }) => Promise<ReserveResult>;
   /** 홈페이지 화면을 앱 안 브라우저로 (로그인한 채로) */
   openSite: (acc: LibraryAccount, url: string) => void;
   /** 안양 계정이 없을 때 계정 추가 화면으로 */
   addAccount: () => void;
-  isSessionExpired: (e: unknown) => e is Error & { autoLoginFailed?: string | null };
+  isSessionExpired: (e: unknown) => e is SessionExpired;
   newId: () => string;
 }
 
@@ -171,7 +172,7 @@ async function send() {
     d.setSessionState(acc.id, 'ok');
   } catch (e) {
     if (d.isSessionExpired(e)) {
-      d.setSessionState(acc.id, 'expired');
+      d.setSessionState(acc.id, 'expired', e);
       r = { ok: false, message: `로그인이 안 됐어요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`, why: 'login', loginRequired: true };
     } else r = { ok: false, message: (e as Error).message || '보내지 못했어요', why: 'server', loginRequired: false };
   }

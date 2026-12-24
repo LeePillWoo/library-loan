@@ -62,6 +62,9 @@ export function canEnableAutoApply(account: LibraryAccount, log: { accountId: st
   return null;
 }
 
+/** 신청할 계정이 남지 않았을 때의 이유 (로그인이 안 된 계정이 있으면 autorun 이 그 이유로 바꾼다) */
+const NO_QUOTA = '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)';
+
 function pickCopy(holdings: LibraryHolding[], libraryId: string, want: 'interloan' | 'reserve'): CopyRef | null {
   const items = holdings.find((h) => h.libraryId === libraryId)?.items ?? [];
   if (want === 'interloan') return items.find((c) => c.state === 'available' && c.interloan) ?? items.find((c) => c.state === 'available') ?? null;
@@ -115,7 +118,7 @@ export function planAutoApply(
   };
   const noAccount = (): AutoAction => {
     const why = enabled.map((a) => left.get(a.account.id)!.blocks[0]).find(Boolean);
-    return { kind: 'skip', reason: why ?? '이번에 신청할 수 있는 권수를 다 썼어요 (다음 주로)', code: why && /연체|정지/.test(why) ? 'blocked' : 'limit' };
+    return { kind: 'skip', reason: why ?? NO_QUOTA, code: why && /연체|정지/.test(why) ? 'blocked' : 'limit' };
   };
   /** 상호대차 버튼이 있는 권을 가진 도서관 먼저, 그 안에서 내 도서관 순서 (버튼 없는 권만 있는 곳을 골라 실패하지 않게) */
   const canSend = (b: AutoBookInput, id: string) => !!b.holdings.find((h) => h.libraryId === id)?.items?.some((c) => c.state === 'available' && c.interloan);

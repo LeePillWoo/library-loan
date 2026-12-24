@@ -44,7 +44,7 @@ public class SessionCookiesPlugin extends Plugin {
         CookieManager cm = CookieManager.getInstance();
         try {
             for (int i = 0; i < list.length(); i++) {
-                cm.setCookie(url, list.getString(i) + "; Path=/; Secure");
+                cm.setCookie(url, list.getString(i) + attributes(url));
             }
         } catch (JSONException e) {
             call.reject("cookies 형식 오류");
@@ -52,6 +52,17 @@ public class SessionCookiesPlugin extends Plugin {
         }
         cm.flush();
         call.resolve();
+    }
+
+    /** 쿠키를 심을 때 붙일 속성. 경로는 url 의 경로 (안양 통합로그인은 Path=/sso 쿠키라 / 로 심으면 같은 이름이 둘이 된다) */
+    static String attributes(String url) {
+        String path = null;
+        try {
+            path = java.net.URI.create(url).getPath();
+        } catch (IllegalArgumentException ignored) {}
+        if (path == null) path = "";
+        while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        return "; Path=" + (path.isEmpty() ? "/" : path) + "; Secure";
     }
 
     /** 앱의 모든 쿠키를 지운다 (계정 바꾸기·새 계정 로그인 전에) */

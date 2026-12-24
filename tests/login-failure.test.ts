@@ -7,7 +7,9 @@ import {
   nextLoginProblem,
   passwordChangePage,
   passwordNoticeOnSuccess,
+  isReject,
   shouldAutoRelogin,
+  transientAlert,
   type LoginProblem,
 } from '../src/core/login-failure.ts';
 import { pathOnly, describePage } from '../src/sources/diagnose.ts';
@@ -39,6 +41,32 @@ describe('자동 로그인 실패 가르기', () => {
     expect(classifyLoginFailure('login_failed', '경로 memberLogin.do>memberLoginProc.do>memberLogin.do')).toBeNull();
   });
 
+  // newsso.anyang.go.kr 로그인 화면의 공개 스크립트(login.js)에 있는 문구 (2026-12-24)
+  it('안양 통합로그인 실제 문구', () => {
+    const wrong = '아이디 또는 비밀번호가 일치하지 않습니다.\n\n5회이상 로그인 실패시 계정정보가 잠김상태로 변경됩니다.';
+    expect(classifyLoginFailure('alert', wrong)).toBe('password');
+    expect(transientAlert('alert', wrong)).toBe(false);
+    expect(classifyLoginFailure('alert', '계정정보가 잠김상태입니다.\n\n새 비밀번호로 재발급해야만 로그인 가능합니다.')).toBe('locked');
+    expect(classifyLoginFailure('alert', '최초 로그인 하여 비밀번호 변경화면으로 이동합니다.\n\n비밀번호를 변경하여 주십시요.')).toBe('password_change');
+    for (const m of ['정상적인 접근 경로가 아닙니다.[EAU006]\n\n잠시후 다시 시도하여 주십시요.', '세션이 만료되었습니다.', '인증 서버 시스템 오류가 발생하였습니다.[connect]\n\n관리자에게 문의하시기 바랍니다.']) {
+      expect(classifyLoginFailure('alert', m)).toBeNull();
+      expect(transientAlert('alert', m)).toBe(true);
+    }
+    expect(classifyLoginFailure('consent')).toBe('consent');
+    expect(classifyLoginFailure('wrong_password')).toBe('password');
+  });
+
+  it('비밀번호 이야기가 없는 사이트 오류는 비밀번호 틀림이 아니다', () => {
+    expect(classifyLoginFailure('alert', '잘못된 접근입니다.')).toBeNull();
+    expect(classifyLoginFailure('alert', '주소를 확인해 주세요')).toBeNull();
+  });
+
+  it('아이디·비밀번호를 실제로 보낸 거절만 센다', () => {
+    expect(isReject('alert', true)).toBe(true);
+    expect(isReject('not_logged_in', false)).toBe(false);
+    expect(isReject('timeout', true)).toBe(false);
+  });
+
   it('로그인은 됐는데 변경 안내가 같이 옴', () => {
     expect(passwordNoticeOnSuccess('pw_notice: 비밀번호를 변경한 지 90일이 지났습니다')).toBe(true);
     expect(passwordNoticeOnSuccess('unverified')).toBe(false);
@@ -63,7 +91,7 @@ describe('자동 로그인 실패 가르기', () => {
 });
 
 describe('계정에 남기는 로그인 문제', () => {
-  const p: LoginProblem = { kind: 'password', at: '2026-12-19T06:00:00.000Z' };
+  const p: LoginProblem = { kind: 'password', at: '2026-12-19T06:00:00.000Z', rule: 2 };
   const soft: LoginProblem = { kind: 'password_change', at: '2026-12-19T06:00:00.000Z' };
 
   it('이번에 알게 된 값이 먼저', () => {
