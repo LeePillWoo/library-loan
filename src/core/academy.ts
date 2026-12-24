@@ -3,6 +3,7 @@
 // 응답 모양(사이트 main-*.js 의 inputValue): { crcl: [{ size, result: { className, title, author, publisher, imgURL,
 //   classDate: 'MMDD' | null, year, weekDate, itemId, amount, saleStatus, promotionFlag } }], nextYear, nextStartDate: 'MMDD', nextCourse, error? }
 // classDate 가 없으면 '{nextYear}년 {weekDate} 주차' → nextStartDate 부터 (주차-1)×7일.
+import { otherVolume, sameTitle } from './same-book.ts';
 
 export interface AcademyItem {
   className?: string | null;
@@ -239,7 +240,7 @@ export function planAcademyUpdate<T extends ListItemLike>(
 ): { updates: Array<{ id: string; patch: Partial<ListItemLike> }>; toAdd: AcademyBook[] } {
   // 둘째 주 분(part 2)은 첫 주 항목을 따라 twoweek.ts 가 맞춘다
   const mine = items.filter((i) => i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId && !i.done && i.pair?.part !== 2);
-  const find = (b: AcademyBook) => mine.find((i) => key(i.title) === key(b.title) || (i.classDates ?? []).includes(b.classDate) && key(i.title).startsWith(key(b.title).slice(0, 4)));
+  const find = (b: AcademyBook) => mine.find((i) => key(i.title) === key(b.title)) ?? mine.find((i) => (i.classDates ?? []).includes(b.classDate) && nearTitle(b.title, i.title, key(i.title)));
   const updates: Array<{ id: string; patch: Partial<ListItemLike> }> = [];
   for (const m of diff.moved) {
     const it = find(m.book);
@@ -272,14 +273,25 @@ export const pastNote = (n: number) => (n ? `지난 수업 ${n}권은 뺐어요`
 /** 사람이 읽을 목록에서 지운 학원 책. 다음부터 자동 반영(새 책 담기)에서 빼고, '다시 담기'로만 담는다 */
 export interface DismissedBook {
   key: string;
+  /** 온 제목 (예전 표시에는 없음) */
+  title?: string;
   classDates: string[];
 }
 
 type BookLike = { title: string; classDates?: string[] };
-/** 커리큘럼 책과 같은 책인지: 제목이 같거나, 같은 수업일에 제목 앞이 같음 (도서관 판 제목이 조금 다를 때) */
-function sameBook(b: AcademyBook, k: string, dates: string[]): boolean {
-  const bk = key(b.title);
-  return bk === k || (dates.some((d) => b.classDates.includes(d)) && k.startsWith(bk.slice(0, 4)));
+/**
+ * 같은 수업일의 책이 제목 표기만 다른 같은 책인지 (도서관 판 제목에 부제가 붙는 등).
+ * 앞 몇 글자만 같은 시리즈의 다른 권('Why? : 우주' ↔ 'Why? : 바다')은 아니다. 옛 '지운 책' 표시는 제목 없이 열쇠(k)만 있다.
+ */
+function nearTitle(curriculum: string, title: string | undefined, k: string): boolean {
+  if (title && sameTitle(curriculum, title)) return true;
+  if (title && otherVolume(curriculum, title)) return false;
+  const [short, long] = [key(curriculum), k].sort((a, b) => a.length - b.length) as [string, string];
+  return short.length >= 2 && long.startsWith(short) && !/^\d/.test(long.slice(short.length));
+}
+/** 커리큘럼 책과 같은 책인지: 제목이 같거나, 같은 수업일에 표기만 조금 다름 */
+function sameBook(b: AcademyBook, k: string, dates: string[], title?: string): boolean {
+  return key(b.title) === k || (dates.some((d) => b.classDates.includes(d)) && nearTitle(b.title, title, k));
 }
 
 /** 앞 목록에 있던 이 학생의 학원 책 중 뒤 목록에서 빠진 것 (읽음 처리한 책은 빼고) */
@@ -287,10 +299,10 @@ export function removedAcademyItems(prev: ListItemLike[], next: ListItemLike[], 
   const ids = new Set(next.map((i) => i.id));
   return prev
     .filter((i) => !ids.has(i.id) && !i.done && i.pair?.part !== 2 && i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId)
-    .map((i) => ({ key: key(i.title), classDates: i.classDates ?? (i.needBy ? [i.needBy] : []) }));
+    .map((i) => ({ key: key(i.title), title: i.title, classDates: i.classDates ?? (i.needBy ? [i.needBy] : []) }));
 }
 
-export const isDismissed = (b: AcademyBook, dismissed: DismissedBook[] | null | undefined) => (dismissed ?? []).some((d) => sameBook(b, d.key, d.classDates));
+export const isDismissed = (b: AcademyBook, dismissed: DismissedBook[] | null | undefined) => (dismissed ?? []).some((d) => sameBook(b, d.key, d.classDates, d.title));
 
 /** 지운 표시에 더하기 (같은 책은 한 번만) */
 export function addDismissed(list: DismissedBook[] | null | undefined, more: DismissedBook[]): DismissedBook[] {
@@ -299,7 +311,7 @@ export function addDismissed(list: DismissedBook[] | null | undefined, more: Dis
   return out;
 }
 /** 다시 담은 책은 지운 표시에서 빼기 */
-export const undismiss = (list: DismissedBook[] | null | undefined, books: AcademyBook[]) => (list ?? []).filter((d) => !books.some((b) => sameBook(b, d.key, d.classDates)));
+export const undismiss = (list: DismissedBook[] | null | undefined, books: AcademyBook[]) => (list ?? []).filter((d) => !books.some((b) => sameBook(b, d.key, d.classDates, d.title)));
 
 /** 커리큘럼 책 중 지금 읽을 목록에 없는 책 (어디서 담았든 같은 제목이면 있는 것) */
 export function missingFromList(books: AcademyBook[], items: ListItemLike[], studentId: string): AcademyBook[] {
@@ -307,7 +319,7 @@ export function missingFromList(books: AcademyBook[], items: ListItemLike[], stu
     (b) =>
       !items.some((i) => {
         const mine = i.source?.kind === 'academy' && 'studentId' in i.source && i.source.studentId === studentId;
-        return mine ? sameBook(b, key(i.title), i.classDates ?? (i.needBy ? [i.needBy] : [])) : key(i.title) === key(b.title);
+        return mine ? sameBook(b, key(i.title), i.classDates ?? (i.needBy ? [i.needBy] : []), i.title) : key(i.title) === key(b.title);
       }),
   );
 }

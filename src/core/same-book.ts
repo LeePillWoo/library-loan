@@ -204,6 +204,26 @@ export function titleIndexKeys(title: string): string[] {
   return [...out];
 }
 
+/** near 까지 찾을 때 더 볼 열쇠 (긴 제목 뒤 권호 앞부분, 'X and the …' 의 뒤쪽) */
+function nearIndexKeys(title: string): string[] {
+  const out = new Set(titleIndexKeys(title));
+  for (const p of shapes(title)) {
+    if (p.vol && !p.name && p.series) out.add(p.series);
+    const w = words(p.text);
+    w.forEach((x, i) => x === 'and' && i < w.length - 1 && out.add(pnorm(w.slice(i + 1).join(' '))));
+  }
+  return [...out];
+}
+/** 여러 제목 중에 같은 책이 있는지 빠르게 (sameTitle 과 같은 답. 목록이 길 때 모두 견주지 않게) */
+export function titleFinder(titles: Iterable<string>): (title: string) => boolean {
+  const near = new Map<string, string[]>();
+  for (const t of new Set(titles)) for (const k of nearIndexKeys(t)) near.set(k, [...(near.get(k) ?? []), t]);
+  return (title) => nearIndexKeys(title).some((k) => near.get(k)?.some((t) => t.trim() === title.trim() || sameTitle(t, title)));
+}
+
+/** 띄어쓰기·문장부호만 뺀 온 제목. titleKey 와 달리 부제·괄호 안을 자르지 않는다 (줄 찾기·검색용) */
+export const flatTitle = (t: string): string => t.normalize('NFC').replace(/[\s·.,:;=/!?'"()[\]\-]/g, '').toLowerCase();
+
 // ---------- 저자 ----------
 
 const ROLE_WORDS = new Set(['by', 'written', 'author', 'authors', 'illustrated', 'illustrator', 'illustration', 'illustrations', 'illus', 'ill', 'pictures', 'picture', 'drawings', 'story', 'text', 'words', 'and', 'the', 'art', 'retold', 'adapted', 'edited', 'editor', 'with', 'jr', 'sr', 'dr', 'mr', 'mrs', 'ms', 'phd', 'et', 'al']);
@@ -286,6 +306,29 @@ export function compareAuthors(want: string[] | null | undefined, got: string[] 
 }
 
 // ---------- 판정 ----------
+
+const parens = (t: string) => (t.match(/\[[^\]]*\]|\([^)]*\)/g) ?? []).map((x) => pnorm(x.replace(EDITION, ' '))).filter(Boolean).join('|');
+/** 제목이 괄호 안까지 사실상 똑같은지. 'Why?' ↔ 'Why? (우주)' 는 아님 (한쪽 괄호가 권 이름일 수 있음) */
+export const identicalTitle = (a: string, b: string): boolean => a.trim() === b.trim() || (compareTitles(a, b) === 'exact' && parens(a) === parens(b));
+
+/**
+ * 하나를 버려도 될 만큼 확실히 같은 책인지 (백업 합치기). 조금이라도 모르면 false → 둘 다 남긴다.
+ * ISBN 이 서로 다르면 제목·저자가 같아도 권차가 빠진 시리즈일 수 있어 같다고 하지 않는다.
+ */
+export function surelySame(a: BookId, b: BookId): boolean {
+  const [x, y] = [a.isbn13 || null, b.isbn13 || null];
+  if (x && x === y) return !otherVolume(a.title, b.title);
+  if ((x && y) || !identicalTitle(a.title, b.title)) return false;
+  const author = compareAuthors(a.authors, b.authors);
+  if (author !== null) return author;
+  if (x !== y) return false;
+  return !isShortTitle(a.title) || JSON.stringify(a.authors ?? []) === JSON.stringify(b.authors ?? []);
+}
+interface BookId {
+  title: string;
+  isbn13?: string | null;
+  authors?: string[] | null;
+}
 
 const isbnOf = (s: string | null | undefined) => (s ? toIsbn13(s) : null);
 

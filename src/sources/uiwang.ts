@@ -1,8 +1,8 @@
-import { compareWorks } from '../core/same-book.ts';
+import { flatTitle, compareWorks } from '../core/same-book.ts';
 import { toIsbn13 } from '../core/urls.ts';
 // 의왕시 도서관 홈페이지 (www.uwlib.or.kr) 통합검색 — 로그인 없이 권별 상태·반납예정일이 목록에 바로 나온다.
 // ISBN 검색은 0건이라 제목으로 찾고, 결과에서 같은 책만 고른다.
-import { dotDate, normTitle, text } from './html.ts';
+import { dotDate, text } from './html.ts';
 import { politeFetch, type FetchFn } from './polite.ts';
 import type { CopyState } from './anyang.ts';
 import { parseUwRef, type UwRef } from './uiwang-loan.ts';
@@ -165,13 +165,15 @@ export function uiwangClient(fetchFn: FetchFn = politeFetch) {
 /** 의왕 검색 결과 → 책 후보 (안양에 없는 책을 찾을 때). 종이책만, 같은 ISBN 은 한 번 */
 export function uiwangCandidates(items: UiwangCopy[]): Array<{ title: string; authors: string[]; publisher: string | null; isbn13: string | null; isbn10: null; thumbnail: string | null; year: string | null }> {
   const seen = new Set<string>();
+  // 부제·권차까지: ISBN 없는 시리즈의 다른 권을 한 권으로 합치지 않는다
+  const keyOf = (x: { isbn13: string | null; title: string; publisher: string | null }) => x.isbn13 ?? `${flatTitle(x.title.replace(/\s*\[[^\]]*\]\s*$/, ''))}|${x.publisher ?? ''}`;
   const out: ReturnType<typeof uiwangCandidates> = [];
   for (const c of items) {
     if (c.kind && c.kind !== '도서') continue;
-    const key = c.isbn13 ?? `${normTitle(c.title)}|${c.publisher ?? ''}`;
+    const key = keyOf(c);
     if (seen.has(key)) {
       // 같은 책 다른 권에만 표지가 있으면 그걸로 채운다
-      const o = out.find((x) => (x.isbn13 ?? `${normTitle(x.title)}|${x.publisher ?? ''}`) === key);
+      const o = out.find((x) => keyOf(x) === key);
       if (o && !o.thumbnail && c.cover) o.thumbnail = c.cover;
       continue;
     }

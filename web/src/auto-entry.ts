@@ -264,6 +264,7 @@ async function main() {
 
   if (s.notify.watch) {
     const list = repo.watch();
+    const hits = new Set<string>();
     for (const w of list) {
       if (w.notifiedAt) continue;
       try {
@@ -272,13 +273,14 @@ async function main() {
         const hit = watchHit(av.holdings, s.myLibraryIds);
         if (hit) {
           notes.push(watchNotice(w, hit, day));
-          w.notifiedAt = day;
+          hits.add(w.isbn13);
         }
       } catch {
         /* 다음에 */
       }
     }
-    repo.saveWatch(list);
+    // 묻는 사이 넣거나 뺀 책은 그대로 두고 알린 표시만 더한다
+    if (hits.size) repo.saveWatch(repo.watch().map((w) => (hits.has(w.isbn13) ? { ...w, notifiedAt: day } : w)));
   }
   post(notes);
   report.notices = notes.length;
@@ -305,6 +307,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   };
   const now = new Date();
   const reading = repo.readingList();
+  const before = new Map(reading.map((i) => [i.id, JSON.stringify(i.recheck ?? null)]));
   // 퍼플 책은 상호대차하지 않으니 다시 확인하지 않는다
   const due = reading.filter((i) => !isPurpleItem(i) && !secondCopySettled(i) && needsRecheck(i, day, applyDateOf, appliedFor(i, accounts)) && recheckDue(i.recheck, now)).slice(0, 5);
   // 신청된 책은 다시 확인 끝
@@ -384,9 +387,11 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   const latest = repo.readingList();
   for (const i of latest) {
     const mine = reading.find((x) => x.id === i.id);
-    if (mine && mine.recheck !== undefined) i.recheck = mine.recheck;
-    if (mine && continued.has(i.id)) i.flag = mine.flag;
-    if (mine && mine.isbn13 === i.isbn13 && mismatched.has(i.id)) i.needsChoice = mismatched.get(i.id);
+    // 확인하는 사이 사람이 다른 책으로 바꿨으면 그 책의 것이 아니다
+    if (!mine || mine.isbn13 !== i.isbn13 || mine.title !== i.title) continue;
+    if (JSON.stringify(mine.recheck ?? null) !== before.get(i.id)) i.recheck = mine.recheck;
+    if (continued.has(i.id)) i.flag = mine.flag;
+    if (mismatched.has(i.id)) i.needsChoice = mismatched.get(i.id);
   }
   repo.saveReadingList(latest);
   return due.length;

@@ -7,7 +7,7 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './a
 // 웹앱 진입점. 화면 6개(찾기·읽을 목록·내 서재·기록·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
-import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, titleKey, type LibraryAccount } from '../../src/core/account.ts';
+import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, type LibraryAccount } from '../../src/core/account.ts';
 import { runErrorNotice } from '../../src/core/run-notice.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
 import { LIBRARIES, isTemporarilyClosed, localDay, localStamp, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
@@ -70,7 +70,7 @@ import { seedLoanHistory } from '../../src/core/history.ts';
 import { openAnyangReserve, type AyReserveDeps } from './anyang-reserve-ui.ts';
 import { findBook } from './find-book.ts';
 import { repairLinks } from './repair-links.ts';
-import { compareAuthors, linkBroken, sameTitle, SIMILAR_TEXT } from '../../src/core/same-book.ts';
+import { compareAuthors, compareTitles, linkBroken, otherVolume, sameTitle, SIMILAR_TEXT, titleFinder } from '../../src/core/same-book.ts';
 import { sendAnyangReserve } from './anyang-reserve-client.ts';
 
 bindAvatars();
@@ -710,7 +710,12 @@ function callLabel(items: CopyRef[] | undefined): string {
 
 /** 이 책이 읽을 목록(안 읽음)에 있으면 그 항목 */
 function readingItemFor(book: { title: string; isbn13: string | null; authors?: string[] }): ReadingItem | null {
-  return repo.readingList().find((i) => !i.done && ((book.isbn13 && (i.isbn13 === book.isbn13 || i.alternates?.includes(book.isbn13))) || (sameTitle(i.title, book.title) && compareAuthors(i.authors, book.authors) !== false))) ?? null;
+  const items = repo.readingList().filter((i) => !i.done);
+  return (
+    items.find((i) => book.isbn13 && (i.isbn13 === book.isbn13 || i.alternates?.includes(book.isbn13))) ??
+    items.find((i) => sameTitle(i.title, book.title) && compareAuthors(i.authors, book.authors) !== false) ??
+    null
+  );
 }
 
 function availabilityHtml(book: BookCandidate, a: Availability) {
@@ -1514,7 +1519,7 @@ async function applyInSite(acc: LibraryAccount, url: string) {
     await openPopupAndWait(acc, url);
     await refreshAccount(acc.id, true);
     const now = accounts().find((x) => x.id === acc.id)?.status?.interloans ?? [];
-    const added = now.find((i) => i.active && !before.has(`${i.title}|${i.requestedAt ?? ''}`) && titleKey(i.title).includes(titleKey(book.title).slice(0, 6)));
+    const added = now.find((i) => i.active && !before.has(`${i.title}|${i.requestedAt ?? ''}`) && compareTitles(i.title, book.title) !== 'no' && !otherVolume(i.title, book.title));
     if (added) {
       c.result = { ok: true, message: `도서관 화면에서 신청됐어요 (${added.status ?? '신청'})`, test: false };
       repo.addApplyLog({
@@ -2602,7 +2607,7 @@ function openTarget(target: string) {
   else if (kind === 'book') {
     // 알림의 책 이력: 한 권이면 바로, 여러 권이면 고르기
     const titles = arg.split('|').filter(Boolean);
-    const itemOf = (t: string) => repo.readingList().find((i) => sameTitle(i.title, t)) ?? ({ id: '', title: t, order: 0 } as ReadingItem);
+    const itemOf = (t: string) => repo.readingList().find((i) => i.title.trim() === t.trim()) ?? repo.readingList().find((i) => sameTitle(i.title, t)) ?? ({ id: '', title: t, order: 0 } as ReadingItem);
     if (titles.length === 1) timelineSheet(itemOf(titles[0]!));
     else if (titles.length) {
       openSheet(`<h2>어느 책 이력을 볼까요</h2><div class="stack">${titles.map((t, i) => `<button class="btn" data-bt="${i}">${esc(t)}</button>`).join('')}</div><div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
@@ -2793,17 +2798,17 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
     st.unreadable?.includes(key) && !items.length
       ? `<section class="group" data-shelf="${key}"><div class="group-head"><h3>${title}</h3></div>
           <ul class="lib-list"><li class="lib-row empty">목록을 읽지 못했어요 <button class="link inline" data-acc="${pages[key]}" data-id="${acc.id}">홈페이지에서 보기 ${siteIcon()}</button></li></ul></section>`
-      : `<section class="group" data-shelf="${key}"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
+      : `<section class="group" data-shelf="${key}"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>${st.unreadable?.includes(key) && st[key].length ? '<p class="meta">이번엔 목록을 못 읽어 지난번 내용이에요</p>' : ''}
           <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${emptyShelf(empty)}</li>`}</ul></section>`;
   // 앱에서 방금 신청했는데 홈페이지 목록에 아직 없는 책 (최근 7일)
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
-  const listed = new Set([...st.interloans.map((i) => titleKey(i.title)), ...st.reservations.map((r) => titleKey(r.title))]);
+  const listed = titleFinder([...st.interloans, ...st.reservations].map((x) => x.title));
   const tags = sourceTagger(repo);
   const reads = readMarker(repo, esc);
   const lent = loanBooks(acc);
   const pending = repo
     .applyLog()
-    .filter((e) => e.accountId === acc.id && e.ok && !e.test && e.at > since && !listed.has(titleKey(e.title)));
+    .filter((e) => e.accountId === acc.id && e.ok && !e.test && e.at > since && !listed(e.title));
   const pendingRow = (kind: 'interloan' | 'reservation') =>
     pending
       .filter((e) => e.kind === kind)
@@ -2849,7 +2854,7 @@ function uwListsHtml(st: NonNullable<LibraryAccount['status']>, acc: LibraryAcco
   const site = (act: string, label: string) => (can ? `<button class="link inline lib-act" data-acc="${act}" data-id="${acc.id}">${label} ${siteIcon()}</button>` : '');
   const btn = (kind: ActionKind, title: string, label: string) => (can ? `<button class="link inline lib-act" data-my="${kind}" data-id="${acc.id}" data-title="${esc(title)}">${label}</button>` : '');
   const sec = (key: string, title: string, items: string[], empty: string, unread = false) =>
-    `<section class="group" data-shelf="${key}"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>
+    `<section class="group" data-shelf="${key}"><div class="group-head"><h3>${title}</h3><span class="meta num">${items.length}</span></div>${unread && items.length ? '<p class="meta">이번엔 목록을 못 읽어 지난번 내용이에요</p>' : ''}
       <ul class="lib-list">${items.join('') || `<li class="lib-row empty">${unread ? `목록을 읽지 못했어요 ${site(key === 'loans' ? 'site-loans' : 'site-reservations', '홈페이지에서 보기')}` : emptyShelf(empty)}</li>`}</ul></section>`;
   const loanRow = (l: (typeof st.loans)[number]) => {
     const late = l.overdueDays > 0 || (l.dueDate != null && l.dueDate < t);
@@ -3003,7 +3008,7 @@ async function myAction(id: string, kind: ActionKind, title: string, button: HTM
     const req = prep.request;
     const siteAsk = req.confirmText ? `\n홈페이지 안내: ${req.confirmText}` : '';
     // 반납연기: 연장하면 바뀌는 반납일 (규정을 아는 도서관만: 의왕 7일)
-    const loan = kind === 'renew' ? acc.status?.loans.find((l) => titleKey(l.title) === titleKey(title)) : null;
+    const loan = kind === 'renew' ? acc.status?.loans.find((l) => l.title === title) : null;
     const newDue = loan ? renewInfo(loan, today(), rulesOf(acc)).newDue : null;
     const dueLine = loan?.dueDate && newDue ? `반납일이 ${md(loan.dueDate)} → ${md(newDue)}로 바뀌어요 (한 번만 할 수 있어요)` : '';
     const where = siteOf(acc) === 'uiwang' ? '의왕시 도서관' : '안양시 도서관';

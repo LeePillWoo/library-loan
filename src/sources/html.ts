@@ -20,15 +20,6 @@ export function dotDate(s: string | undefined | null): string | null {
   return m ? `${m[1]}-${m[2]!.padStart(2, '0')}-${m[3]!.padStart(2, '0')}` : null;
 }
 
-/** 공백·문장부호를 빼고 비교용으로 */
-export function normTitle(s: string): string {
-  return s
-    .split(/\s:\s|\s=\s/)[0]!
-    .replace(/\[[^\]]*\]/g, '')
-    .replace(/[\s·.,:;!?'"()\-]/g, '')
-    .toLowerCase();
-}
-
 /** 목록 데이터의 발행처는 끝에 구두점이 붙어 오기도 한다: "Riri:" → "Riri", ":" → null */
 export function cleanPublisher(s: string | null | undefined): string | null {
   const v = (s ?? '').replace(/^[\s:;,/=.]+|[\s:;,/=.]+$/g, '').trim();

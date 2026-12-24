@@ -24,7 +24,7 @@ import {
   type AcademyBook,
   type AcademyDiff,
 } from '../../src/core/academy.ts';
-import { titleKey } from '../../src/core/account.ts';
+import { sameTitle, titleFinder } from '../../src/core/same-book.ts';
 import { academyGaps, gapNote, upcomingGaps, type AcademyGap } from '../../src/core/academy-gaps.ts';
 import { ensurePairs } from './academy-weeks.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
@@ -253,15 +253,16 @@ export async function deleteStudent(id: string): Promise<boolean> {
 /** 이미 신청했거나 빌린 책인지 (신청 기록·내 서재) */
 function appliedCheck(): (i: ReadingItem) => boolean {
   const { repo } = ctx;
-  const keys = new Set<string>();
-  for (const l of repo.applyLog()) if (l.ok && !l.test) keys.add(titleKey(l.title));
+  const titles: string[] = [];
+  for (const l of repo.applyLog()) if (l.ok && !l.test) titles.push(l.title);
   for (const a of repo.accounts()) {
-    for (const x of a.status?.interloans ?? []) keys.add(titleKey(x.title));
-    for (const x of a.status?.loans ?? []) keys.add(titleKey(x.title));
-    for (const x of a.status?.reservations ?? []) keys.add(titleKey(x.title));
+    for (const x of a.status?.interloans ?? []) titles.push(x.title);
+    for (const x of a.status?.loans ?? []) titles.push(x.title);
+    for (const x of a.status?.reservations ?? []) titles.push(x.title);
   }
-  for (const r of repo.records()) keys.add(titleKey(r.title));
-  return (i) => !!i.done || keys.has(titleKey(i.title));
+  for (const r of repo.records()) titles.push(r.title);
+  const applied = titleFinder(titles);
+  return (i) => !!i.done || applied(i.title);
 }
 
 export async function check(id: string) {
@@ -461,15 +462,15 @@ function historySheet(id: string) {
 /** 책 한 권의 이력: 커리큘럼 → 신청 → 도착 → 대출 → 반납·연장·취소 */
 export function timelineSheet(item: ReadingItem) {
   const { esc, repo } = ctx;
-  const k = titleKey(item.title);
+  const same = (t: string) => t.trim() === item.title.trim() || sameTitle(item.title, t);
   const rows: Array<{ at: string; text: string }> = [];
   for (const e of repo.bookEvents(titleOf(item.title))) rows.push({ at: e.at, text: e.text });
-  for (const l of repo.applyLog()) if (titleKey(l.title) === k && !l.test) rows.push({ at: l.at, text: `${l.ok ? '신청' : '신청 안 됨'} · ${l.accountName}${l.libraryName ? ` · ${l.libraryName}` : ''}${l.message ? ` · ${l.message}` : ''}` });
+  for (const l of repo.applyLog()) if (same(l.title) && !l.test) rows.push({ at: l.at, text: `${l.ok ? '신청' : '신청 안 됨'} · ${l.accountName}${l.libraryName ? ` · ${l.libraryName}` : ''}${l.message ? ` · ${l.message}` : ''}` });
   for (const a of repo.accounts()) {
-    for (const x of a.status?.interloans ?? []) if (titleKey(x.title) === k) rows.push({ at: x.requestedAt ?? a.status!.fetchedAt, text: `상호대차 ${x.status ?? ''} · ${a.nickname}` });
-    for (const x of a.status?.loans ?? []) if (titleKey(x.title) === k) rows.push({ at: x.loanDate ?? a.status!.fetchedAt, text: `대출 중 · 반납 ${x.dueDate ? md(x.dueDate) : '-'} · ${a.nickname}` });
+    for (const x of a.status?.interloans ?? []) if (same(x.title)) rows.push({ at: x.requestedAt ?? a.status!.fetchedAt, text: `상호대차 ${x.status ?? ''} · ${a.nickname}` });
+    for (const x of a.status?.loans ?? []) if (same(x.title)) rows.push({ at: x.loanDate ?? a.status!.fetchedAt, text: `대출 중 · 반납 ${x.dueDate ? md(x.dueDate) : '-'} · ${a.nickname}` });
   }
-  for (const r of repo.records()) if (titleKey(r.title) === k) rows.push({ at: r.borrowedAt ?? r.requestedAt, text: `기록 · ${r.status}` });
+  for (const r of repo.records()) if (same(r.title)) rows.push({ at: r.borrowedAt ?? r.requestedAt, text: `기록 · ${r.status}` });
   rows.sort((a, b) => a.at.localeCompare(b.at));
   ctx.openSheet(`<h2>${esc(item.title)}</h2>
     ${rows.length ? `<ol class="timeline">${rows.map((r) => `<li><small class="meta num">${esc(localDay(r.at).slice(5).replace('-', '/'))}</small> ${esc(r.text)}</li>`).join('')}</ol>` : '<p class="meta">아직 기록이 없어요</p>'}

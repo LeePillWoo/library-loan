@@ -37,6 +37,16 @@ export interface MyLibraryStatus {
   unreadable?: Array<'loans' | 'interloans' | 'reservations'>;
 }
 
+/**
+ * 이번에 못 읽은 칸(unreadable)은 0건이 아니라 지난번 내용을 그대로 둔다.
+ * 비워 두면 도착 알림이 다시 오고, 이미 신청한 책을 못 알아보고, 남은 권수가 많게 나온다.
+ */
+export function keepUnreadable(prev: MyLibraryStatus | null | undefined, next: MyLibraryStatus): MyLibraryStatus {
+  const out = { ...next };
+  for (const k of next.unreadable ?? []) if (!next[k].length && prev?.[k]?.length) Object.assign(out, { [k]: prev[k] });
+  return out;
+}
+
 export interface AccountQuota {
   loans: number;
   overdue: LoanItem[];

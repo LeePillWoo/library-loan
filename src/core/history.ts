@@ -4,6 +4,7 @@
 import type { LoanItem } from '../sources/anyang-mypage.ts';
 import type { LibraryAccount, MyLibraryStatus } from './account.ts';
 import { daysBetween, titleKey } from './account.ts';
+import { flatTitle } from './same-book.ts';
 
 export type HistoryState = 'loan' | 'overdue' | 'returned';
 
@@ -194,7 +195,8 @@ export interface HistoryFilter {
 }
 
 export function filterHistory(list: HistoryEntry[], f: HistoryFilter, todayIso: string): HistoryEntry[] {
-  const q = f.q ? titleKey(f.q) : '';
+  // 부제까지: 'Why? : 우주' 를 '우주' 로도 찾는다
+  const q = f.q ? flatTitle(f.q) : '';
   return list.filter((e) => {
     if (f.accountId && e.accountId !== f.accountId) return false;
     if (f.site && e.site !== f.site) return false;
@@ -202,7 +204,7 @@ export function filterHistory(list: HistoryEntry[], f: HistoryFilter, todayIso: 
     if (f.state === 'open' && st === 'returned') return false;
     if (f.state === 'overdue' && st !== 'overdue') return false;
     if (f.state === 'returned' && st !== 'returned') return false;
-    if (q && !titleKey(e.title).includes(q) && !(e.library ?? '').includes(f.q!.trim())) return false;
+    if (q && !flatTitle(e.title).includes(q) && !(e.library ?? '').includes(f.q!.trim())) return false;
     return true;
   });
 }

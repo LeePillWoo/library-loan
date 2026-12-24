@@ -1,7 +1,7 @@
 // 퍼플아카데미 추천도서: "그 책이 어느 도서관에 있는지" (순수 함수).
 // 퍼플 책은 상호대차·자동 신청·다시 확인 대상이 아니다. 안양 모든 도서관 + 의왕 글로벌도서관을 같이 찾아 소장 정보만 보여 준다.
 // 화면은 web/src/purple-ui.ts, 가져오기·소장 찾기는 web/src/purple-sync.ts (앱 버튼·매주 월요일 백그라운드 공용).
-import { titleKey } from './account.ts';
+import { compareAuthors, identicalTitle, titleFinder } from './same-book.ts';
 import { libraryById } from './libraries.ts';
 import type { HoldingState, LibraryHolding } from './types.ts';
 import type { PurpleBook } from '../sources/purple.ts';
@@ -205,14 +205,8 @@ export function splitPurpleWeeks(all: PurpleWeek[]): { current: PurpleWeek[]; pa
 /** 여러 계정의 이번 주 책을 하나로 (같은 책은 한 번) */
 export function combineEntries(weeks: PurpleWeek[]): PurpleEntry[] {
   const out: PurpleEntry[] = [];
-  const seen = new Set<string>();
-  for (const w of weeks)
-    for (const e of w.entries) {
-      const k = titleKey(e.book.title);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.push(e);
-    }
+  const same = (a: PurpleEntry['book'], b: PurpleEntry['book']) => a.kplbn === b.kplbn || (identicalTitle(a.title, b.title) && compareAuthors(a.author ? [a.author] : [], b.author ? [b.author] : []) !== false);
+  for (const w of weeks) for (const e of w.entries) if (!out.some((x) => same(x.book, e.book))) out.push(e);
   return out;
 }
 
@@ -239,7 +233,7 @@ export function sourceIndex(reading: Array<{ title: string; isbn13?: string | nu
   const paste = new Set<string>();
   const photo = new Set<string>();
   const add = (set: Set<string>, title: string | null | undefined, isbn?: string | null) => {
-    if (title && titleKey(title)) set.add(`t:${titleKey(title)}`);
+    if (title?.trim()) set.add(`t:${title}`);
     if (isbn) set.add(`i:${isbn}`);
   };
   for (const i of reading) {
@@ -257,10 +251,17 @@ export function sourceIndex(reading: Array<{ title: string; isbn13?: string | nu
   return { msc, purple, paste, photo };
 }
 
+const finders = new WeakMap<Set<string>, { size: number; find: (title: string) => boolean }>();
+/** 표의 제목들 중 같은 책이 있는지 (same-book.ts: 시리즈의 다른 권은 아님) */
+function hasTitle(set: Set<string>, title: string): boolean {
+  let f = finders.get(set);
+  if (f?.size !== set.size) finders.set(set, (f = { size: set.size, find: titleFinder([...set].filter((k) => k.startsWith('t:')).map((k) => k.slice(2))) }));
+  return f!.find(title);
+}
+
 /** 책 한 권의 출처 태그. 어디에도 없으면 '직접 빌림'. 여러 개 가능 (MSC·퍼플이 붙여넣기·사진보다 먼저) */
 export function sourceTags(idx: SourceIndex, book: { title: string; isbn13?: string | null }): SourceTag[] {
-  const keys = [`t:${titleKey(book.title)}`, ...(book.isbn13 ? [`i:${book.isbn13}`] : [])];
-  const has = (set: Set<string> | undefined) => !!set && keys.some((k) => set.has(k));
+  const has = (set: Set<string> | undefined) => !!set && ((!!book.isbn13 && set.has(`i:${book.isbn13}`)) || hasTitle(set, book.title));
   const tags: SourceTag[] = [];
   if (has(idx.msc)) tags.push('MSC');
   if (has(idx.purple)) tags.push('퍼플');

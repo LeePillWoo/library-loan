@@ -3,7 +3,8 @@
 // ① 줄마다 버튼의 onclick / href="javascript:" 호출 ② 그 함수 본문에서 주소·보내는 값의 출처를 일반적으로 읽는다.
 // 값 하나라도 확실히 못 채우면 ok:false → 앱은 홈페이지 화면을 앱 안 브라우저로 연다.
 // 화면이 다르면 tests/fixtures/actions-*.html (가짜 이름·번호)을 실제 구조로 바꾸고 테스트부터 고친다.
-import { text, normTitle } from './html.ts';
+import { flatTitle, sameTitle } from '../core/same-book.ts';
+import { text } from './html.ts';
 import { ANYANG_HOST, TITLE, alerts, isLoginRequired, maskNames, parseRows, pick, type ApplyResult } from './anyang-mypage.ts';
 
 export type ActionKind = 'renew' | 'cancelInterloan' | 'cancelReservation' | 'cancelUnmanned';
@@ -639,9 +640,10 @@ export function isAnyangUrl(url: string): boolean {
 /** 제목(또는 parseRows 순서 번호)으로 줄 찾기 */
 function findRow(rows: RowActions[], row: string | number): RowActions[] | string {
   if (typeof row === 'number') return rows[row] ? [rows[row]!] : '목록에서 그 줄을 찾지 못했어요';
-  const n = normTitle(row);
-  const exact = rows.filter((r) => r.title && normTitle(r.title) === n);
-  const list = exact.length ? exact : rows.filter((r) => r.title && n && (normTitle(r.title).includes(n) || n.includes(normTitle(r.title))));
+  // 온 제목이 같은 줄 먼저, 없으면 같은 책 규칙으로. 앞부분만 견주면 시리즈의 다른 권을 취소할 수 있다
+  const n = flatTitle(row);
+  const exact = rows.filter((r) => n && flatTitle(r.title) === n);
+  const list = exact.length ? exact : rows.filter((r) => r.title && sameTitle(r.title, row));
   if (!list.length) return '목록에서 그 책을 찾지 못했어요';
   // 같은 제목이 여러 줄이면 그중 해당 버튼이 있는 줄이 하나뿐일 때만 (buildAction 에서)
   return list;

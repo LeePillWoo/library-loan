@@ -1,6 +1,6 @@
-import { titleKey } from '../../src/core/account.ts';
 import type { HistoryEntry } from '../../src/core/history.ts';
 import { findMark, isLoose, sameVolume } from '../../src/core/read-tags.ts';
+import { titleIndexKeys } from '../../src/core/same-book.ts';
 import { bookRow, coverLookup, type BookRowRef } from './book-row.ts';
 import { historyEntryHtml, openHistory, type HistoryCtx } from './history.ts';
 import { readerChipFace, readerFilterTags, readMarker } from './read-tags.ts';
@@ -18,11 +18,11 @@ export function renderJournal(view: HTMLElement, ctx: HistoryCtx, header: string
   const marker = readMarker(repo, esc);
   const cover = coverLookup(repo);
   const loans = repo.loanHistory().sort((a, b) => (b.loanDate ?? '').localeCompare(a.loanDate ?? ''));
-  // 같은 권끼리만 묶는다 ('Why? : 우주' 와 'Why? : 바다' 는 따로). 앞 제목이나 ISBN 이 같은 묶음만 견준다
+  // 같은 권끼리만 묶는다 ('Why? : 우주' 와 'Why? : 바다' 는 따로). 제목 열쇠나 ISBN 이 겹치는 묶음만 견준다
   const groups: HistoryEntry[][] = [];
   const near = new Map<string, HistoryEntry[][]>();
   for (const e of loans) {
-    const keys = [titleKey(e.title), e.isbn13].filter((k): k is string => !!k);
+    const keys = [...titleIndexKeys(e.title), ...(e.isbn13 ? [e.isbn13] : [])];
     let group = keys.flatMap(k => near.get(k) ?? []).find(g => sameVolume(g[0]!, e));
     if (group) group.push(e);
     else groups.push(group = [e]);

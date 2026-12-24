@@ -3,7 +3,7 @@
 // 예전 체크(v 없음)는 부제 앞 제목으로만 맞췄다: 어느 권인지 알면 그 권에만, 모르면 예전처럼 보인다. 지우거나 나눠 붙이지 않는다.
 // 저장은 이 폰(localStorage 'read-marks'·'read-tags'), 백업 파일에는 넣는다(가족 데이터). 진단·서버에는 넣지 않는다.
 import { titleKey } from './account.ts';
-import { compareAuthors, compareTitles, otherVolume, sameTitle, titleIndexKeys } from './same-book.ts';
+import { compareAuthors, compareTitles, identicalTitle, isShortTitle, otherVolume, sameTitle, titleIndexKeys } from './same-book.ts';
 import { localDay } from './libraries.ts';
 
 export interface ReadMark {
@@ -80,8 +80,8 @@ function isMarkOf(m: ReadMark, book: BookLike): boolean {
   const author = compareAuthors(m.authors, book.authors);
   return author !== false && (!m.v || !differ(m, book) || author === true);
 }
-/** 제목이 사실상 똑같은지 (기호뿐인 제목은 글자 그대로) */
-const sameText = (a: string, b: string) => a.trim() === b.trim() || compareTitles(a, b) === 'exact';
+/** 제목이 괄호 안까지 사실상 똑같은지 */
+const sameText = (a: string, b: string) => identicalTitle(a, b);
 const differ = (a: { isbn13?: string | null }, b: { isbn13?: string | null }) => !!a.isbn13 && !!b.isbn13 && a.isbn13 !== b.isbn13;
 
 /**
@@ -115,13 +115,13 @@ function indexOf(marks: ReadMark[]): MarkIndex {
 }
 
 /** 바로 이 책의 체크 (새 방식으로 적은 것 먼저) */
-function exactMark(store: ReadStore, book: BookLike, kind?: 'new' | 'old'): ReadMark | null {
+function exactMark(store: ReadStore, book: BookLike, kind?: 'new' | 'old', ok: (m: ReadMark) => boolean = () => true): ReadMark | null {
   const x = indexOf(store.marks);
   const near = [
     ...[book.regNo, book.isbn13].flatMap((k) => (k ? (x.id.get(k) ?? []) : [])),
     ...idsOf(book).flatMap(titleIndexKeys).flatMap((k) => x.title.get(k) ?? []),
   ].filter((m) => isMarkOf(m, book));
-  if (kind) return near.find((m) => !!m.v === (kind === 'new')) ?? null;
+  if (kind) return near.find((m) => !!m.v === (kind === 'new') && ok(m)) ?? null;
   return near.find((m) => m.v) ?? near[0] ?? null;
 }
 
@@ -283,9 +283,22 @@ function union(a: ReadMark, b: ReadMark): ReadMark {
   const list = (k: 'regNos' | 'also') => [...new Set([...(a[k] ?? []), ...(b[k] ?? [])])].filter((t) => k === 'regNos' || t.trim() !== a.title.trim());
   const m: ReadMark = { ...a, read: a.read || b.read, readAt: a.readAt ?? b.readAt ?? null, tags: uniqTags([...a.tags, ...b.tags]), isbn13: a.isbn13 || b.isbn13 || null };
   if (list('regNos').length) m.regNos = list('regNos');
-  if (list('also').length) m.also = list('also');
+  const also = list('also');
+  // 한쪽에만 권 이름이 적혀 있으면 잃지 않게 남긴다
+  if (specific(b.title) && !sameText(a.title, b.title) && !also.includes(b.title)) also.push(b.title);
+  if (also.length) m.also = also;
   if (m.read || m.tags.length) delete m.off;
   return m;
+}
+
+/**
+ * 두 체크를 한 줄로 합쳐도 잃는 게 없는지. 아니면 둘 다 남긴다.
+ * ISBN 이 서로 다르거나, 옛 체크의 짧은 제목('Why?')에 한쪽만 ISBN 이 있으면 다른 권일 수 있다.
+ */
+function canJoin(a: ReadMark, b: ReadMark): boolean {
+  if (a.regNos?.some((r) => b.regNos?.includes(r)) || (a.isbn13 && a.isbn13 === b.isbn13)) return true;
+  if (differ(a, b) || !identicalTitle(a.title, b.title)) return false;
+  return !!a.v || !!a.isbn13 === !!b.isbn13 || !isShortTitle(a.title);
 }
 
 /** 백업 합치기: 같은 책은 읽음이면 읽음, 태그는 둘 다. 없는 책은 더함 */
@@ -293,7 +306,7 @@ export function mergeReads(mine: ReadStore | null | undefined, theirs: ReadStore
   const out: ReadStore = { marks: [...(mine?.marks ?? [])], tags: uniqTags([...(mine?.tags ?? []), ...(theirs?.tags ?? [])]) };
   for (const m of theirs?.marks ?? []) {
     const book = { ...m, regNo: m.regNos?.[0] };
-    const same = exactMark(out, book, m.v ? 'new' : 'old');
+    const same = exactMark(out, book, m.v ? 'new' : 'old', (x) => canJoin(x, m));
     const other = exactMark(out, book, m.v ? 'old' : 'new');
     // '이 권은 아님'은 내 폰에 그 책 체크가 없을 때만 (합치면서 읽음을 끄지 않게)
     if (!same && m.off && findMark(out, book)) continue;
