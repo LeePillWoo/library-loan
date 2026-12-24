@@ -28,6 +28,21 @@ export function booksForWeek(items: ReadingItem[], todayIso: string): ReadingIte
     .sort((a, b) => a.order - b.order);
 }
 
+/**
+ * 확인하면서 찾은 ISBN·저자를 '지금' 읽을 목록에 채운다. 확인하는 동안 넣거나 지우거나 고친 것은 그대로 둔다.
+ * 채울 것이 없으면 null (저장하지 않음).
+ */
+export function fillFoundBooks(items: ReadingItem[], found: Map<string, { isbn13: string | null; authors: string[] }>): ReadingItem[] | null {
+  let changed = false;
+  const next = items.map((i) => {
+    const f = found.get(i.id);
+    if (!f?.isbn13 || i.isbn13) return i;
+    changed = true;
+    return { ...i, isbn13: f.isbn13, authors: f.authors };
+  });
+  return changed ? next : null;
+}
+
 export function routineTitle(todayIso: string, weekday: number): string {
   const d = routineDateThisWeek(todayIso, weekday);
   const phase = routinePhase(todayIso, weekday);
