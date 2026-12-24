@@ -2,6 +2,7 @@
 // 사람이 고친 값(temporaryClosure, closedDays, pickup)은 건드리지 않는다.
 // 사용: .env 에 DATA4LIBRARY_AUTH_KEY 넣고 `npm run fetch:libraries` (--dry 면 파일 안 씀)
 import { readFileSync, writeFileSync } from 'node:fs';
+import { seoulParts } from '../src/core/greeting.ts';
 import { DATA4LIBRARY_BASE } from '../src/sources/index.ts';
 import type { Library } from '../src/core/types.ts';
 
@@ -67,7 +68,7 @@ if (extra.length) {
   console.log('\n설정에 없는 도서관 (필요하면 libraries.json 에 직접 추가):');
   for (const r of extra) console.log(`  ${r.libCode}  ${r.libName}  ${r.address}`);
 }
-file.updatedAt = new Date().toISOString().slice(0, 10);
+file.updatedAt = seoulParts().date;
 if (!dry) {
   writeFileSync(path, JSON.stringify(file, null, 2) + '\n');
   console.log(`\n${path} 갱신`);

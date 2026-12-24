@@ -59,7 +59,7 @@ import {
 } from '../../src/sources/uiwang-loan.ts';
 
 import { matchesBook, parseUiwangSearch, uiwangSearchUrl } from '../../src/sources/uiwang.ts';
-import { libraryBySiteName } from '../../src/core/libraries.ts';
+import { libraryBySiteName, localStamp } from '../../src/core/libraries.ts';
 import { memberCardStructure, parseMemberCard } from '../../src/sources/membercard.ts';
 import { classifyLoginFailure, isLibraryHost, isReject, LOGIN_RULE, MAX_REJECTS, transientAlert, loginProblemText, shouldAutoRelogin, passwordChangePage, passwordNoticeOnSuccess, vaultKeys, type LoginProblem } from '../../src/core/login-failure.ts';
 import { withAccountLease } from './account-lease.ts';
@@ -138,7 +138,7 @@ async function sessionInfo(accountId: string | null): Promise<string> {
     const saved = value ? (JSON.parse(value) as Record<string, string[]>) : null;
     lines.push(saved ? `보관함: ${Object.entries(saved).map(([u, l]) => `${new URL(u).host}=${names(l)}`).join(' / ')}` : '보관함: 없음');
   }
-  lines.push(`마지막 풀림 판정: ${lastExpiry ? `${lastExpiry.at.slice(0, 16)} ${lastExpiry.step} ${lastExpiry.path} (${lastExpiry.why})` : '없음'}`);
+  lines.push(`마지막 풀림 판정: ${lastExpiry ? `${localStamp(lastExpiry.at).slice(0, 16)} ${lastExpiry.step} ${lastExpiry.path} (${lastExpiry.why})` : '없음'}`);
   lines.push(`재로그인 기록: ${reloginStats()}`);
   lines.push(`브라우저: ${navigator.userAgent.replace(/\d+\.\d+[\d.]*/g, (m) => m.split('.')[0]!)}`);
   return lines.join('\n');
@@ -148,7 +148,7 @@ async function sessionInfo(accountId: string | null): Promise<string> {
 export async function diagnosticReport(problem: string, appVersion: string | null, accountId: string | null = activeId): Promise<string> {
   const session = isNative() ? await sessionInfo(accountId).catch(() => '세션 정보를 읽지 못함') : '';
   const forms = Object.values(lastForms);
-  return `${diagnosticText({ appVersion, when: new Date().toISOString().slice(0, 16), problem, pages: recentPages.slice(-6) })}${forms.length ? `\n${forms.join('\n\n')}` : ''}${session ? `\n[로그인 세션]\n${session}` : ''}`;
+  return `${diagnosticText({ appVersion, when: localStamp(new Date().toISOString()).slice(0, 16), problem, pages: recentPages.slice(-6) })}${forms.length ? `\n${forms.join('\n\n')}` : ''}${session ? `\n[로그인 세션]\n${session}` : ''}`;
 }
 
 // ---------- 디버그 기록 (설정에서 켰을 때만 이 폰에 남김, 끄면 지움) ----------
@@ -560,7 +560,7 @@ const RELOGIN_KEY = 'll:v1:relogin-stats';
 function bumpRelogin(field: 'ok' | 'fail', reason?: string) {
   const st = JSON.parse(localStorage.getItem(RELOGIN_KEY) ?? '{}') as { ok?: number; fail?: number; last?: string };
   st[field] = (st[field] ?? 0) + 1;
-  st.last = `${new Date().toISOString().slice(0, 16)} ${field}${reason ? ` ${reason}` : ''}`;
+  st.last = `${localStamp(new Date().toISOString()).slice(0, 16)} ${field}${reason ? ` ${reason}` : ''}`;
   localStorage.setItem(RELOGIN_KEY, JSON.stringify(st));
 }
 export const reloginStats = () => localStorage.getItem(RELOGIN_KEY) ?? '{}';

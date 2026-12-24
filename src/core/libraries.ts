@@ -91,3 +91,10 @@ export function localDay(at: string): string {
   const d = new Date(at);
   return at.length <= 10 || Number.isNaN(d.getTime()) ? at.slice(0, 10) : toIsoDate(d);
 }
+
+/** 저장한 시각(ISO, UTC) → 폰 시각 'YYYY-MM-DD HH:MM:SS' (디버그 기록·문제 내용 글) */
+export function localStamp(at: string): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return at;
+  return `${toIsoDate(d)} ${[d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')}`;
+}

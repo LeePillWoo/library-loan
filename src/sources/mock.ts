@@ -1,3 +1,5 @@
+import { seoulNoon } from '../core/greeting.ts';
+import { toIsoDate } from '../core/libraries.ts';
 import type { BookCandidate, HoldingState } from '../core/types.ts';
 import type { BookSearch, HoldingLookup } from './index.ts';
 
@@ -27,6 +29,13 @@ export const mockSearch: BookSearch = {
 /** 샘플: 의왕 내손에서만 빌릴 수 있는 책 (작별하지 않는다) */
 export const UW_SAMPLE_ISBN = '9788954682152';
 
+/** 한국 날짜로 n일 뒤 (서버는 UTC 일 수 있음) */
+function sampleDay(n: number, now?: Date): string {
+  const d = seoulNoon(now);
+  d.setDate(d.getDate() + n);
+  return toIsoDate(d);
+}
+
 /** ISBN·도서관 id 로 정해지는 가짜 상태 (같은 입력 → 항상 같은 결과) */
 export const mockHoldings: HoldingLookup = {
   name: 'mock',
@@ -34,7 +43,7 @@ export const mockHoldings: HoldingLookup = {
     if (isbn13 === '9790000000001') return { state: 'notOwned' };
     // 의왕 무인예약 화면용: 안양은 모두 대출중, 의왕 내손 비치중(무인예약 가능), 글로벌 대출중
     if (isbn13 === UW_SAMPLE_ISBN) {
-      const due = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
+      const due = sampleDay(9);
       if (lib.id === 'uiwang-naeson') return { state: 'available', copies: 1, availableCopies: 1, uw: { bookKey: '1000001', recKey: '2000001', publishFormCode: 'BO', libCode: '141043', isbn: isbn13, setYn: 'N' } };
       if (lib.id === 'uiwang-global') return { state: 'onLoan', copies: 1, availableCopies: 0, earliestDue: due };
       if (lib.id.startsWith('uiwang')) return { state: 'notOwned' };
@@ -49,10 +58,7 @@ export const mockHoldings: HoldingLookup = {
 
 /** 샘플 도서관 정보 (MOCK=1): 정기 휴관 요일 + 석수 오늘·사흘 뒤 휴관, 공지 한 건. 화면 확인·스크린샷용 */
 export function mockLibInfo(now: Date = new Date()): import('../core/libinfo.ts').LibInfoDoc {
-  const iso = (n: number) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
+  const iso = (n: number) => sampleDay(n, now);
   return {
     at: now.toISOString(),
     libs: {
