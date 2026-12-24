@@ -53,6 +53,20 @@ describe('학원 커리큘럼 사이트 응답', () => {
       { id: 'b', patch: { flag: '커리큘럼에서 빠짐' } },
     ]);
   });
+  it('나눠 읽는 책은 둘째 주 날짜만 바뀌어도 알아채고, 첫 주는 그대로 둔다', () => {
+    const two = { ...books[0]!, title: '가짜 두 주 책', classDate: '2027-01-09', classDates: ['2027-01-09', '2027-01-16'] };
+    const later = { ...two, classDates: ['2027-01-09', '2027-01-23'] };
+    const d = diffAcademy([two], [later]);
+    expect(diffSummary(d)).toBe('1권 날짜 변경');
+    expect(d.moved[0]).toMatchObject({ from: '2027-01-16', to: '2027-01-23' });
+    const items = [{ id: 'a', title: '가짜 두 주 책', needBy: '2027-01-09', classDates: two.classDates, source: { kind: 'academy' as const, studentId: 's1' } }];
+    expect(planAcademyUpdate(items, 's1', d, () => false).updates).toEqual([{ id: 'a', patch: { classDates: later.classDates, flag: null } }]);
+    // 첫 주를 이미 신청했어도 둘째 주 분(따로 신청)의 날짜는 맞춘다
+    expect(planAcademyUpdate(items, 's1', d, () => true).updates).toEqual([{ id: 'a', patch: { flag: '커리큘럼이 바뀌었어요: 수업 01-16 → 01-23', classDates: later.classDates } }]);
+    // 한 주로 줄거나 두 주로 늘어도
+    expect(diffAcademy([two], [{ ...two, classDates: ['2027-01-09'] }]).moved).toHaveLength(1);
+    expect(diffAcademy([two], [two]).moved).toHaveLength(0);
+  });
 });
 
 describe('시즌 알림', () => {
