@@ -164,8 +164,8 @@ export function anyangClient(fetchFn: FetchFn = politeFetch) {
       if (!res.ok) throw new Error(`안양 도서관 검색 실패: HTTP ${res.status}`);
       const html = await res.text();
       const r = parseAnyangSearch(html);
-      // 오류 화면이나 바뀐 화면을 '0건 = 소장 없음'으로 보지 않는다 (진짜 0건에도 totalCnt 는 있음)
-      if (!html.includes('id="totalCnt"') || (r.total > 0 && !r.items.length)) throw new Error('안양 검색 화면을 읽지 못했어요');
+      // 0건이어도 '검색결과 총 n' 칸은 있다. 없거나, 건수는 있는데 한 권도 못 읽으면 '없는 책'으로 읽지 않는다
+      if (!/id="totalCnt"/.test(html) || (r.total > 0 && !r.items.length)) throw new Error('안양 도서관 검색 화면을 못 읽었어요');
       return r;
     },
     async holdings(book: Pick<AnyangBook, 'speciesKey' | 'pubFormCode'>) {
@@ -177,8 +177,8 @@ export function anyangClient(fetchFn: FetchFn = politeFetch) {
       if (!res.ok) throw new Error(`안양 소장정보 실패: HTTP ${res.status}`);
       const html = await res.text();
       const copies = parseAnyangHoldings(html);
-      // 소장 없는 책도 빈 표는 온다. 표가 없거나 줄이 있는데 못 읽으면 실패
-      if (!copies.length && (!html.includes('소장 도서관 정보') || /<tbody>[\s\S]*?<td/.test(html))) throw new Error('안양 소장정보 화면을 읽지 못했어요');
+      // 소장 없는 책도 빈 표는 온다. 표가 없거나, 줄이 있는데 못 읽으면 실패
+      if (!/소장 도서관 정보|collectionLibraryAll/.test(html) || (!copies.length && /<tbody>[\s\S]*?<td/.test(html))) throw new Error('안양 소장정보 화면을 못 읽었어요');
       return copies;
     },
     async intro(book: Pick<AnyangBook, 'speciesKey' | 'pubFormCode' | 'isbn13'>) {

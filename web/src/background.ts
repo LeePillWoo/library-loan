@@ -11,8 +11,10 @@ import type { OcrBox } from '../../src/core/curriculum.ts';
 interface BackgroundPlugin {
   schedule(o: { weeklyAt?: number; daily?: boolean; purpleAt?: number }): Promise<void>;
   status(): Promise<{ weeklyAt: number; daily: boolean }>;
-  notificationStatus(): Promise<{ granted: boolean }>;
-  requestNotifications(): Promise<{ granted: boolean }>;
+  /** granted: 권한·앱 알림·'도서관 알림' 종류가 모두 켜짐. canAsk: 아직 권한 창을 띄울 수 있음 */
+  notificationStatus(): Promise<{ granted: boolean; canAsk?: boolean }>;
+  openNotificationSettings(): Promise<void>;
+  requestNotifications(): Promise<{ granted: boolean; canAsk?: boolean }>;
   batteryStatus(): Promise<{ ignoring: boolean }>;
   openBatterySettings(): Promise<void>;
   takeLaunch(): Promise<{ link: string | null; notice: string | null; text?: string | null; image?: boolean }>;
@@ -40,10 +42,3 @@ export async function syncSchedule(o: { weekday: number; notify: NotifySettings;
   // 퍼플: 로그인 유지를 켠 퍼플 계정이 있으면 매주 월요일 오전 11시 (기기 현지 시각)
   await Background.schedule({ weeklyAt: weekly ? nextWeeklyAt(new Date(), o.weekday, o.notify.hour, o.notify.minute) : 0, daily, purpleAt: o.purple ? nextPurpleAt(new Date()) : 0 });
 }
-
-/** 알림 번호: 같은 열쇠면 같은 번호 (백그라운드 auto-entry 와 같은 계산) */
-export const noticeId = (key: string) => {
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
-  return Math.abs(h % 100000) + 1000;
-};

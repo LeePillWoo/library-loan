@@ -21,17 +21,21 @@ import java.io.InputStream;
 import java.util.HashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 앱을 열지 않아도 돌아가는 주간 자동 신청·알림 확인.
  * 앱 웹 번들의 auto.html 을 창 없는 WebView 로 https://localhost/auto.html 에 연다 (앱 화면과 같은 출처 → 같은 localStorage).
  * 페이지는 AutoHost(자바)로 HTTP·쿠키·자동 로그인·알림을 하고, 끝나면 AutoHost.finish() 를 부른다.
- * 앱 화면이 떠 있으면 아무것도 하지 않는다 (앱이 직접 실행을 권한다). 실패 기록은 JS 가 남긴다.
+ * 앱 화면이 떠 있으면 주간·퍼플은 15분 뒤로 미루고 매일 확인은 건너뛴다. 실패 기록은 JS 가 남긴다.
+ * 두 실행이 겹치면 쿠키가 섞여 로그인이 풀리므로 한 번에 하나만 돈다.
  */
 public class BackgroundWorker extends Worker {
     static final String KEY_MODE = "mode";
     private static final long RUN_LIMIT_MS = 8 * 60 * 1000L;
     private static final long START_GRACE_MS = 5000L;
+    private static final long WEEK_MS = 7 * 24 * 60 * 60 * 1000L;
+    private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
 
     public BackgroundWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -48,11 +52,19 @@ public class BackgroundWorker extends Worker {
             Thread.currentThread().interrupt();
             return Result.success();
         }
-        if (MainActivity.isVisible()) return Result.success();
         String mode = getInputData().getString(KEY_MODE);
         if (!Scheduler.WEEKLY.equals(mode) && !Scheduler.DAILY.equals(mode) && !Scheduler.PURPLE.equals(mode)) mode = Scheduler.DAILY;
-        final String runMode = mode;
+        // 미루지 않고 끝내면 다음 주 예약까지 사라진다
+        if (MainActivity.isVisible()) return Scheduler.DAILY.equals(mode) ? Result.success() : Result.retry();
+        if (!RUNNING.compareAndSet(false, true)) return Result.retry();
+        try {
+            return run(mode);
+        } finally {
+            RUNNING.set(false);
+        }
+    }
 
+    private Result run(final String runMode) {
         final Context ctx = getApplicationContext();
         final Handler main = new Handler(Looper.getMainLooper());
         final CountDownLatch finished = new CountDownLatch(1);
@@ -73,14 +85,17 @@ public class BackgroundWorker extends Worker {
         });
 
         // 도중에 사용자가 앱을 열면 멈춘다 (앱 화면이 쿠키·로그인을 쓴다)
+        boolean done = false;
         try {
             long until = System.currentTimeMillis() + RUN_LIMIT_MS;
-            while (System.currentTimeMillis() < until && !MainActivity.isVisible()) {
-                if (finished.await(1, TimeUnit.SECONDS)) break;
+            while (!done && System.currentTimeMillis() < until && !MainActivity.isVisible()) {
+                done = finished.await(1, TimeUnit.SECONDS);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        // 신청하다가 끊겼으면 말없이 끝내지 않는다
+        if (!done && hostHolder[0] != null) hostHolder[0].postInterrupted();
 
         // 정리는 메인 스레드에서. 오래 기다리지는 않는다
         final CountDownLatch cleaned = new CountDownLatch(1);
@@ -104,7 +119,25 @@ public class BackgroundWorker extends Worker {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        scheduleNext(ctx, runMode, hostHolder[0]);
         return Result.success();
+    }
+
+    /**
+     * 다음 주 예약. 할 일이 다 끝난 지금 건다: 실행 중에 걸면 자기 자신이 취소돼 폰이 앱을 재우고 신청·알림이 끊길 수 있다.
+     * 앱이 그 사이 새로 예약했으면(isStopped) 그대로 둔다. 페이지가 시각을 못 정했으면 지난 예약의 다음 주.
+     */
+    private void scheduleNext(Context ctx, String mode, @Nullable AutoHost host) {
+        if (isStopped() || Scheduler.DAILY.equals(mode)) return;
+        boolean weekly = Scheduler.WEEKLY.equals(mode);
+        long next = host == null ? 0L : weekly ? host.nextWeekly() : host.nextPurple();
+        if (next <= 0L) {
+            next = weekly ? Scheduler.weeklyAt(ctx) : Scheduler.purpleAt(ctx);
+            if (next <= 0L) return;
+            while (next <= System.currentTimeMillis()) next += WEEK_MS;
+        }
+        if (weekly) Scheduler.weekly(ctx, next);
+        else Scheduler.purple(ctx, next);
     }
 
     @SuppressLint("SetJavaScriptEnabled")

@@ -11,7 +11,6 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Base64;
-import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.IntentCompat;
 import androidx.core.content.PackageManagerCompat;
@@ -74,17 +73,18 @@ public class BackgroundPlugin extends Plugin {
 
     // ---------- 알림 권한 ----------
 
-    private boolean notificationsGranted() {
-        boolean enabled = NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
-        if (Build.VERSION.SDK_INT >= 33) return enabled && getPermissionState("notifications") == PermissionState.GRANTED;
-        return enabled;
+    /** { granted: 권한·앱 알림·알림 종류가 모두 켜짐, canAsk: 권한 창을 띄울 수 있음 (영구 거부·종류 꺼짐이면 false → 설정 화면으로) } */
+    private JSObject notificationState() {
+        JSObject ret = new JSObject();
+        ret.put("granted", AutoHost.canNotify(getContext()));
+        PermissionState st = Build.VERSION.SDK_INT >= 33 ? getPermissionState("notifications") : PermissionState.GRANTED;
+        ret.put("canAsk", st != PermissionState.GRANTED && st != PermissionState.DENIED);
+        return ret;
     }
 
     @PluginMethod
     public void notificationStatus(PluginCall call) {
-        JSObject ret = new JSObject();
-        ret.put("granted", notificationsGranted());
-        call.resolve(ret);
+        call.resolve(notificationState());
     }
 
     @PluginMethod
@@ -98,9 +98,22 @@ public class BackgroundPlugin extends Plugin {
 
     @PermissionCallback
     private void notifCallback(PluginCall call) {
-        JSObject ret = new JSObject();
-        ret.put("granted", notificationsGranted());
-        call.resolve(ret);
+        call.resolve(notificationState());
+    }
+
+    /** 폰의 이 앱 알림 설정 화면 */
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Context c = getContext();
+        try {
+            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("알림 설정을 열지 못했어요");
+        }
     }
 
     // ---------- 안 쓰는 앱 자동 정리 (오래 안 열면 권한 회수·백그라운드 멈춤) ----------

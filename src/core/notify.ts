@@ -120,6 +120,19 @@ export function watchNotice(item: WatchItem, hit: LibraryHolding, todayIso: stri
   };
 }
 
+/** 알림 번호: 같은 열쇠면 같은 번호 (앱과 백그라운드 공용) */
+export const noticeId = (key: string) => {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return Math.abs(h % 100000) + 1000;
+};
+
+/** 잠금 화면에 나올 글: 회원번호·전화번호·메일처럼 보이는 값은 가린다 */
+export const lockSafe = (s: string) => s.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '•••').replace(/01\d[- ]?\d{3,4}[- ]?\d{4}/g, '•••').replace(/[A-Za-z]{0,3}\d{7,}/g, '•••');
+
+/** 휴대폰 알림으로 보낼 값 */
+export const noticePayload = (n: Notice) => ({ id: noticeId(n.key), title: lockSafe(n.title), text: lockSafe(n.text), target: n.target });
+
 /** 이미 보낸 열쇠는 빼고, 새 열쇠를 더한 목록(최근 300개)을 돌려준다 */
 export function dedupe(notices: Notice[], sent: string[]): { fresh: Notice[]; sent: string[] } {
   const seen = new Set(sent);
@@ -219,6 +232,18 @@ export function readyNowNotice(title: string, libraries: string[], todayIso: str
     title: '지금 신청하세요',
     text: `${title} · ${libraries.slice(0, 2).join(', ')}에 대출가능해졌어요`,
     target: bookTarget([title]),
+  };
+}
+
+/** 여러 권이 한꺼번에 대출가능해졌으면 한 건으로 */
+export function readyNowNotices(items: { title: string; libraries: string[] }[], todayIso: string): Notice | null {
+  if (items.length < 2) return items[0] ? readyNowNotice(items[0].title, items[0].libraries, todayIso) : null;
+  return {
+    key: `readynow:${items.map((i) => i.title).sort().join(',')}:${todayIso}`,
+    at: todayIso,
+    title: `${items.length}권 지금 신청하세요`,
+    text: items.map((i) => `${i.title} · ${i.libraries.slice(0, 2).join(', ')}에 대출가능해졌어요`).join('\n'),
+    target: bookTarget(items.map((i) => i.title)),
   };
 }
 

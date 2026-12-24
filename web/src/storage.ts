@@ -414,12 +414,12 @@ export class Repo {
     this.store.set('notice-sent', keys);
   }
 
-  /** 주간 자동 신청 실행 기록 (최근 10번) */
+  /** 자동 신청 실행 기록 (최근 40번: 다시 확인 기록이 이번 주 기록을 밀어내지 않게) */
   autoRuns<T>(): T[] {
     return this.store.get<T[]>('auto-runs') ?? [];
   }
   addAutoRun<T>(run: T) {
-    this.store.set('auto-runs', [run, ...this.autoRuns<T>()].slice(0, 10));
+    this.store.set('auto-runs', [run, ...this.autoRuns<T>()].slice(0, 40));
   }
 
   /** 계정마다 마지막으로 본 가족회원 보기 (신청 화면의 '누구 이름으로'). 이 폰에만, 내보내지 않음 */

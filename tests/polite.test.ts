@@ -67,19 +67,19 @@ describe('화면을 못 읽으면 소장 없음이 아니라 실패', () => {
   const book = { speciesKey: '1', pubFormCode: 'MO' };
   it('안양 검색', async () => {
     expect(await ay('검색결과 총 <span id="totalCnt">\n0\n</span> 건 <div class="bookList listViewStyle"></div>').search('x')).toEqual({ total: 0, items: [] });
-    await expect(ay('<html>점검 중입니다</html>').search('x')).rejects.toThrow('읽지 못했어요');
-    await expect(ay(fx('anyang-search.html').replaceAll('fnDetail', 'fnView')).search('x')).rejects.toThrow('읽지 못했어요');
+    await expect(ay('<html>점검 중입니다</html>').search('x')).rejects.toThrow('못 읽었어요');
+    await expect(ay(fx('anyang-search.html').replaceAll('fnDetail', 'fnView')).search('x')).rejects.toThrow('못 읽었어요');
   });
   it('안양 소장정보', async () => {
     const page = fx('anyang-holdings.html');
     expect(await ay(page.replace(/<tbody>[\s\S]*<\/tbody>/, '<tbody></tbody>')).holdings(book)).toEqual([]);
-    await expect(ay('<html>점검 중입니다</html>').holdings(book)).rejects.toThrow('읽지 못했어요');
-    await expect(ay(page.replaceAll('<tr class="', '<tr data-x="')).holdings(book)).rejects.toThrow('읽지 못했어요');
+    await expect(ay('<html>점검 중입니다</html>').holdings(book)).rejects.toThrow('못 읽었어요');
+    await expect(ay(page.replaceAll('<tr class="', '<tr data-x="')).holdings(book)).rejects.toThrow('못 읽었어요');
   });
   it('의왕 검색', async () => {
     expect(await uw('총 <strong class="highlight">0</strong> 건 <ul class="listWrap"></ul>').search('x')).toEqual({ total: 0, items: [] });
     await expect(uw('<script>alert("자료 검색에 실패하였습니다")</script>').search('x')).rejects.toThrow('실패');
-    await expect(uw('<html>점검 중입니다</html>').search('x')).rejects.toThrow('읽지 못했어요');
+    await expect(uw('<html>점검 중입니다</html>').search('x')).rejects.toThrow('못 읽었어요');
   });
 });
 
