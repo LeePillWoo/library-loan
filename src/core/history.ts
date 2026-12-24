@@ -8,7 +8,7 @@ import { daysBetween, titleKey } from './account.ts';
 export type HistoryState = 'loan' | 'overdue' | 'returned';
 
 export interface HistoryEntry {
-  /** 계정 + 제목 + 대출일 */
+  /** 계정 + 제목 + 대출일 (같은 날 빌린 시리즈처럼 겹치면 뒤에 등록번호·전체 제목) */
   id: string;
   accountId: string;
   site: 'anyang' | 'uiwang';
@@ -31,6 +31,62 @@ export interface HistoryEntry {
 
 const entryId = (accountId: string, l: Pick<LoanItem, 'title' | 'loanDate'>) => `${accountId}|${titleKey(l.title)}|${l.loanDate ?? ''}`;
 
+type LoanKey = Pick<LoanItem, 'title' | 'loanDate'> & { regNo?: string };
+/** 줄이지 않은 제목: 'Why? : 우주' 와 'Why? : 바다' 를 가른다 (titleKey 는 앞부분만 남김) */
+const fullTitle = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+
+/**
+ * 이번에 읽은 줄마다 이력의 어느 기록인지(id). 보통은 계정+제목+대출일 하나로 정해지고,
+ * 같은 날 빌린 시리즈(제목 앞부분이 같음)는 등록번호 → 전체 제목으로 갈라 한 권이 다른 권을 덮어쓰지 않게 한다.
+ * 이미 쌓인 기록의 id 는 바꾸지 않는다.
+ */
+function matchEntries(prev: HistoryEntry[], accountId: string, loans: LoanKey[]): string[] {
+  const groups = new Map<string, number[]>();
+  loans.forEach((l, i) => {
+    const base = entryId(accountId, l);
+    groups.set(base, [...(groups.get(base) ?? []), i]);
+  });
+  // id 앞부분이 아니라 값으로 묶는다 (계정을 합친 기록은 id 에 옛 계정이 남아 있음)
+  const known = new Map<string, HistoryEntry[]>();
+  for (const e of prev) {
+    if (e.accountId !== accountId) continue;
+    const base = entryId(accountId, e);
+    if (groups.has(base)) known.set(base, [...(known.get(base) ?? []), e]);
+  }
+  const ids = new Array<string>(loans.length);
+  const book = (l: LoanKey) => l.regNo ?? fullTitle(l.title);
+  for (const [base, rows] of groups) {
+    const entries = known.get(base) ?? [];
+    const free = new Set(entries);
+    const given = new Map<string, string>();
+    const give = (i: number, id: string) => {
+      ids[i] = id;
+      given.set(book(loans[i]!), id);
+    };
+    const later: number[] = [];
+    for (const i of rows) {
+      const l = loans[i]!;
+      const same = entries.find((e) => (l.regNo && e.regNo ? l.regNo === e.regNo : fullTitle(l.title) === fullTitle(e.title)));
+      if (!same) later.push(i);
+      else {
+        free.delete(same);
+        give(i, same.id);
+      }
+    }
+    const several = new Set(rows.map((i) => book(loans[i]!))).size > 1;
+    for (const i of later) {
+      const l = loans[i]!;
+      const again = given.get(book(l));
+      // 한 권뿐이면 제목 표기가 조금 달라도 그 기록으로 (등록번호가 다르면 다른 책)
+      const near = several ? undefined : [...free].find((e) => !(l.regNo && e.regNo));
+      if (near) free.delete(near);
+      const taken = entries.some((e) => e.id === base) || [...given.values()].includes(base);
+      give(i, again ?? near?.id ?? (taken ? `${base}|${book(l)}` : base));
+    }
+  }
+  return ids;
+}
+
 /**
  * 한 계정의 새 내 서재 상태를 이력에 합친다. 새 배열을 돌려준다.
  * - 지금 대출 목록에 있는 책: 넣거나 반납예정일(연장)·연체를 고침
@@ -42,8 +98,9 @@ export function mergeLoanHistory(prev: HistoryEntry[], account: Pick<LibraryAcco
   const byId = new Map(prev.map((e) => [e.id, e]));
   const next = prev.map((e) => ({ ...e }));
   const index = new Map(next.map((e, i) => [e.id, i]));
-  for (const l of status.loans) {
-    const id = entryId(account.id, l);
+  const ids = matchEntries(prev, account.id, status.loans);
+  for (const [i, l] of status.loans.entries()) {
+    const id = ids[i]!;
     seen.add(id);
     const row: HistoryEntry = {
       id,
@@ -93,8 +150,9 @@ export function seedLoanHistory(
   const site = account.site === 'uiwang' ? 'uiwang' : 'anyang';
   const have = new Map(prev.map((e) => [e.id, e]));
   let changed = false;
-  for (const p of past) {
-    const id = entryId(account.id, p);
+  const ids = matchEntries(prev, account.id, past);
+  for (const [i, p] of past.entries()) {
+    const id = ids[i]!;
     const old = have.get(id);
     if (old) {
       if (old.returnedAt && p.returnDate && old.returnedAt !== p.returnDate) {

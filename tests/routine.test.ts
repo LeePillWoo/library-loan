@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { booksForWeek, routineDateThisWeek, routineLine, routinePhase, routineTitle } from '../src/core/routine.ts';
+import { booksForWeek, fillFoundBooks, routineDateThisWeek, routineLine, routinePhase, routineTitle } from '../src/core/routine.ts';
 import type { ReadingItem } from '../src/core/schedule.ts';
 
 const WED = 3;
@@ -16,6 +16,17 @@ describe('주간 신청 루틴 (기본 수요일)', () => {
     expect(routinePhase('2026-12-24', WED)).toBe('after');
     expect(routineTitle('2026-12-23', WED)).toContain('오늘은 신청하는 날');
     expect(routineTitle('2026-12-21', 5)).toBe('이번 주 금요일(12/25) 신청');
+  });
+  it('확인하는 동안 바뀐 목록은 그대로 두고 찾은 ISBN 만 채운다', () => {
+    const found = new Map([['a', { isbn13: '9780000000001', authors: ['가짜 저자'] }], ['gone', { isbn13: '9780000000002', authors: [] }]]);
+    // 확인 시작 뒤: 'a' 제목·읽음을 고침, 'gone' 은 지움, 'new' 는 새로 넣음
+    const now: ReadingItem[] = [
+      { id: 'a', title: '고친 제목', order: 0, done: true },
+      { id: 'new', title: '새 책', order: 1 },
+    ];
+    expect(fillFoundBooks(now, found)).toEqual([{ id: 'a', title: '고친 제목', order: 0, done: true, isbn13: '9780000000001', authors: ['가짜 저자'] }, now[1]]);
+    // 그 사이 사람이 고른 판은 덮어쓰지 않고, 채울 게 없으면 저장하지 않는다
+    expect(fillFoundBooks([{ ...now[0]!, isbn13: '9780000000009' }], found)).toBeNull();
   });
   it('이번 주 책: 이번 주로 정한 안 읽은 책, 순서대로', () => {
     const items: ReadingItem[] = [
