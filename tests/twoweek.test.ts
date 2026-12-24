@@ -120,7 +120,7 @@ describe('둘째 주 신청 (secondCopyInfo + planAutoApply)', () => {
   it('둘째 주까지 신청했으면 건너뜀', () => {
     const b = second([holding('anyang-manan', 'available')]);
     b.secondCopy = { ...b.secondCopy!, done: true };
-    expect(plan([b])[0]!.action).toEqual({ kind: 'skip', reason: '둘째 주 책도 이미 신청했어요' });
+    expect(plan([b])[0]!.action).toEqual({ kind: 'skip', reason: '둘째 주 책도 이미 신청했어요', code: 'already' });
   });
   it('첫 주·둘째 주가 같은 실행에 있으면 서로 다른 도서관', () => {
     const hs = [holding('anyang-seoksu', 'available'), holding('anyang-manan', 'available')];
