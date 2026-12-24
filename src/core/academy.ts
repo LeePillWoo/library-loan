@@ -105,7 +105,6 @@ export function academyWeeks(data: AcademyResponse): AcademyWeek[] {
 }
 
 const key = (t: string) => t.replace(/\(\s*\d\s*\/\s*\d\s*\)/g, '').replace(/[\s·.,:;!?'"()\-]/g, '').toLowerCase();
-export const bookKeyOf = (t: string) => key(t);
 
 /** 주별 → 책 (같은 책이 이어지는 주는 하나로, '(1/2)' 표시는 뗌) */
 export function academyBooks(weeks: AcademyWeek[]): AcademyBook[] {

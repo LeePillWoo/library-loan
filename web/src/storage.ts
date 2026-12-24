@@ -290,7 +290,6 @@ export class Repo {
     return a;
   }
 
-  /** 가족 전 계정 대출 이력 (이 폰에만. 백업·디버그·서버에 넣지 않음) */
   /** 홈페이지 대출이력으로 처음 채운 계정 (계정마다 한 번) */
   historySeeded(): string[] {
     return this.store.get<string[]>('loan-history-seeded-v2') ?? [];
@@ -298,6 +297,7 @@ export class Repo {
   markHistorySeeded(accountId: string) {
     this.store.set('loan-history-seeded-v2', [...new Set([...this.historySeeded(), accountId])]);
   }
+  /** 가족 전 계정 대출 이력 (이 폰에만. 백업·디버그·서버에 넣지 않음) */
   loanHistory(): HistoryEntry[] {
     return this.store.get<HistoryEntry[]>('loan-history') ?? [];
   }

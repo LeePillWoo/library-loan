@@ -14,8 +14,8 @@
 
 - 최신 APK: https://github.com/LeePillWoo/library-loan/releases/latest/download/library-loan.apk (main 에 머지될 때마다 GitHub Actions 가 만든다)
 - 폰에서 위 링크를 열어 받고, 설치할 때 "출처를 알 수 없는 앱" 설치를 그 브라우저(삼성 인터넷/크롬)에 허용한다.
-- debug 서명(공개 키)이라 Play 스토어 앱이 아니다. 새 버전은 같은 링크로 받아 덮어 설치하면 된다 (기록은 그대로).
-- 빌드: `.github/workflows/android.yml` (저장소 시크릿 없음). 로컬에서 하려면 Android SDK + `npm run build:web && npx cap sync android && cd android && ./gradlew assembleDebug`.
+- Play 스토어 앱이 아니고, 고정 배포 키(저장소에는 없음)로 서명한다. 새 버전은 같은 링크로 받아 덮어 설치하면 된다 (기록은 그대로).
+- 빌드: `.github/workflows/android.yml` (서명 키는 Actions secret). 로컬 확인용 빌드는 Android SDK + `npm run build:web && npx cap sync android && cd android && ./gradlew assembleDebug`.
 
 - 기획서: [docs/PLAN.md](docs/PLAN.md)
 - 1차 검증 기록: [docs/VERIFY.md](docs/VERIFY.md)
