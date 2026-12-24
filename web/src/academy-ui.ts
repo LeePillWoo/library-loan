@@ -1,3 +1,4 @@
+import { localDay } from '../../src/core/libraries.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar } from './avatar.ts';
 // 학원 커리큘럼 연결 (APK 전용). '확인하기'를 눌렀을 때만 학원 사이트에 묻는다(매일 자동 조회 없음).
 // - 처음: 남은 수업의 책을 카드 화면으로 → 확인해서 읽을 목록에 담기
@@ -471,6 +472,6 @@ export function timelineSheet(item: ReadingItem) {
   for (const r of repo.records()) if (titleKey(r.title) === k) rows.push({ at: r.borrowedAt ?? r.requestedAt, text: `기록 · ${r.status}` });
   rows.sort((a, b) => a.at.localeCompare(b.at));
   ctx.openSheet(`<h2>${esc(item.title)}</h2>
-    ${rows.length ? `<ol class="timeline">${rows.map((r) => `<li><small class="meta num">${esc(r.at.slice(0, 10).slice(5).replace('-', '/'))}</small> ${esc(r.text)}</li>`).join('')}</ol>` : '<p class="meta">아직 기록이 없어요</p>'}
+    ${rows.length ? `<ol class="timeline">${rows.map((r) => `<li><small class="meta num">${esc(localDay(r.at).slice(5).replace('-', '/'))}</small> ${esc(r.text)}</li>`).join('')}</ol>` : '<p class="meta">아직 기록이 없어요</p>'}
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button></div>`);
 }

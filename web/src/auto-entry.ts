@@ -7,7 +7,7 @@
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { booksForWeek, routinePhase } from '../../src/core/routine.ts';
 import { weekStart } from '../../src/core/schedule.ts';
-import { toIsoDate } from '../../src/core/libraries.ts';
+import { localDay, toIsoDate } from '../../src/core/libraries.ts';
 import {
   arrivalNotice,
   arrivedInterloans,
@@ -288,7 +288,7 @@ function appliedFor(item: ReadingItem, accounts: LibraryAccount[]): boolean {
   // 2주 연속 책의 둘째 주 분: 같은 책 신청이 2건이어야 신청됨 (twoweek.ts)
   if (isSecondCopy(item)) return secondCopyInfo(item, accounts, repo.applyLog(), today()).done;
   const k = titleKey(item.title);
-  const log = repo.applyLog().some((l) => l.ok && !l.test && ((item.isbn13 && l.isbn13 === item.isbn13) || titleKey(l.title) === k) && (!item.week || l.at.slice(0, 10) >= item.week));
+  const log = repo.applyLog().some((l) => l.ok && !l.test && ((item.isbn13 && l.isbn13 === item.isbn13) || titleKey(l.title) === k) && (!item.week || localDay(l.at) >= item.week));
   if (log) return true;
   return accounts.some((a) => !!a.status && (a.status.interloans.some((i) => i.active && titleKey(i.title) === k) || a.status.loans.some((l) => titleKey(l.title) === k) || a.status.reservations.some((r) => r.active && r.unmanned && titleKey(r.title) === k)));
 }
@@ -308,6 +308,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
   // 신청된 책은 다시 확인 끝
   for (const i of reading) if (i.recheck && appliedFor(i, accounts)) i.recheck = null;
   const ready: ReadingItem[] = [];
+  const continued = new Set<string>();
   const holdings: Record<string, Awaited<ReturnType<Api['availability']>>['holdings']> = {};
   for (const item of due) {
     try {
@@ -320,6 +321,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
       // 첫 주 도서관에만 있으면 첫 주 책을 이어 읽기 (더 묻지 않음)
       if (info?.first && !hs.some((h) => libraryById(h.libraryId)?.city === 'anyang')) {
         item.flag = continueNote(info);
+        continued.add(item.id);
         item.recheck = null;
         continue;
       }
@@ -368,11 +370,12 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
     const n = anyAuto ? null : readyNowNotices(now, day);
     if (n) notes.push(n);
   }
-  // saveAutoRun 이 읽을 목록을 다시 저장했을 수 있으니 다시 확인 표시만 합쳐 저장
+  // saveAutoRun 이 읽을 목록을 다시 저장했을 수 있으니 다시 확인 표시와 이번에 붙인 이어 읽기 안내만 합쳐 저장
   const latest = repo.readingList();
   for (const i of latest) {
     const mine = reading.find((x) => x.id === i.id);
     if (mine && mine.recheck !== undefined) i.recheck = mine.recheck;
+    if (mine && continued.has(i.id)) i.flag = mine.flag;
   }
   repo.saveReadingList(latest);
   return due.length;

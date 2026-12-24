@@ -4,7 +4,7 @@
 import { accountQuota, duplicateWarnings, titleKey, type LibraryAccount, type MyLibraryStatus } from '../../src/core/account.ts';
 import { arrivalText } from '../../src/core/arrival.ts';
 import { planAutoApply, summarizeRun, type AutoApplySettings, type AutoBookInput } from '../../src/core/autoapply.ts';
-import { libraryById } from '../../src/core/libraries.ts';
+import { libraryById, localDay } from '../../src/core/libraries.ts';
 import { failReason, walkInGuide, type WalkInGuide } from '../../src/core/walkin.ts';
 import type { Rules } from '../../src/core/quota.ts';
 import { booksForWeek } from '../../src/core/routine.ts';
@@ -394,7 +394,7 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?
       it.flag = row.note;
       it.recheck = null;
     }
-    else if (it && (row.done === 'deferred' || row.done === 'failed' || row.done === 'walkIn' || row.done === 'notice')) markRecheck(it, opt.holdings?.[row.itemId], result.ranAt.slice(0, 10), result.ranAt);
+    else if (it && (row.done === 'deferred' || row.done === 'failed' || row.done === 'walkIn' || row.done === 'notice')) markRecheck(it, opt.holdings?.[row.itemId], localDay(result.ranAt), result.ranAt);
     if (moveItems && row.done === 'deferred' && row.deferTo) {
       const item = reading.find((i) => i.id === row.itemId);
       if (item) item.week = row.deferTo;

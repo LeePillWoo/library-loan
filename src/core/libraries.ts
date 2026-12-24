@@ -85,3 +85,9 @@ export function toIsoDate(d: Date): string {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+
+/** 저장한 시각(ISO, UTC) → 폰 날짜. 앞 10글자를 자르면 한국 시간 오전 9시 전에는 하루 전이 된다. 날짜만 있으면 그대로 */
+export function localDay(at: string): string {
+  const d = new Date(at);
+  return at.length <= 10 || Number.isNaN(d.getTime()) ? at.slice(0, 10) : toIsoDate(d);
+}

@@ -10,7 +10,7 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './a
 import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, titleKey, type LibraryAccount } from '../../src/core/account.ts';
 import { runErrorNotice } from '../../src/core/run-notice.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
-import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
+import { LIBRARIES, isTemporarilyClosed, localDay, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
 import { booksForWeek, fillFoundBooks, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES, computeQuota, recordDates, rulesFor, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
@@ -2745,7 +2745,7 @@ function myLibraryListsHtml(st: NonNullable<LibraryAccount['status']>, acc: Libr
   const pendingRow = (kind: 'interloan' | 'reservation') =>
     pending
       .filter((e) => e.kind === kind)
-      .map((e) => `<li class="lib-row shelf-row">${thumb(e.title)}<span class="lib-name">${esc(e.title)}</span><span class="lib-state none">앱에서 신청함</span><span class="lib-sub">${md(e.at.slice(0, 10))} · 홈페이지 목록에는 아직 안 보여요</span></li>`);
+      .map((e) => `<li class="lib-row shelf-row">${thumb(e.title)}<span class="lib-name">${esc(e.title)}</span><span class="lib-state none">앱에서 신청함</span><span class="lib-sub">${md(localDay(e.at))} · 홈페이지 목록에는 아직 안 보여요</span></li>`);
   return [
     sec(
       'loans',
@@ -2985,7 +2985,7 @@ function applyLogHtml(): string {
       .map(
         (e) => `<li class="lib-row"><span class="lib-name">${esc(e.title)}</span>
         <span class="lib-state ${e.test ? 'none' : e.ok ? 'ok' : 'late'}">${e.test ? '시험' : e.ok ? '신청됨' : '실패'}</span>
-        <span class="lib-sub">${avatar(e.accountId,e.accountName)}${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : e.kind === 'unmanned' ? `${esc(e.libraryName)} 무인예약` : `${esc(e.libraryName)} 예약`} · ${md(e.at.slice(0, 10))}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
+        <span class="lib-sub">${avatar(e.accountId,e.accountName)}${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : e.kind === 'unmanned' ? `${esc(e.libraryName)} 무인예약` : `${esc(e.libraryName)} 예약`} · ${md(localDay(e.at))}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
       )
       .join('')}</ul></section>`;
 }
