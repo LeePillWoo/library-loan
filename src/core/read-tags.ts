@@ -2,6 +2,7 @@
 // 같은 책 = ISBN 이 같거나 제목(titleKey)이 같음. 내 서재·대출 이력은 제목뿐이라 제목으로 맞춘다.
 // 저장은 이 폰(localStorage 'read-marks'·'read-tags'), 백업 파일에는 넣는다(가족 데이터). 진단·서버에는 넣지 않는다.
 import { titleKey } from './account.ts';
+import { localDay } from './libraries.ts';
 
 export interface ReadMark {
   /** 제목 열쇠 (titleKey) */
@@ -62,7 +63,7 @@ export function setMark(store: ReadStore, book: BookLike, patch: { read?: boolea
     title: old?.title || book.title,
     isbn13: book.isbn13 || old?.isbn13 || null,
     read,
-    readAt: read ? (old?.read ? (old.readAt ?? nowIso.slice(0, 10)) : nowIso.slice(0, 10)) : null,
+    readAt: read ? (old?.read ? (old.readAt ?? localDay(nowIso)) : localDay(nowIso)) : null,
     tags,
     updatedAt: nowIso,
   };

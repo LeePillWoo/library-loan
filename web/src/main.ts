@@ -10,7 +10,7 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './a
 import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, titleKey, type LibraryAccount } from '../../src/core/account.ts';
 import { runErrorNotice } from '../../src/core/run-notice.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
-import { LIBRARIES, isTemporarilyClosed, localDay, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
+import { LIBRARIES, isTemporarilyClosed, localDay, localStamp, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
 import { booksForWeek, fillFoundBooks, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES, computeQuota, recordDates, rulesFor, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
@@ -3600,9 +3600,9 @@ function bindDebug(view: HTMLElement) {
 async function debugText(): Promise<string> {
   const entries = debugEntries();
   const forms = debugForms();
-  const lines = [`[콩이의 도서관 디버그 기록] 앱 ${upd.current ?? (await currentVersion()) ?? '-'} · ${new Date().toISOString().slice(0, 16)}`];
+  const lines = [`[콩이의 도서관 디버그 기록] 앱 ${upd.current ?? (await currentVersion()) ?? '-'} · ${localStamp(new Date().toISOString()).slice(0, 16)}`];
   for (const e of entries)
-    lines.push(`${e.at.slice(5, 19).replace('T', ' ')} ${e.step} ${e.status ?? '-'} ${e.kind} ${e.length}B ${e.path}${e.messages.length ? `\n  문구: ${e.messages.join(' / ')}` : ''}${e.decision ? `\n  판단: ${e.decision}` : ''}`);
+    lines.push(`${localStamp(e.at).slice(5)} ${e.step} ${e.status ?? '-'} ${e.kind} ${e.length}B ${e.path}${e.messages.length ? `\n  문구: ${e.messages.join(' / ')}` : ''}${e.decision ? `\n  판단: ${e.decision}` : ''}`);
   for (const t of Object.values(forms)) lines.push('', t);
   return lines.join('\n');
 }
@@ -3632,7 +3632,7 @@ async function debugSheet() {
     <div class="row wrap"><button class="btn small" data-dbg="copy">${icon('copy')} 전체 복사</button><button class="btn small ghost" data-dbg="share">공유 (카톡 등)</button></div>
     <ol class="debug-log">${entries
       .map(
-        (e) => `<li><p><b>${esc(e.step)}</b> <span class="num">${e.status ?? '-'}</span> <span class="meta">${esc(e.at.slice(11, 19))} · ${esc(e.kind)} ${e.length}B</span></p>
+        (e) => `<li><p><b>${esc(e.step)}</b> <span class="num">${e.status ?? '-'}</span> <span class="meta">${esc(localStamp(e.at).slice(11))} · ${esc(e.kind)} ${e.length}B</span></p>
         <p class="num small">${esc(e.path)}</p>${e.messages.length ? `<p class="meta">문구: ${esc(e.messages.join(' / '))}</p>` : ''}${e.decision ? `<p>판단: ${esc(e.decision)}</p>` : ''}</li>`,
       )
       .join('')}</ol>

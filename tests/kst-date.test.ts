@@ -1,12 +1,14 @@
 // 한국 시간 오전 9시 전에는 UTC 날짜가 하루 전이다. 저장한 시각에서 날짜를 꺼내는 곳이 폰 날짜로 읽는지 본다.
 // 백그라운드(auto-entry.ts)는 가짜 호스트·가짜 서버 응답으로 실제 코드를 그대로 돌린다 (도서관 요청 없음).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { localDay } from '../src/core/libraries.ts';
+import { localDay, localStamp } from '../src/core/libraries.ts';
 import { markReadingVia } from '../src/core/loanrule.ts';
+import { setMark } from '../src/core/read-tags.ts';
 import type { ReadingItem } from '../src/core/schedule.ts';
 import { secondCopyInfo } from '../src/core/twoweek.ts';
 import type { LibraryHolding } from '../src/core/types.ts';
 import { bookStage } from '../src/core/weekplan.ts';
+import { mockHoldings, mockLibInfo, UW_SAMPLE_ISBN } from '../src/sources/mock.ts';
 import { saveAutoRun } from '../web/src/autorun.ts';
 import { LocalStorageStore, MemoryStore, Repo } from '../web/src/storage.ts';
 
@@ -30,6 +32,30 @@ describe.each(TIMES)('한국 시간 %s', (time) => {
   it('시각에서 꺼낸 날짜는 폰 날짜', () => {
     expect(localDay(at('2026-12-22', time))).toBe('2026-12-22');
     expect(localDay('2026-12-22')).toBe('2026-12-22');
+    expect(localStamp(at('2026-12-22', time))).toBe(`2026-12-22 ${time}:00`);
+  });
+
+  it('읽음 체크한 날은 폰 날짜, 이미 저장된 날짜는 그대로', () => {
+    const book = { title: '구름빵' };
+    const now = at('2026-12-22', time);
+    const s = setMark({ marks: [], tags: [] }, book, { read: true }, now);
+    expect(s.marks[0]!.readAt).toBe('2026-12-22');
+    const old = { marks: [{ ...s.marks[0]!, readAt: '2026-12-01' }], tags: [] };
+    expect(setMark(old, book, { tags: ['딸'] }, now).marks[0]).toMatchObject({ readAt: '2026-12-01', tags: ['딸'] });
+    expect(setMark(old, book, { read: true }, now).marks[0]!.readAt).toBe('2026-12-01');
+  });
+
+  it.each(['Asia/Seoul', 'UTC'])('샘플 데이터(MOCK=1)의 오늘·반납예정일도 한국 날짜 (서버 시간대 %s)', async (tz) => {
+    process.env.TZ = tz;
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(at('2026-12-22', time)) });
+    try {
+      expect(mockLibInfo().libs['anyang-seoksu']!.off![0]![0]).toBe('2026-12-22');
+      const h = await mockHoldings.lookup({ id: 'uiwang-global' } as never, UW_SAMPLE_ISBN);
+      expect(h.earliestDue).toBe('2026-12-31');
+    } finally {
+      vi.useRealTimers();
+      process.env.TZ = 'Asia/Seoul';
+    }
   });
 
   it('자동 신청에서 못 받은 책: 어제가 반납예정일이던 권이 아니라 앞으로 올 반납예정일로 다시 확인', () => {
