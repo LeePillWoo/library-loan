@@ -28,7 +28,6 @@ public class LoginSessionTest {
         assertEquals("; Path=/; Secure", SessionCookiesPlugin.attributes("https://lib.anyang.go.kr"));
         assertEquals("; Path=/sso; Secure", SessionCookiesPlugin.attributes("https://newsso.anyang.go.kr/sso/"));
     }
-}
 
     @Test
     public void uiwangHttpAddressesOpenAsHttps() throws Exception {
