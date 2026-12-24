@@ -1,11 +1,10 @@
 // 빌린 책 '읽었어요' 체크 + 읽은 사람 태그 (아들·딸 등). 계산은 src/core/read-tags.ts, 저장은 Repo.reads().
 // - 내 서재 대출 중·대출 이력: 작은 원형 토글 + 태그 칩 (readMarker). 누르면 '누가 읽었나요?' 다이얼로그
-// - 읽을 목록·스케줄: 보기만 (readBadges). 같은 책 = ISBN 또는 제목
+// - 읽을 목록·스케줄: 보기만 (readBadges). 같은 책 = 같은 권(부제·권차까지)
 // - 읽음 체크 ↔ 읽을 목록 '다 읽음' 은 같은 상태로 맞춘다
 // - 가족 이름(계정 별명·학생 이름·퍼플 별명)은 기본 태그로 추천, 같은 이름이면 칩에 작은 아바타
 // 태그는 가족 데이터라 백업엔 넣고, 진단·서버엔 넣지 않는다.
 import { cleanTag, deleteTag, findMark, mergeTags, renameTag, setMark, suggestTags, syncReadingDone, tagCounts, type BookLike, type ReadStore } from '../../src/core/read-tags.ts';
-import { titleKey } from '../../src/core/account.ts';
 import { avatar } from './avatar.ts';
 import { studentName } from './academy-client.ts';
 import { ask, showDialog } from './dialog.ts';
@@ -43,13 +42,20 @@ function chipHtml(tag: string, ids: Map<string, string>, esc: ReadCtx['esc'], ex
   return `<span class="read-who-chip${extra}">${id ? avatar(id, tag) : ''}${esc(tag)}</span>`;
 }
 
+/** 누른 책을 그대로 알 수 있게 (제목·ISBN·저자·등록번호) */
+const refAttr = (b: BookLike, esc: ReadCtx['esc']) => `data-read-ref="${esc(JSON.stringify([b.title, b.isbn13 ?? null, b.authors ?? [], b.regNo ?? null, b.found ?? null]))}"`;
+function refOf(el: HTMLElement): BookLike {
+  const [title, isbn13, authors, regNo, found] = JSON.parse(el.dataset.readRef ?? '[""]') as [string, string | null, string[], string | null, BookLike['found'] | null];
+  return { title, isbn13, authors, regNo, ...(found ? { found } : {}) };
+}
+
 function markerHtml(store: ReadStore, book: BookLike, ids: Map<string, string>, esc: ReadCtx['esc']): string {
   const m = findMark(store, book);
   const read = !!m?.read;
   const tags = m?.tags ?? [];
   const label = read ? '읽었어요' : '읽음 체크';
   const who = tags.length ? tags.map((t) => chipHtml(t, ids, esc)).join('') : read ? '<span class="read-who-add">누가 읽었나요</span>' : '';
-  return `<span class="read-mark${read ? ' on' : ''}" data-read-key="${esc(titleKey(book.title))}" data-read-title="${esc(book.title)}" data-read-isbn="${esc(book.isbn13 ?? '')}">
+  return `<span class="read-mark${read ? ' on' : ''}" ${refAttr(book, esc)}>
     <button type="button" class="read-dot" data-read="toggle" role="switch" aria-checked="${read}" aria-label="${esc(book.title)} ${label}">${CHECK}</button>${
       who ? `<button type="button" class="read-who" data-read="pick" aria-label="${esc(book.title)} 읽은 사람 고르기">${who}</button>` : `<span class="read-hint" data-read="toggle">${label}</span>`
     }</span>`;
@@ -57,8 +63,7 @@ function markerHtml(store: ReadStore, book: BookLike, ids: Map<string, string>, 
 
 function badgesHtml(store: ReadStore, book: BookLike, ids: Map<string, string>, esc: ReadCtx['esc']): string {
   const m = findMark(store, book);
-  if (!m?.tags.length) return `<span class="read-badges" data-read-key="${esc(titleKey(book.title))}" data-read-title="${esc(book.title)}" data-read-isbn="${esc(book.isbn13 ?? '')}"></span>`;
-  return `<span class="read-badges" data-read-key="${esc(titleKey(book.title))}" data-read-title="${esc(book.title)}" data-read-isbn="${esc(book.isbn13 ?? '')}">${m.tags.map((t) => chipHtml(t, ids, esc, ' small')).join('')}</span>`;
+  return `<span class="read-badges" ${refAttr(book, esc)}>${(m?.tags ?? []).map((t) => chipHtml(t, ids, esc, ' small')).join('')}</span>`;
 }
 
 /** 내 서재·대출 이력 줄: 원형 토글 + 읽은 사람 칩. 한 화면 그릴 때 한 번 만들어 책마다 부른다 */
@@ -89,16 +94,16 @@ export function readerChipFace(repo: Repo, tag: string): string {
 }
 
 /** 화면에 있는 같은 책 표시를 다시 그린다 (시트를 닫지 않고) */
-function refresh(book: BookLike) {
+function refresh() {
   if (!ctx) return;
   const { repo, esc } = ctx;
   const store = repo.reads();
   const ids = familyIds(repo);
-  const k = titleKey(book.title);
-  document.querySelectorAll<HTMLElement>('[data-read-key]').forEach((el) => {
-    if (el.dataset.readKey !== k) return;
-    const b = { title: el.dataset.readTitle ?? book.title, isbn13: el.dataset.readIsbn || null };
-    el.outerHTML = el.classList.contains('read-badges') ? badgesHtml(store, b, ids, esc) : markerHtml(store, b, ids, esc);
+  document.querySelectorAll<HTMLElement>('[data-read-ref]').forEach((el) => {
+    const next = document.createElement('template');
+    next.innerHTML = el.classList.contains('read-badges') ? badgesHtml(store, refOf(el), ids, esc) : markerHtml(store, refOf(el), ids, esc);
+    // 바뀐 것만 갈아 끼운다 (다른 줄의 포커스를 잃지 않게)
+    if (next.innerHTML !== el.outerHTML) el.replaceWith(next.content);
   });
 }
 
@@ -113,7 +118,7 @@ function save(book: BookLike, patch: { read?: boolean; tags?: string[] }) {
     repo.saveReadingList(items);
     ctx.readingChanged();
   }
-  refresh(book);
+  refresh();
   ctx.historyChanged?.();
 }
 
@@ -228,7 +233,7 @@ export function bindReadTags(c: ReadCtx) {
     if (!el || !box || !ctx) return;
     e.preventDefault();
     e.stopPropagation();
-    const book = { title: box.dataset.readTitle ?? '', isbn13: box.dataset.readIsbn || null };
+    const book = refOf(box);
     if (el.dataset.read === 'pick') return openReadPicker(book);
     const read = !findMark(ctx.repo.reads(), book)?.read;
     save(book, { read });

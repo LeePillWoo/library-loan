@@ -5,7 +5,7 @@ import { markReadingVia } from '../../src/core/loanrule.ts';
 // (바꿔야 하면 읽을 때 옮기고 tests/upgrade.test.ts 에 그 판 fixture 를 더한다).
 // 폰 저장 계층. 지금은 localStorage 하나지만, 나중에 서버 동기화(또는 IndexedDB)를 붙일 때
 // KeyValueStore 구현만 바꾸면 되도록 화면 코드는 Repo 만 쓴다.
-import { compareAuthors, sameTitle, SIMILAR_TEXT } from '../../src/core/same-book.ts';
+import { compareAuthors, compareTitles, sameTitle, SIMILAR_TEXT } from '../../src/core/same-book.ts';
 import type { ApplyLogEntry, LibraryAccount } from '../../src/core/account.ts';
 import type { LoanRecord } from '../../src/core/quota.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
@@ -14,7 +14,7 @@ import { addDismissed, removedAcademyItems, type AcademyBook, type DismissedBook
 import type { AcademyGap } from '../../src/core/academy-gaps.ts';
 import { DEFAULT_NOTIFY, type Notice, type NotifySettings, type WatchItem } from '../../src/core/notify.ts';
 import { mergeLoanHistory, type HistoryEntry } from '../../src/core/history.ts';
-import { EMPTY_READS, type ReadStore } from '../../src/core/read-tags.ts';
+import { EMPTY_READS, pinOldMarks, type ReadStore } from '../../src/core/read-tags.ts';
 import { applyBackup, buildBackup, parseBackup, type BackupFile, type ImportResult } from '../../src/core/backup.ts';
 
 export interface KeyValueStore {
@@ -327,7 +327,7 @@ export class Repo {
     this.store.set('loan-history', list.map(e => {
       if (e.authors && e.isbn13 && e.cover) return e;
       const same = books.filter((b) => sameTitle(e.title, b.title) && compareAuthors(e.authors, b.authors) !== false && !(b.isbn13 && e.isbn13 && b.isbn13 !== e.isbn13)).reverse();
-      const pick = <K extends 'authors' | 'isbn13' | 'cover'>(k: K) => e[k] ?? same.find((b) => b[k])?.[k];
+      const pick = <K extends 'authors' | 'isbn13' | 'cover'>(k: K) => e[k] ?? same.find((b) => b[k] && (k !== 'isbn13' || compareTitles(e.title, b.title) === 'exact' || e.title.trim() === b.title.trim()))?.[k];
       return same.length ? { ...e, authors: pick('authors'), isbn13: pick('isbn13'), cover: pick('cover') } : e;
     }));
   }
@@ -526,6 +526,11 @@ export class Repo {
   /** 읽음 체크·읽은 사람 태그 (web/src/read-tags.ts). 이 폰에만, 백업에는 넣음 (진단·서버엔 안 넣음) */
   reads(): ReadStore {
     return { marks: this.store.get<ReadStore['marks']>('read-marks') ?? EMPTY_READS.marks, tags: this.store.get<string[]>('read-tags') ?? EMPTY_READS.tags };
+  }
+  /** 옛 체크 중 ISBN 으로 어느 권인지 알 수 있는 것에 그 권 제목을 적어 둔다 (지우거나 나누지 않음) */
+  pinReadMarks() {
+    const next = pinOldMarks(this.reads(), [...this.loanHistory(), ...this.readingList()]);
+    if (next) this.saveReads(next);
   }
   saveReads(r: ReadStore) {
     this.store.set('read-marks', r.marks);

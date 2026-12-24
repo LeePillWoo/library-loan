@@ -71,6 +71,8 @@ interface Parts {
   /** 권차 뒤 = 그 권의 제목, 부제 뗀 것 */
   name: string | null;
   nameMain: string | null;
+  /** 괄호를 떼어 낸 모양 */
+  cut?: boolean;
 }
 
 const VOL = /^(.+?)(?:[\s.,#(:]+|(?<=[가-힣]))(?:제\s*|vol(?:ume)?\.?\s*|book\s+|no\.?\s*|#\s*)?(?<!\d)(\d{1,3}|[상중하](?![가-힣]))\s*(?:권|부|편)?\s*\)?\s*(?:[,:.]\s*(.+)|\s(?=[가-힣])(.+))?$/i;
@@ -111,7 +113,8 @@ function shapes(title: string): Parts[] {
     .replace(EDITION, ' ');
   const sides = [clean, ...clean.split(/\s=\s?|=\s/).filter((x) => /[\p{L}\p{N}]/u.test(x))];
   const noParens = sides.map((x) => x.replace(/\([^()]*\)/g, ' ')).filter((x) => /[\p{L}\p{N}]/u.test(x));
-  const out = [...new Set([...sides, ...noParens])].map(partsOf).filter((p) => p.full);
+  const whole = new Set(sides);
+  const out = [...new Set([...sides, ...noParens])].map((x) => ({ ...partsOf(x), cut: !whole.has(x) })).filter((p) => p.full);
   if (cache.size > 3000) cache.clear();
   cache.set(title, out);
   return out;
@@ -173,7 +176,9 @@ const RANK: Record<TitleMatch, number> = { exact: 3, near: 2, weak: 1, no: 0 };
 export function compareTitles(a: string, b: string): TitleMatch {
   let best: TitleMatch = 'no';
   for (const x of shapes(a)) for (const y of shapes(b)) {
-    const m = compareParts(x, y);
+    let m = compareParts(x, y);
+    // 양쪽 다 괄호를 떼야 같으면 괄호 안이 다른 것 ('Why? (우주)' ↔ 'Why? (바다)'): 다른 권일 수 있다
+    if (x.cut && y.cut && RANK[m] > RANK.weak) m = 'weak';
     if (RANK[m] > RANK[best]) best = m;
   }
   return best;
@@ -181,6 +186,23 @@ export function compareTitles(a: string, b: string): TitleMatch {
 
 /** 도서관 기록끼리처럼 저자를 모를 때: 같은 책 제목인지 (다른 권은 아님) */
 export const sameTitle = (a: string, b: string): boolean => RANK[compareTitles(a, b)] >= RANK.near;
+
+/** 앞부분은 같은데 부제나 권차가 달라 분명히 다른 권인지 ('Why? : 우주' ↔ 'Why? : 바다', '떡집 1' ↔ '떡집 2') */
+export function otherVolume(a: string, b: string): boolean {
+  if (RANK[compareTitles(a, b)] >= RANK.near) return false;
+  return shapes(a).some((x) =>
+    shapes(b).some((y) => (x.vol && y.vol && x.series === y.series && x.vol !== y.vol) || (x.sub && y.sub && x.main === y.main) || (x.cut && y.cut && x.full === y.full)),
+  );
+}
+
+/** 찾아보기 열쇠: compareTitles 가 exact 인 두 제목은 적어도 하나를 같이 갖는다 (책이 많을 때 모두 견주지 않게) */
+export function titleIndexKeys(title: string): string[] {
+  const out = new Set<string>([title.trim()]);
+  for (const p of shapes(title)) {
+    for (const k of [p.full, p.main, p.sub, p.name, p.nameMain, p.vol && `${p.series}#${p.vol}`, p.name && `${p.series}${p.name}`]) if (k) out.add(k);
+  }
+  return [...out];
+}
 
 // ---------- 저자 ----------
 
