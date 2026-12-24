@@ -162,7 +162,10 @@ export function anyangClient(fetchFn: FetchFn = politeFetch) {
     async search(keyword: string) {
       const res = await fetchFn(anyangSearchUrl(keyword));
       if (!res.ok) throw new Error(`안양 도서관 검색 실패: HTTP ${res.status}`);
-      return parseAnyangSearch(await res.text());
+      const html = await res.text();
+      // 0건이어도 '검색결과 총 n' 칸은 있다. 없으면 점검·오류 화면이니 '없는 책'으로 읽지 않는다
+      if (!/id="totalCnt"/.test(html)) throw new Error('안양 도서관 검색 화면을 못 읽었어요');
+      return parseAnyangSearch(html);
     },
     async holdings(book: Pick<AnyangBook, 'speciesKey' | 'pubFormCode'>) {
       const res = await fetchFn(`${HOST}/search/include/collectionBookList.do`, {
@@ -171,7 +174,9 @@ export function anyangClient(fetchFn: FetchFn = politeFetch) {
         body: new URLSearchParams({ speciesKey: book.speciesKey, pubFormCode: book.pubFormCode }).toString(),
       });
       if (!res.ok) throw new Error(`안양 소장정보 실패: HTTP ${res.status}`);
-      return parseAnyangHoldings(await res.text());
+      const html = await res.text();
+      if (!/소장 도서관 정보|collectionLibraryAll/.test(html)) throw new Error('안양 소장정보 화면을 못 읽었어요');
+      return parseAnyangHoldings(html);
     },
     async intro(book: Pick<AnyangBook, 'speciesKey' | 'pubFormCode' | 'isbn13'>) {
       const res = await fetchFn(anyangDetailUrl(book));

@@ -1,4 +1,5 @@
 // 세션이 끊겼을 때 다시 로그인 → 이어서 신청. 네이티브 쪽은 가짜(useHost)로, 실제 사이트에는 묻지 않는다.
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryAccount } from '../src/core/account.ts';
 
@@ -8,12 +9,13 @@ vi.stubGlobal('navigator', { userAgent: 'test', onLine: true });
 
 const lib = await import('../web/src/library.ts');
 const { sendAnyangReserve } = await import('../web/src/anyang-reserve-client.ts');
-const { runWeekly, saveAutoRun } = await import('../web/src/autorun.ts');
+const { noticeForRun, runWeekly, saveAutoRun } = await import('../web/src/autorun.ts');
 const { MemoryStore, Repo } = await import('../web/src/storage.ts');
 const { RULES } = await import('../src/core/quota.ts');
 
 const IN = '<html><a href="/memberLogout.do">로그아웃</a><p>대출중인 도서가 없습니다</p></html>';
 const OUT = '<html><script>alert("로그인 후 이용이 가능합니다.");</script></html>';
+const POPUP = readFileSync(new URL('./fixtures/apply-popup-anyang.html', import.meta.url), 'utf8');
 type Login = { ok: boolean; reason: string; message?: string; submitted?: boolean };
 
 let alive = false;
@@ -24,6 +26,8 @@ let clears = 0;
 let sets: string[] = [];
 let gets: string[] = [];
 let posts: string[] = [];
+/** 신청 화면을 열 때 한 번 로그인이 끊긴다 */
+let dropAtPopup = false;
 let postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '예약이 완료되었습니다.' }) });
 const vault = new Map<string, string>();
 
@@ -32,6 +36,10 @@ lib.useHost({
     if (o.method === 'POST') {
       posts.push(o.url);
       return { url: o.url, ...postReply() };
+    }
+    if (o.url.includes('mutualLoanApplyPop')) {
+      if (dropAtPopup) dropAtPopup = alive = false;
+      return { status, url: o.url, body: alive ? POPUP : OUT };
     }
     return { status, url: o.url, body: alive ? IN : OUT };
   },
@@ -67,6 +75,7 @@ beforeEach(() => {
   sets = [];
   gets = [];
   posts = [];
+  dropAtPopup = false;
   postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '예약이 완료되었습니다.' }) });
 });
 
@@ -149,6 +158,7 @@ describe('신청은 한 번만', () => {
     expect(posts).toHaveLength(1);
   });
 
+  const PICKUP = 'anyang-small-56';
   const reading = [1, 2].map((n) => ({ id: `r${n}`, title: `가짜 책 ${n}`, isbn13: `978000000000${n}`, week: '2026-12-21', order: n }));
   const availability = async () => ({ advice: { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu'], message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'available', items: [{ ...copy, state: 'available', interloan: true }] }] }) as never;
   const input = (a: LibraryAccount, sending?: { has: (k: string) => boolean; mark: (k: string) => void }) =>
@@ -167,6 +177,58 @@ describe('신청은 한 번만', () => {
     repo.saveReadingList(reading as never);
     saveAutoRun(repo, r);
     expect(repo.accounts()[0]).toMatchObject({ sessionState: 'expired', loginProblem: { kind: 'password' } });
+  });
+
+  const store = (a: LibraryAccount) => {
+    const repo = new Repo(new MemoryStore());
+    repo.saveAccounts([a]);
+    repo.saveReadingList(reading as never);
+    return repo;
+  };
+  const applyInput = (a: LibraryAccount, repo: InstanceType<typeof Repo>) => ({ ...(input(a, { has: (k) => repo.sending().some((s) => s.key === k), mark: (k) => repo.markSending(k) }) as object), pickupId: PICKUP }) as never;
+
+  it.each([['실행 전에 풀림', false], ['신청 화면을 열 때 풀림', true]])('자동 신청: %s → 다시 로그인 → 책마다 한 번만 신청, 알림 한 건', async (_, atPopup) => {
+    const a = account();
+    const repo = store(a);
+    alive = dropAtPopup = atPopup;
+    postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '신청이 완료되었습니다.' }) });
+    const r = await runWeekly(applyInput(a, repo), availability);
+    expect(r.rows.map((x) => x.done)).toEqual(['applied', 'applied']);
+    expect(loginCalls).toBe(1);
+    expect(posts).toHaveLength(2);
+    expect(r.needLogin).toEqual([]);
+    saveAutoRun(repo, r);
+    expect(repo.accounts()[0]!.sessionState).toBe('ok');
+    expect(repo.accounts()[0]!.loginProblem ?? null).toBeNull();
+    expect(repo.sending()).toHaveLength(0);
+    expect(noticeForRun(r, [a], PICKUP, '2026-12-22', 'k').title).toContain('신청됐어요');
+  });
+
+  it('자동 신청: 다시 로그인이 안 되면 신청하지 않고, 알림 한 건이 그 계정 로그인으로 이어진다', async () => {
+    const a = account();
+    const repo = store(a);
+    logins = [{ ok: false, reason: 'alert', message: '비밀번호가 일치하지 않습니다.', submitted: true }];
+    const r = await runWeekly(applyInput(a, repo), availability);
+    expect(posts).toHaveLength(0);
+    saveAutoRun(repo, r);
+    expect(repo.accounts()[0]!.loginProblem).toMatchObject({ kind: 'password' });
+    expect(noticeForRun(r, [a], PICKUP, '2026-12-22', 'k')).toMatchObject({ title: '상호대차 못 했어요 · 로그인이 풀렸어요', target: `login:${a.id}` });
+  });
+
+  it('자동 신청: 보낸 뒤 응답을 못 받으면 또 보내지 않고, 내 서재에서 확인하라고 알린다', async () => {
+    const a = account();
+    const repo = store(a);
+    alive = true;
+    postReply = () => {
+      throw new Error('SocketTimeoutException');
+    };
+    const r = await runWeekly(applyInput(a, repo), availability);
+    expect(posts).toHaveLength(2);
+    saveAutoRun(repo, r);
+    expect(repo.sending()).toHaveLength(2);
+    expect(noticeForRun(r, [a], PICKUP, '2026-12-22', 'k').text).toContain('신청됐는지');
+    await runWeekly(applyInput(a, repo), availability);
+    expect(posts).toHaveLength(2);
   });
 
   it('자동 신청: 결과를 모르는 지난 신청이 있으면 또 보내지 않는다', async () => {

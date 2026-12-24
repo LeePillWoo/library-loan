@@ -62,6 +62,11 @@ final class AutoHost {
     private volatile boolean closed = false;
     /** 지금 도는 자동 로그인 (메인 스레드에서만) */
     @Nullable private LoginSession login = null;
+    // JS 가 정한 다음 실행 시각. 실행 중에 바로 예약하면 같은 이름의 '지금 이 작업'이 취소되므로 워커가 끝날 때 건다
+    private volatile long nextWeekly = 0L;
+    private volatile long nextPurple = 0L;
+    /** 신청 도중에 끊겼을 때 대신 띄울 알림 (JSON). 신청 중이 아니면 null */
+    private volatile String interruptNotice = null;
 
     AutoHost(Context ctx, WebView web, Finisher finisher) {
         this.ctx = ctx.getApplicationContext();
@@ -76,6 +81,21 @@ final class AutoHost {
         // 남은 로그인이 뒤늦게 쿠키를 심으면 앱 화면이 다른 계정 쿠키로 읽게 된다
         if (login != null) login.cancel();
         login = null;
+    }
+
+    long nextWeekly() {
+        return nextWeekly;
+    }
+
+    long nextPurple() {
+        return nextPurple;
+    }
+
+    /** 신청 도중이었으면 준비해 둔 알림을 띄운다 (워커가 중간에 멈출 때) */
+    void postInterrupted() {
+        String json = interruptNotice;
+        interruptNotice = null;
+        if (json != null) postNotice(json);
     }
 
     static boolean allowedUrl(@Nullable String url) {
@@ -354,6 +374,25 @@ final class AutoHost {
     }
 
     @JavascriptInterface
+    public void setInterruptNotice(String json) {
+        interruptNotice = json == null || json.isEmpty() ? null : json;
+    }
+
+    /** 앱 알림 권한과 '도서관 알림' 종류가 모두 켜져 있는지 */
+    static boolean canNotify(Context ctx) {
+        if (Build.VERSION.SDK_INT >= 33
+            && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManagerCompat nmc = NotificationManagerCompat.from(ctx);
+        if (!nmc.areNotificationsEnabled()) return false;
+        ensureChannel(ctx);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+        NotificationChannel ch = nmc.getNotificationChannel(CHANNEL_ID);
+        return ch == null || ch.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    @JavascriptInterface
     public void postNotice(String json) {
         try {
             JSONObject o = new JSONObject(json);
@@ -397,12 +436,12 @@ final class AutoHost {
 
     @JavascriptInterface
     public void scheduleWeekly(double epochMs) {
-        Scheduler.weekly(ctx, (long) epochMs);
+        nextWeekly = (long) epochMs;
     }
 
     @JavascriptInterface
     public void schedulePurple(double epochMs) {
-        Scheduler.purple(ctx, (long) epochMs);
+        nextPurple = (long) epochMs;
     }
 
     @JavascriptInterface
