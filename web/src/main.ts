@@ -11,7 +11,7 @@ import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, rene
 import { runErrorNotice } from '../../src/core/run-notice.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
 import { LIBRARIES, isTemporarilyClosed, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
-import { booksForWeek, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
+import { booksForWeek, fillFoundBooks, routineLine, routinePhase, routineTitle } from '../../src/core/routine.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES, computeQuota, recordDates, rulesFor, type LoanRecord, type RecordKind, type RecordStatus } from '../../src/core/quota.ts';
 import { groupByWeek, reorderWithin, nextOrder, renumber, weekStart, type ReadingItem } from '../../src/core/schedule.ts';
@@ -563,8 +563,8 @@ async function checkRoutine() {
   const day = today();
   const out: RoutineRow[] = [];
   const s = repo.settings();
-  const items = repo.readingList();
-  for (const b of booksForWeek(items.filter((i) => !isPurpleItem(i)), day)) {
+  const foundBooks = new Map<string, { isbn13: string | null; authors: string[] }>();
+  for (const b of booksForWeek(repo.readingList().filter((i) => !isPurpleItem(i)), day)) {
     try {
       let isbn = b.isbn13 ?? null;
       let authors = b.authors ?? [];
@@ -572,10 +572,7 @@ async function checkRoutine() {
         const found = (await api.search(b.title)).candidates.find((c) => c.isbn13);
         isbn = found?.isbn13 ?? null;
         authors = found?.authors ?? authors;
-        if (found) {
-          const it = items.find((i) => i.id === b.id);
-          if (it) Object.assign(it, { isbn13: found.isbn13, authors: found.authors });
-        }
+        if (found) foundBooks.set(b.id, { isbn13: found.isbn13, authors: found.authors });
       }
       if (!isbn) {
         out.push({ itemId: b.id, title: b.title, isbn13: null, tone: 'none', text: '책을 찾지 못했어요', uiwang: null });
@@ -596,7 +593,9 @@ async function checkRoutine() {
       out.push({ itemId: b.id, title: b.title, isbn13: b.isbn13 ?? null, tone: 'error', text: (e as Error).message, uiwang: null });
     }
   }
-  repo.saveReadingList(items);
+  // 확인하는 몇 초 사이에 목록을 바꿨을 수 있으니, 지금 목록에 찾은 값만 채운다
+  const filled = fillFoundBooks(repo.readingList(), foundBooks);
+  if (filled) repo.saveReadingList(filled);
   repo.setDayCache('routine', day, out);
   routineChecking = false;
   render();
@@ -1750,7 +1749,7 @@ async function readingAction(act: string, id: string, el: HTMLElement) {
   if (act === 'cancel') editingId = null;
   if (act === 'delete') {
     if (!(await ask({ title: '이 책을 읽을 목록에서 지울까요?', body: item.title, ok: '지우기', danger: true }))) return;
-    items = renumber(items.filter((i) => i.id !== id));
+    items = renumber(repo.readingList().filter((i) => i.id !== id));
     editingId = null;
   }
   if (act === 'save') {
@@ -1865,7 +1864,7 @@ function editionChoiceSheet(id: string) {
       const act = el.dataset.ec;
       if (act === 'delete') {
         if (!(await ask({ title: `'${it.title || '제목 없는 항목'}'을(를) 읽을 목록에서 지울까요?`, ok: '지우기', danger: true }))) return;
-        repo.saveReadingList(renumber(items.filter((i) => i.id !== id)));
+        repo.saveReadingList(renumber(repo.readingList().filter((i) => i.id !== id)));
         closeSheet();
         return render();
       }
@@ -3059,7 +3058,7 @@ async function recordAction(el: HTMLElement) {
   if (act === 'borrowedAt') r.borrowedAt = val || null;
   if (act === 'delete') {
     if (!(await ask({ title: '이 기록을 지울까요?', ok: '지우기', danger: true }))) return;
-    list = list.filter((x) => x.id !== r.id);
+    list = repo.records().filter((x) => x.id !== r.id);
   }
   repo.saveRecords(list);
   render();
