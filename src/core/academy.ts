@@ -137,10 +137,16 @@ export function academyHash(books: AcademyBook[]): string {
 export interface AcademyDiff {
   added: AcademyBook[];
   removed: AcademyBook[];
-  /** 수업일이 바뀐 책 */
+  /** 수업일이 바뀐 책 (나눠 읽는 책은 둘째 주만 바뀐 것도). from·to 는 처음으로 달라진 날 */
   moved: Array<{ book: AcademyBook; from: string; to: string }>;
   /** 같은 수업일에 다른 책으로 바뀜 */
   replaced: Array<{ classDate: string; from: AcademyBook; to: AcademyBook }>;
+}
+
+/** 처음으로 달라진 수업일. 주가 늘거나 줄었으면 마지막 수업일끼리 */
+function changedDate(prev: string[], next: string[]): { from: string; to: string } {
+  const i = prev.findIndex((d, n) => next[n] !== undefined && next[n] !== d);
+  return i >= 0 ? { from: prev[i]!, to: next[i]! } : { from: prev[prev.length - 1]!, to: next[next.length - 1]! };
 }
 
 export function diffAcademy(prev: AcademyBook[], next: AcademyBook[]): AcademyDiff {
@@ -149,8 +155,8 @@ export function diffAcademy(prev: AcademyBook[], next: AcademyBook[]): AcademyDi
   const added = next.filter((b) => !pk.has(key(b.title)));
   const removed = prev.filter((b) => !nk.has(key(b.title)));
   const moved = next
-    .filter((b) => pk.has(key(b.title)) && pk.get(key(b.title))!.classDate !== b.classDate)
-    .map((b) => ({ book: b, from: pk.get(key(b.title))!.classDate, to: b.classDate }));
+    .filter((b) => pk.has(key(b.title)) && pk.get(key(b.title))!.classDates.join() !== b.classDates.join())
+    .map((b) => ({ book: b, ...changedDate(pk.get(key(b.title))!.classDates, b.classDates) }));
   const replaced: AcademyDiff['replaced'] = [];
   for (const a of added) {
     const r = removed.find((x) => x.classDate === a.classDate);
@@ -239,8 +245,10 @@ export function planAcademyUpdate<T extends ListItemLike>(
   for (const m of diff.moved) {
     const it = find(m.book);
     if (!it) continue;
-    if (applied(it)) updates.push({ id: it.id, patch: { flag: `커리큘럼이 바뀌었어요: 수업 ${m.from.slice(5)} → ${m.to.slice(5)}` } });
-    else updates.push({ id: it.id, patch: { needBy: m.to, classDates: m.book.classDates, flag: null } });
+    const firstSame = it.needBy === m.book.classDate;
+    // 신청한 책이라도 첫 수업일이 그대로면 둘째 주 날짜는 맞춘다 (둘째 주 분은 따로 신청하므로)
+    if (applied(it)) updates.push({ id: it.id, patch: { flag: `커리큘럼이 바뀌었어요: 수업 ${m.from.slice(5)} → ${m.to.slice(5)}`, ...(firstSame ? { classDates: m.book.classDates } : {}) } });
+    else updates.push({ id: it.id, patch: { ...(firstSame ? {} : { needBy: m.book.classDate }), classDates: m.book.classDates, flag: null } });
   }
   for (const r of diff.removed) {
     const it = find(r);
