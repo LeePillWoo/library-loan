@@ -1,3 +1,4 @@
+import { localDay } from '../../src/core/libraries.ts';
 import type { PurpleMatch, PurpleWeek } from '../../src/core/purple.ts';
 import { markReadingVia } from '../../src/core/loanrule.ts';
 // 업데이트 보존 원칙: 저장 열쇠(accounts·settings 등)·모양은 바꾸지 않고 칸만 더한다. 옛 값을 지우는 마이그레이션 금지
@@ -508,8 +509,8 @@ export class Repo {
   addBookEvents(list: BookEvent[]) {
     if (!list.length) return;
     const all = this.bookEvents();
-    const seen = new Set(all.map((e) => `${e.key}|${e.kind}|${e.at.slice(0, 10)}|${e.text}`));
-    const add = list.filter((e) => !seen.has(`${e.key}|${e.kind}|${e.at.slice(0, 10)}|${e.text}`));
+    const seen = new Set(all.map((e) => `${e.key}|${e.kind}|${localDay(e.at)}|${e.text}`));
+    const add = list.filter((e) => !seen.has(`${e.key}|${e.kind}|${localDay(e.at)}|${e.text}`));
     this.store.set('book-events', [...add, ...all].slice(0, 600));
   }
 

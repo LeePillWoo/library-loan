@@ -12,7 +12,7 @@
 //    - 대출가능이 되면: 자동 신청 켠 계정이면 바로 상호대차, 아니면 '지금 신청하세요' 알림
 //    - 수업일까지 도착이 빠듯하면(주말·휴관 빼고 3~5일) 계속 시도하되 '늦어질 수 있어요' + 대안(의왕 무인예약, 직접 가기, 받는 곳에 있으면 바로 빌리기)
 // '반납되면 알려줘' 목록과 합친다: 읽을 목록 책은 자동(다시 확인), 다른 책은 손으로 넣은 감시.
-import { isRegularClosedDay, isTemporarilyClosed, libraryById } from './libraries.ts';
+import { isRegularClosedDay, isTemporarilyClosed, libraryById, localDay } from './libraries.ts';
 import type { LibraryHolding } from './types.ts';
 import { titleKey } from './account.ts';
 import { anyangReservableIds } from '../sources/anyang-reserve.ts';
@@ -195,7 +195,7 @@ export function markReadingVia<T extends { title: string; isbn13?: string | null
     const same = (e.isbn13 && i.isbn13 === e.isbn13) || (!!key && titleKey(i.title) === key);
     if (!same) return i;
     changed = true;
-    return { ...i, via, viaAt: e.at.slice(0, 10), recheck: null };
+    return { ...i, via, viaAt: localDay(e.at), recheck: null };
   });
   return changed ? out : null;
 }

@@ -4,7 +4,7 @@
 // 다른 도서관에 없으면 '둘째 주는 첫 주 책을 이어 읽어요' + 반납기한이 둘째 수업보다 빠르면 경고.
 // 중복 신청 방지: 같은 제목의 성공한 상호대차(이 폰 기록·내 서재)가 2건이면 둘째 주도 끝난 것으로 본다.
 import { titleKey } from './account.ts';
-import { libraryById, libraryBySiteName, LIBRARIES } from './libraries.ts';
+import { libraryById, libraryBySiteName, LIBRARIES, localDay } from './libraries.ts';
 
 export interface PairRef {
   part: 1 | 2;
@@ -152,7 +152,7 @@ const libId = (name: string | null | undefined): string | null => {
 export function secondCopyInfo(item: { title: string; needBy?: string | null }, accounts: AccountLike[], applyLog: LogLike[], today: string): SecondCopyInput {
   const since = addDays(today, -120);
   const same = (t: string) => sameTitle(t, item.title);
-  const logs = applyLog.filter((e) => e.ok && !e.test && (e.kind ?? 'interloan') === 'interloan' && e.at.slice(0, 10) >= since && same(e.title));
+  const logs = applyLog.filter((e) => e.ok && !e.test && (e.kind ?? 'interloan') === 'interloan' && localDay(e.at) >= since && same(e.title));
   const active = accounts.flatMap((a) => a.status?.interloans.filter((i) => i.active && same(i.title)) ?? []);
   const loans = accounts.flatMap((a) => a.status?.loans.filter((l) => same(l.title)) ?? []);
   const count = Math.max(logs.length, active.length + loans.length);

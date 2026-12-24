@@ -1,5 +1,6 @@
 // 스케줄 보기: 읽을 목록을 수업 토요일 기준 주로 묶고, 책마다 신청일·지금 단계를 붙인다. 순수 함수.
 // 단계는 이미 가진 정보만 본다: 계정별 내 서재(대출·상호대차·예약), 이 폰의 신청 기록, 대출 이력.
+import { localDay } from './libraries.ts';
 import { titleKey, type ApplyLogEntry, type LibraryAccount } from './account.ts';
 import type { HistoryEntry } from './history.ts';
 import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf } from './needby.ts';
@@ -67,7 +68,7 @@ export function bookStage(item: Pick<ReadingItem, 'title' | 'isbn13'>, src: Stag
     .filter((e) => e.ok && (e.isbn13 && item.isbn13 ? e.isbn13 === item.isbn13 : same(e.title)))
     .sort((a, b) => (a.at < b.at ? 1 : -1))[0];
   // 반납 뒤에 다시 신청했으면 신청됨
-  if (log && (!ret || log.at.slice(0, 10) > ret.returnedAt!)) return { stage: 'applied', who: name(log.accountId), date: log.at.slice(0, 10) };
+  if (log && (!ret || localDay(log.at) > ret.returnedAt!)) return { stage: 'applied', who: name(log.accountId), date: localDay(log.at) };
   if (ret) return { stage: 'returned', who: name(ret.accountId), date: ret.returnedAt };
   return { stage: 'before' };
 }
