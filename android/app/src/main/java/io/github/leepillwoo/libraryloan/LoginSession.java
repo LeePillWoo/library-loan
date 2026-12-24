@@ -65,6 +65,9 @@ final class LoginSession {
     private final List<String> trail = new ArrayList<>();
     /** 로그인 뒤 '비밀번호를 바꿀 때가 됐어요' 같은 안내가 떴나 (로그인은 될 수 있음) */
     @Nullable private String pwNotice = null;
+    /** 의왕: 로그인 뒤 넘어간 비밀번호 변경 화면, 거절인지 모르는 알림 (내 서재 확인이 안 될 때 이유로 쓴다) */
+    @Nullable private String pwPage = null;
+    @Nullable private String uwNotice = null;
 
     /** 비밀번호 바꾸라는 안내 문구 (틀림이 아니라 정기 변경) */
     static final Pattern PW_CHANGE_TEXT = Pattern.compile("비밀번호.{0,30}(변경.{0,12}(필요|하셔야|해\\s*주|바랍|권장|안내|하시기|하세요|대상)|경과|지났|만료)|\\d+\\s*(개월|일)\\s*(이상|동안|이)?.{0,20}(변경|경과)");
@@ -73,6 +76,11 @@ final class LoginSession {
      * 전에 앱이 만든 로그인이 서버에 남아 있으면 뜬다. 취소하면 화면이 그대로 멈춘다 → 사람이 하듯 '확인'으로 이어 간다.
      */
     static final Pattern DUPLICATE_LOGIN_TEXT = Pattern.compile("접속\\s*중인\\s*계정[\\s\\S]*이전\\s*접속을\\s*종료");
+    /**
+     * 의왕: 로그인을 받아 주지 않았다는 알림창. 확인한 문구는 '로그인 정보가 올바르지 않거나 가입된 회원이 아닙니다.' 하나고 나머지는 흔한 변형.
+     * 여기 없는 알림(회원정보 확인·동의 안내 등)은 로그인이 된 뒤에도 뜰 수 있어 거절로 단정하지 않고 내 서재로 확인한다.
+     */
+    static final Pattern UW_REJECT_TEXT = Pattern.compile("올바르지|일치하지|맞지\\s*않|틀렸|틀립|잘못|회원이\\s*아닙|존재하지\\s*않|등록되지\\s*않|잠금|잠겼|잠김|횟수|실패|오류|보안\\s*문자|입력");
     /** 비밀번호 변경 화면 주소 */
     static final Pattern PW_CHANGE_URL = Pattern.compile("(?i)(pw|pwd|passw(or)?d)[^?]*(chg|change|modify|update|expire)|(chg|change|modify|update|expire)[^?]*(pw|pwd|passw(or)?d)");
 
@@ -171,6 +179,12 @@ final class LoginSession {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // 의왕 서버는 이동할 주소를 http:// 로 준다. 막으면 로그인하고도 화면이 멈추므로 같은 주소를 https 로 연다
+                String secure = uiwang && request.isForMainFrame() ? uiwangHttps(request.getUrl().toString()) : null;
+                if (secure != null) {
+                    view.loadUrl(secure);
+                    return true;
+                }
                 return !allowed(request.getUrl());
             }
 
@@ -199,6 +213,13 @@ final class LoginSession {
                 if (uiwang && !url.equals(view.getUrl())) return;
                 if (!uiwang) note(url);
                 if ((attempts > 0 || procSeen) && isPwChangeUrl(url)) {
+                    if (uiwang && !verifying) {
+                        // 의왕은 로그인이 된 채로 변경을 권하는 화면일 수 있다 → 내 서재가 열리면 성공 + 안내만
+                        pwNotice = "비밀번호 변경 화면";
+                        pwPage = pageAddress(url);
+                        verifyUiwang();
+                        return;
+                    }
                     // 비밀번호 정기 변경 화면으로 넘어감 → 사람이 바꿔야 한다 (그 화면 주소를 돌려줘 앱 안 브라우저로 연다)
                     finish(false, "password_change", pageAddress(url));
                     return;
@@ -239,13 +260,20 @@ final class LoginSession {
             public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
                 result.confirm();
                 if (uiwang && verifying && message != null && message.contains("로그인 후")) {
-                    finish(false, "not_logged_in", null);
+                    uiwangNotLoggedIn();
                     return true;
                 }
                 if (attempts == 0 && !procSeen) return true;
                 // 비밀번호 정기 변경 안내는 로그인이 된 뒤에도 뜬다 → 기억만 하고 다음 화면을 본다
                 if (message != null && PW_CHANGE_TEXT.matcher(message).find()) {
                     pwNotice = message;
+                    if (uiwang) verifySoon();
+                    return true;
+                }
+                if (uiwang && message != null && !UW_REJECT_TEXT.matcher(message).find()) {
+                    step("안내");
+                    uwNotice = message;
+                    verifySoon();
                     return true;
                 }
                 // 로그인 버튼을 누른 뒤 뜬 알림창 = 아이디·비밀번호 오류 등
@@ -284,9 +312,9 @@ final class LoginSession {
             "if(/로그인\\s*후\\s*이용|로그인이\\s*필요|redirectForm/.test(h))return 'out';return 'unknown';})()",
             r -> {
                 if ("\"in\"".equals(r)) finish(true, "ok", pwNotice != null ? "pw_notice: " + pwNotice : null);
+                else if (uiwang) uiwangNotLoggedIn();
                 else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
                 // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
-                else if (uiwang) finish(false, "not_logged_in", null);
                 else finish(true, "ok", "unverified");
             });
     }
@@ -320,7 +348,7 @@ final class LoginSession {
             }, 1500);
         } else if ("memberLogin.do".equals(page)) {
             step("로그인 화면");
-            if (verifying) finish(false, "not_logged_in", null);
+            if (verifying) uiwangNotLoggedIn();
             else if (procSeen) verifyUiwang();
             else if (attempts == 0) {
                 if (loginId == null) {
@@ -355,6 +383,27 @@ final class LoginSession {
         verifying = true;
         step("내 서재 확인");
         web.loadUrl(UW_HOST + "jungang/program/mypage/myInfo.do");
+    }
+
+    /** 알림창 뒤 화면이 스스로 넘어갈 틈을 주고 내 서재를 확인한다 */
+    private void verifySoon() {
+        handler.postDelayed(this::verifyUiwang, 1500);
+    }
+
+    /** 의왕: 확인해 보니 로그인이 안 됨. 앞에서 본 안내가 있으면 그것이 이유 */
+    private void uiwangNotLoggedIn() {
+        if (pwNotice != null) finish(false, "password_change", pwPage);
+        else if (uwNotice != null) finish(false, "alert", uwNotice);
+        else finish(false, "not_logged_in", null);
+    }
+
+    /** 의왕 사이트의 http 주소 → https (세션 쿠키가 있는 www 로). 그 밖의 주소는 null */
+    @Nullable
+    static String uiwangHttps(String url) {
+        for (String from : new String[] {"http://www.uwlib.or.kr/", "http://uwlib.or.kr/", "https://uwlib.or.kr/"}) {
+            if (url.startsWith(from)) return UW_HOST + url.substring(from.length());
+        }
+        return null;
     }
 
     private void step(String label) {

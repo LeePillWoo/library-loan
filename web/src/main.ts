@@ -3656,14 +3656,15 @@ async function debugSheet() {
 // 기본 details의 키보드 조작과 접힌 본문의 탭 제외를 유지한다.
 /**
  * 앱(APK)에서 도서관 홈페이지 링크는 모두 앱 안 브라우저로 연다 (바깥 브라우저는 로그인이 안 이어짐).
- * 안양: 지금 계정 쿠키를 심고, 로그인 화면으로 넘어가면 자동 재로그인 뒤 다시 연다(openInApp). 의왕 등: 같은 옵션으로 열기만.
+ * 지금 계정의 도서관(안양·의왕)이면 그 계정 쿠키를 심고, 로그인 화면으로 넘어가면 자동 재로그인 뒤 다시 연다(openInApp). 나머지는 같은 옵션으로 열기만.
  */
 const LIBRARY_HOSTS = /(^|\.)(anyang\.go\.kr|uwlib\.or\.kr|uiwang\.go\.kr)$/;
 async function openLibrarySite(url: string) {
   try {
     const u = new URL(url);
     const acc = activeAccount();
-    if (u.host === 'lib.anyang.go.kr' && acc && (acc.sessionState === 'ok' || acc.autoLogin)) await openInApp(acc, url);
+    const mine = siteOf(acc) === 'uiwang' ? /^(www\.)?uwlib\.or\.kr$/ : /^lib\.anyang\.go\.kr$/;
+    if (acc && mine.test(u.host) && (acc.sessionState === 'ok' || acc.autoLogin)) await openInApp(acc, url);
     else await openPlainInApp(url);
   } catch (e) {
     if (e instanceof SessionExpired) toast(`다시 로그인해 주세요 (${e.autoLoginFailed ?? '로그인이 풀렸어요'})`);

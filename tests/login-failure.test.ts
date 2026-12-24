@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LOGIN_RULE,
   classifyLoginFailure,
   isPasswordChangeUrl,
   loginProblemNotice,
@@ -148,5 +149,22 @@ describe('진단: 상대 주소는 그 화면 호스트 기준', () => {
   it('안양 화면·기본값은 그대로', () => {
     expect(pathOnly('/intro/memberLogin.do?returnUrl=abc')).toBe('lib.anyang.go.kr/intro/memberLogin.do?returnUrl');
     expect(pathOnly('/a.do', 'https://www.uwlib.or.kr/x/y.do')).toBe('www.uwlib.or.kr/a.do');
+  });
+});
+
+describe('의왕 로그인 안내', () => {
+  it('확인한 거절 문구는 비밀번호 틀림', () => {
+    expect(classifyLoginFailure('alert', '로그인 정보가 올바르지 않거나 가입된 회원이 아닙니다.')).toBe('password');
+  });
+  it('약관 재동의·휴면은 비밀번호 틀림이 아니다', () => {
+    expect(classifyLoginFailure('alert', '회원 개인정보 수집 및 이용에 재동의가 필요합니다.')).toBe('consent');
+    expect(classifyLoginFailure('alert', '휴면 회원입니다. 휴면 해제 후 이용해 주세요.')).toBe('dormant');
+    expect(loginProblemText('consent')).not.toContain('안양');
+  });
+  it('로그인은 됐지만 받은 비밀번호 변경 안내는 그 뒤 재로그인을 막지 않는다. 막힌 것은 막는다', () => {
+    const at = '2026-12-24T00:00:00Z';
+    expect(shouldAutoRelogin({ sessionState: 'expired', loginProblem: { kind: 'password_change', at } })).toBe(true);
+    expect(shouldAutoRelogin({ sessionState: 'expired', loginProblem: { kind: 'password_change', at, rule: LOGIN_RULE } })).toBe(false);
+    expect(shouldAutoRelogin({ sessionState: 'expired', loginProblem: { kind: 'dormant', at, rule: LOGIN_RULE } })).toBe(false);
   });
 });

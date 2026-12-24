@@ -29,3 +29,24 @@ public class LoginSessionTest {
         assertEquals("; Path=/sso; Secure", SessionCookiesPlugin.attributes("https://newsso.anyang.go.kr/sso/"));
     }
 }
+
+    @Test
+    public void uiwangHttpAddressesOpenAsHttps() throws Exception {
+        assertEquals("https://www.uwlib.or.kr/intro/index.do?a=1", LoginSession.uiwangHttps("http://www.uwlib.or.kr/intro/index.do?a=1"));
+        assertEquals("https://www.uwlib.or.kr/intro/index.do", LoginSession.uiwangHttps("http://uwlib.or.kr/intro/index.do"));
+        assertNull(LoginSession.uiwangHttps("https://www.uwlib.or.kr/intro/index.do"));
+        assertNull(LoginSession.uiwangHttps("http://www.uwlib.or.kr.example.org/"));
+        assertEquals("https://www.uwlib.or.kr/a?b=1", AutoHost.secure(new java.net.URL("http://www.uwlib.or.kr/a?b=1")).toString());
+        assertEquals("http://example.org/", AutoHost.secure(new java.net.URL("http://example.org/")).toString());
+    }
+
+    @Test
+    public void onlyRealRejectionsStopUiwangLogin() {
+        // 2026-12 에 확인한 문구
+        assertTrue(LoginSession.UW_REJECT_TEXT.matcher("로그인 정보가 올바르지 않거나 가입된 회원이 아닙니다.").find());
+        // 로그인 뒤에도 뜰 수 있는 안내 (지어낸 예) → 내 서재로 확인
+        assertFalse(LoginSession.UW_REJECT_TEXT.matcher("회원정보를 최신으로 바꿔 주세요.").find());
+        assertTrue(LoginSession.PW_CHANGE_TEXT.matcher("비밀번호를 변경한 지 2개월이 지났습니다.").find());
+        assertTrue(LoginSession.PW_CHANGE_URL.matcher("/intro/menu/10009/program/30039/memberPwdModifyCheck.do").find());
+    }
+}

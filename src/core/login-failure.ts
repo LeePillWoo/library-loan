@@ -4,7 +4,7 @@
 // 네이티브(LoginSession.java)가 돌려주는 reason·message 를 받는다. message 는 사이트 알림창 문구나 화면 문구(가린 뒤).
 import type { LibraryAccount } from './account.ts';
 
-export type LoginProblemKind = 'password' | 'password_change' | 'captcha' | 'locked' | 'consent';
+export type LoginProblemKind = 'password' | 'password_change' | 'captcha' | 'locked' | 'consent' | 'dormant';
 
 /** 계정에 남기는 로그인 문제 (사람이 다시 로그인하면 지움). 값은 문구 종류와 시각, 비밀번호 변경 화면 주소(쿼리 없음)뿐 */
 export interface LoginProblem {
@@ -25,6 +25,9 @@ const LOCKED = /잠금|잠겼|잠김|횟수.{0,10}초과|\d+\s*회\s*(이상\s*)
 /** '5회이상 로그인 실패시 … 잠김상태로 변경됩니다' 는 잠겼다는 말이 아니라 미리 알리는 말 (안양 통합로그인의 비밀번호 틀림 알림창) */
 const LOCK_WARNING = /\d+\s*회\s*이상[^.]{0,20}실패\s*시[^.]*/g;
 const WRONG = /올바르지|일치하지|틀렸|틀립|잘못|확인해\s*주|가입된\s*회원이\s*아닙|존재하지\s*않|등록되지\s*않|비밀번호.{0,6}(오류|실패)/;
+/** 회원 약관·개인정보 재동의, 휴면 계정 (비밀번호는 맞음 → 도서관 화면에서 풀고 저장된 정보로 다시) */
+const CONSENT = /재동의|다시\s*동의|(약관|개인정보).{0,30}동의/;
+const DORMANT = /휴면/;
 /** 비밀번호 이야기가 맞는지. '잘못된 접근' 같은 사이트 오류를 비밀번호 틀림으로 보면 자동 로그인이 계속 막힌다 */
 const ABOUT_LOGIN = /비밀번호|아이디|회원|로그인\s*정보/;
 /** 사이트 쪽 잠깐의 오류 (다시 하면 될 수 있음): 안양 통합로그인 '정상적인 접근 경로가 아닙니다', '세션이 만료', '인증 서버 시스템 오류' */
@@ -54,6 +57,8 @@ export function classifyLoginFailure(reason: string, message?: string | null): L
   if (CAPTCHA.test(m)) return 'captcha';
   if (PW_CHANGE.test(m)) return 'password_change';
   if (transientAlert(reason, m)) return null;
+  if (DORMANT.test(m)) return 'dormant';
+  if (CONSENT.test(m)) return 'consent';
   if (WRONG.test(m) && ABOUT_LOGIN.test(m)) return 'password';
   // 로그인 버튼 뒤 뜬 알림창은 대개 아이디·비밀번호 오류
   if (reason === 'alert' && ABOUT_LOGIN.test(m)) return 'password';
@@ -80,12 +85,14 @@ export const needsPerson = (kind: LoginProblemKind | null): boolean => kind != n
 /** 알림·배너 제목 (계정 이름과 함께) */
 export function loginProblemTitle(nickname: string, kind?: LoginProblemKind): string {
   if (kind === 'consent') return `${nickname} · 도서관 약관 동의가 필요해요`;
+  if (kind === 'dormant') return `${nickname} · 도서관 휴면 계정이에요`;
   return `${nickname} · 비밀번호가 바뀌었거나 변경이 필요해요`;
 }
 
 /** 알림·배너 본문 */
 export function loginProblemText(kind: LoginProblemKind): string {
-  if (kind === 'consent') return '안양시 통합회원 약관에 다시 동의해야 로그인할 수 있어요. 도서관 화면을 열어 동의해 주세요';
+  if (kind === 'consent') return '도서관 회원 약관에 다시 동의해야 로그인할 수 있어요. 도서관 화면을 열어 동의해 주세요';
+  if (kind === 'dormant') return '오래 쓰지 않아 휴면 계정이 됐어요. 도서관 화면을 열어 휴면을 풀어 주세요';
   const base = '비밀번호가 바뀌었거나 변경이 필요해요. 다시 로그인해 주세요';
   if (kind === 'password_change') return `${base}. 도서관이 비밀번호를 바꾸라고 해요 (정기 변경)`;
   if (kind === 'captcha') return `${base}. 보안문자 입력이 필요해서 앱이 대신 못 했어요`;
@@ -104,6 +111,9 @@ export function passwordChangePage(site: 'anyang' | 'uiwang', found?: string | n
   if (site === 'uiwang') return 'https://www.uwlib.or.kr/intro/menu/10009/program/30039/memberPwdModifyCheck.do';
   return null;
 }
+
+/** 도서관 홈페이지에서 풀어야 하는 문제 (비밀번호는 그대로) */
+export const solvedOnSite = (kind: LoginProblemKind): boolean => kind === 'consent' || kind === 'dormant';
 
 /** 앱 안 브라우저로 열어도 되는 도서관 사이트 주소 (https, 안양시·의왕시 도서관) */
 export function isLibraryHost(url: string): boolean {
@@ -139,7 +149,8 @@ export function shouldAutoRelogin(account: Pick<LibraryAccount, 'sessionState'> 
   const p = account.loginProblem;
   if (!p || account.sessionState !== 'expired') return true;
   // 예전 규칙이 비밀번호 틀림으로 적어 둔 것은 잘못 본 것일 수 있다 → 한 번 더 (그 결과는 새 규칙으로 다시 적힌다)
-  return p.kind === 'password' && !p.rule;
+  // 규칙 번호 없는 '비밀번호 변경'은 로그인은 된 채 받은 안내다. 그 뒤 세션이 끊겼다고 막지 않는다
+  return (p.kind === 'password' || p.kind === 'password_change') && !p.rule;
 }
 
 /** 그 계정에만 보낼 알림 (하루 한 번: key 에 날짜). 누르면 그 계정 로그인 화면 */
