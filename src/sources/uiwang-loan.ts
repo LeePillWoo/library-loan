@@ -268,20 +268,32 @@ export function popupBlock(html: string): string | null {
 }
 
 /** 신청 결과: JSON {msg} 또는 alert 글. 성공/실패 판단 */
-export function parseUwResult(body: string): { ok: boolean; message: string; loginRequired: boolean } {
+export function parseUwResult(body: string): { ok: boolean; message: string; loginRequired: boolean; unclear?: boolean } {
   let msg = '';
+  let told = true;
   try {
     const j = JSON.parse(body) as { msg?: string; message?: string; result?: string | boolean; success?: boolean };
     msg = String(j.msg ?? j.message ?? '');
     if (typeof j.success === 'boolean' && !msg) return { ok: j.success, message: j.success ? '신청됐어요' : '신청이 안 됐어요', loginRequired: false };
   } catch {
-    msg = [...body.matchAll(/alert\(\s*["']([^"']{2,200})["']\s*\)/g)].map((m) => m[1]!.replace(/\\n/g, ' ')).join(' / ') || text(body).slice(0, 200);
+    const said = [...body.matchAll(/alert\(\s*["']([^"']{2,200})["']\s*\)/g)].map((m) => m[1]!.replace(/\\n/g, ' ')).join(' / ');
+    msg = said || text(body).slice(0, 200);
+    told = !!said;
   }
   msg = msg.trim();
   const loginRequired = /로그인\s*후|로그인이\s*필요/.test(msg);
-  const bad = /실패|불가|없습니다|초과|이미|정지|제한|오류|에러|않|못|로그인/.test(msg);
-  const good = /신청(이)?\s*(완료|되었|됐)|예약(이)?\s*(완료|되었|됐)|접수|정상\s*처리|완료되었/.test(msg);
-  return { ok: good && !bad, message: msg || '도서관이 아무 말도 하지 않았어요', loginRequired };
+  // 문장마다 본다 (안양 parseApplyResult 와 같음): '신청이 완료되었습니다. 찾아가지 않으면 이용이 제한됩니다' 는 된 것
+  const first = msg
+    .split(/[.!\n]+|\s\/\s/)
+    .map((m) => {
+      if (/실패|불가|없습니다|초과|이미|정지|제한|오류|에러|않|못|로그인/.test(m)) return 'bad';
+      return /신청(이)?\s*(완료|되었|됐)|예약(이)?\s*(완료|되었|됐)|접수|정상\s*처리|완료되었/.test(m) ? 'good' : '';
+    })
+    .find(Boolean);
+  const ok = first === 'good';
+  // 문구 없이 화면만 왔으면 됐는지 알 수 없다 → 실패라고 하지 않는다
+  const unclear = !ok && !loginRequired && (!told || !msg);
+  return { ok, message: msg || '도서관이 아무 말도 하지 않았어요', loginRequired, ...(unclear && { unclear }) };
 }
 
 // ---------- 내 서재 (예약 현황에 무인예약도 나온다고 보고 일반적으로 읽는다) ----------

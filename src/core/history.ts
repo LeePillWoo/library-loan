@@ -174,11 +174,16 @@ export function historyState(e: HistoryEntry, todayIso: string): HistoryState {
   return 'loan';
 }
 
+/** "12/20". 지난해 날짜는 연도까지 "2025/12/20" (해가 바뀌면 언제인지 헷갈린다) */
+export function dayText(iso: string, todayIso: string): string {
+  const md = `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+  return iso.slice(0, 4) < todayIso.slice(0, 4) ? `${iso.slice(0, 4)}/${md}` : md;
+}
+
 /** "반납 D-3" · "오늘 반납" · "연체 2일" · "12/20 반납 확인" */
 export function dueText(e: HistoryEntry, todayIso: string): string {
   const st = historyState(e, todayIso);
-  const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
-  if (st === 'returned') return `${md(e.returnedAt!)} 반납 확인`;
+  if (st === 'returned') return `${dayText(e.returnedAt!, todayIso)} 반납 확인`;
   if (!e.dueDate) return '반납예정일 모름';
   const left = daysBetween(todayIso, e.dueDate);
   if (left < 0 || st === 'overdue') return `연체 ${Math.max(-left, e.overdueDays ?? 0)}일`;

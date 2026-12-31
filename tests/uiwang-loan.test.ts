@@ -105,6 +105,15 @@ describe('신청 결과', () => {
     expect(parseUwResult(`<script>alert('무인예약 신청이 완료되었습니다.');opener.location.reload();self.close();</script>`)).toMatchObject({ ok: true });
     expect(parseUwResult(`<script>alert('로그인 후 이용하시기 바랍니다.');</script>`)).toMatchObject({ ok: false, loginRequired: true });
     expect(parseUwResult(`<script>alert('대출정지 중에는 신청할 수 없습니다.');</script>`)).toMatchObject({ ok: false });
+    // 뒤에 붙은 안내 때문에 된 것을 실패로 읽지 않는다
+    expect(parseUwResult('{"msg":"무인예약 신청이 완료되었습니다. 24시간 안에 찾아가지 않으면 이용이 제한됩니다."}').ok).toBe(true);
+    expect(parseUwResult('{"msg":"신청이 접수되지 않았습니다."}')).toMatchObject({ ok: false });
+    expect(parseUwResult('{"msg":"이미 신청이 완료된 자료입니다."}').ok).toBe(false);
+  });
+  it('문구가 없으면 실패가 아니라 모름', () => {
+    expect(parseUwResult('')).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult('<html><a>로그아웃</a><p>도서관 첫 화면</p></html>')).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult('{"msg":"이미 예약한 자료입니다."}').unclear).toBeUndefined();
   });
 });
 

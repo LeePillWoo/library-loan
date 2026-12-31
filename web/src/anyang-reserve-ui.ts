@@ -196,7 +196,7 @@ async function send() {
   if (r.ok) {
     d.notifyApplied([{ title: s.book.title, who: acc.nickname, from: null, to: name, arrival: null, kind: 'reservation' }]);
     d.refreshAccount(acc.id);
-  }
+  } else if (r.why === 'unsure') d.refreshAccount(acc.id);
   s.busy = false;
   if (d.sheetOpen() && st === s) render();
 }

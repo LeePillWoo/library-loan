@@ -703,8 +703,14 @@ export function parseActionResult(body: string): ApplyResult {
   } catch {
     message = alerts(body).join(' / ') || text(body).slice(0, 200);
   }
-  const good = /(연기|연장|취소)\s*(?:가|이)?\s*(?:정상\s*적?으로\s*)?(되었|됐|완료|처리)|정상\s*(적으로)?\s*처리/.test(message);
-  const bad = /실패|불가|없습니다|할\s*수\s*없|초과|이미|연체|예약자|오류|에러|않습니다/.test(message);
-  const ok = bad ? false : good ? true : flag ?? false;
+  // 문장마다 본다: '예약이 취소되었습니다. 취소한 예약은 되돌릴 수 없습니다' 는 된 것
+  const first = message
+    .split(/[.!\n]+|\s\/\s/)
+    .map((m) => {
+      if (/실패|불가|없습니다|할\s*수\s*없|초과|이미|연체|예약자|오류|에러|않습니다/.test(m)) return 'bad';
+      return /(연기|연장|취소)\s*(?:가|이)?\s*(?:정상\s*적?으로\s*)?(되었|됐|완료|처리)|정상\s*(적으로)?\s*처리/.test(m) ? 'good' : '';
+    })
+    .find(Boolean);
+  const ok = first ? first === 'good' : flag ?? false;
   return { ok, message: message || (ok ? '완료' : '응답을 이해하지 못했어요'), loginRequired: false };
 }

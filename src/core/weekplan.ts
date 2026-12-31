@@ -4,7 +4,8 @@ import { localDay } from './libraries.ts';
 import { sameTitle } from './same-book.ts';
 import type { ApplyLogEntry, LibraryAccount } from './account.ts';
 import type { HistoryEntry } from './history.ts';
-import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf } from './needby.ts';
+import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf, needPlan } from './needby.ts';
+import type { Library } from './types.ts';
 import type { ReadingItem } from './schedule.ts';
 import { isSecondCopy, secondCopyInfo } from './twoweek.ts';
 
@@ -129,6 +130,20 @@ export function weekPlan(items: ReadingItem[], src: StageSources, todayIso: stri
   const out: PlanWeek[] = weeks.map((s) => ({ saturday: s, estimated: map.get(s)!.estimated, books: map.get(s)!.books, current: s === thisSat, past: s < thisSat }));
   if (map.has(null)) out.push({ saturday: null, estimated: false, books: map.get(null)!.books, current: false, past: false });
   return out;
+}
+
+/**
+ * 읽을 목록 한 줄: "수업 1/23(토) · 신청 1/5(화)", 신청일이 지났으면 "지금 바로 신청", 이미 신청했으면 지금 단계.
+ * 신청일은 스케줄과 같은 weekPlan 값(책에 정해 둔 신청 주)이라 설정의 '몇 주 전'을 바꿔도 두 화면이 어긋나지 않는다.
+ */
+export function needText(item: ReadingItem, src: StageSources, todayIso: string, opts: PlanOptions & { pickup?: Library | null }): string {
+  const day = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}(${'일월화수목금토'[new Date(`${iso}T00:00:00Z`).getUTCDay()]})`;
+  const needBy = item.needBy;
+  if (!needBy) return '';
+  const { stage, applyDate } = weekPlan([item], src, todayIso, opts)[0]!.books[0]!;
+  if (stage.stage !== 'before') return `수업 ${day(needBy)} · ${STAGE_LABEL[stage.stage]}`;
+  const p = needPlan(needBy, todayIso, { ...opts, applyDate });
+  return `수업 ${day(needBy)} · ${p.late ? '지금 바로 신청' : `신청 ${day(p.applyDate)}`}${p.dueBeforeClass ? ' · 반납기한이 수업보다 빠를 수 있어요' : ''}`;
 }
 
 /** 한 주 요약 칸: 단계별 권수 */

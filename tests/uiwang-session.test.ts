@@ -211,6 +211,29 @@ describe('의왕 자동 무인예약', () => {
     expect(noticeForRun(r, [uw], 'anyang-pyeongchon', '2026-12-22', 'k')).toMatchObject({ title: '무인예약 못 했어요 · 로그인이 풀렸어요', target: `login:${uw.id}` });
   });
 
+  it('도서관이 답하지 않아 로그인을 못 했으면 비밀번호 문제처럼 알리지 않는다', async () => {
+    const uw = account();
+    answers = Array.from({ length: 9 }, () => ({ ok: false, reason: 'site_timeout' }));
+    const r = await runWeekly(input([uw]), availability);
+    expect(sent).toEqual([]);
+    expect(r.rows[0]).toMatchObject({ done: 'failed', code: 'site' });
+  });
+
+  it.each([['응답 없음', () => { throw new Error('SocketTimeoutException'); }], ['서버 오류', () => ({ status: 500, body: '' })], ['빈 응답', () => ({ status: 200, body: '' })]])('보낸 뒤 %s: 실패가 아니라 모름으로 남기고 또 보내지 않는다', async (_, fn) => {
+    const uw = account();
+    const repo = new Repo(new MemoryStore());
+    repo.saveAccounts([uw]);
+    repo.saveReadingList(reading as never);
+    const go = () => runWeekly({ ...(input([uw]) as object), sending: { has: (k: string) => repo.sending().some((s) => s.key === k), mark: (k: string) => repo.markSending(k) } } as never, availability);
+    reply = fn as never;
+    const r = await go();
+    expect(r.rows[0]).toMatchObject({ done: 'failed', unsure: true });
+    saveAutoRun(repo, r);
+    expect(repo.sending()).toHaveLength(1);
+    await go();
+    expect(sent).toHaveLength(1);
+  });
+
   it('보내는 순간 풀렸으면 또 보내지 않는다', async () => {
     const uw = account();
     reply = () => ({ status: 200, body: UW_OUT });

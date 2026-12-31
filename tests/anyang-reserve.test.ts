@@ -102,7 +102,12 @@ describe('예약 결과', () => {
     expect(parseReserveResult('{"msg":"가족회원이 대출중인 자료는 예약할 수 없습니다."}').why).toBe('family');
     expect(parseReserveResult('{"msg":"대출가능한 자료는 예약할 수 없습니다."}').why).toBe('available');
     expect(parseReserveResult('{"msg":"대출정지 기간에는 예약이 불가합니다."}').why).toBe('suspended');
-    expect(parseReserveResult('', 500)).toMatchObject({ ok: false, why: 'server' });
+    expect(parseReserveResult('', 404)).toMatchObject({ ok: false, why: 'server' });
+    // 서버 오류·빈 응답은 들어갔는지 모른다: 다시 하라고 하지 않고 예약 목록을 보게 한다
+    for (const r of [parseReserveResult('', 500), parseReserveResult('')]) {
+      expect(r).toMatchObject({ ok: false, why: 'unsure' });
+      expect(reserveFailHelp(r.why, 2)).toContain('예약 목록을 먼저 확인');
+    }
     expect(classifyReserve('무슨 말인지 모름', false)).toBe('unknown');
   });
   it('로그인 풀림 → 다시 로그인 대상', () => {

@@ -1244,13 +1244,14 @@ async function prepareUwReserveNow(account: LibraryAccount, ref: UwRef, manageCo
 }
 
 /** 실제로 보낸다 (사용자가 확인 화면에서 '신청'을 누른 뒤에만) */
-async function submitUwNow(account: LibraryAccount, plan: UwPlan): Promise<{ ok: boolean; message: string; loginRequired: boolean }> {
+async function submitUwNow(account: LibraryAccount, plan: UwPlan): Promise<{ ok: boolean; message: string; loginRequired: boolean; unclear?: boolean }> {
   if (!isUiwangUrl(plan.url)) return { ok: false, message: '의왕시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
   await activate(account);
   const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: plan.kind === 'uwReserve', step: plan.kind === 'unmanned' ? '의왕 무인예약 전송' : '의왕 예약 전송' });
-  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  // 5xx 는 신청이 들어간 뒤에 난 오류일 수도 있다 (안양과 같음)
+  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false, ...(r.status >= 500 && { unclear: true }) };
   const res = parseUwResult(r.body);
-  debugDecision(res.ok ? '의왕 신청 성공으로 판단' : `의왕 신청 실패로 판단: ${maskNames(res.message)}`);
+  debugDecision(res.ok ? '의왕 신청 성공으로 판단' : res.unclear ? '의왕 신청 결과를 모름' : `의왕 신청 실패로 판단: ${maskNames(res.message)}`);
   if (!res.loginRequired) await saveSession(account.id, await captureCookies('uiwang'));
   return res;
 }

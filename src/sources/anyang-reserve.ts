@@ -9,7 +9,7 @@
 // - 규정 (이용안내 > 대출/반납/예약): 1인 2권, 대출중인 책만 (대출가능 도서는 예약 불가),
 //   가족회원은 가족 구성원이 대출중인 책은 예약 불가. 예약 현황·취소는 내 서재 예약현황(reservationStatusList.do).
 // 응답 문구는 실제로 보내 봐야 안다 → 문구로 성공/실패와 이유를 가르고, 디버그 기록엔 구조(키·판단·길이)만 남긴다.
-import { accountQuota, type LibraryAccount } from '../core/account.ts';
+import { accountQuota, unreadList, type LibraryAccount } from '../core/account.ts';
 import { libraryById } from '../core/libraries.ts';
 import { RULES, type Rules } from '../core/quota.ts';
 import type { CopyRef, LibraryHolding } from '../core/types.ts';
@@ -55,7 +55,7 @@ export function anyangReservePlan(copy: Pick<CopyRef, 'bookKey' | 'regNo'>): Res
 }
 
 /** 실패 이유 갈래 (사람 말 안내를 고르는 데만 쓴다) */
-export type ReserveWhy = 'done' | 'limit' | 'already' | 'available' | 'family' | 'suspended' | 'notAllowed' | 'login' | 'server' | 'unknown';
+export type ReserveWhy = 'done' | 'limit' | 'already' | 'available' | 'family' | 'suspended' | 'notAllowed' | 'login' | 'server' | /** 보냈는데 들어갔는지 모름 */ 'unsure' | 'unknown';
 
 export interface ReserveResult {
   ok: boolean;
@@ -82,10 +82,11 @@ export function classifyReserve(message: string, ok: boolean): ReserveWhy {
 
 /** 응답 (JSON {msg} 또는 alert 가 든 HTML) → 결과 */
 export function parseReserveResult(body: string, status = 200): ReserveResult {
-  if (status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${status})`, why: 'server', loginRequired: false };
+  // 5xx 나 문구 없는 응답은 신청이 들어갔는지 알 수 없다
+  if (status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${status})`, why: status >= 500 ? 'unsure' : 'server', loginRequired: false };
   const r = parseApplyResult(body);
   if (r.loginRequired) return { ok: false, message: r.message, why: 'login', loginRequired: true };
-  return { ok: r.ok, message: r.message, why: classifyReserve(r.message, r.ok), loginRequired: false };
+  return { ok: r.ok, message: r.message, why: r.unclear ? 'unsure' : classifyReserve(r.message, r.ok), loginRequired: false };
 }
 
 /** 실패했을 때 무엇을 하면 되는지 (가족이 읽을 쉬운 말) */
@@ -103,6 +104,8 @@ export function reserveFailHelp(why: ReserveWhy, max: number): string {
       return '연체·대출 정지 중에는 예약이 안 돼요. 책을 먼저 반납해요.';
     case 'login':
       return '로그인이 풀렸어요. 다시 로그인한 뒤 해 보세요.';
+    case 'unsure':
+      return '예약이 들어갔는지 알 수 없어요. 또 누르기 전에 내 서재의 예약 목록을 먼저 확인해 주세요.';
     case 'server':
       return '도서관 홈페이지가 응답하지 않았어요. 잠시 뒤 다시 해 보거나 홈페이지에서 해 보세요.';
     default:
@@ -137,7 +140,7 @@ export function reserveAccountRows(accounts: LibraryAccount[], today: string, ru
   return accounts.map((a) => {
     if (!a.status) return { id: a.id, nickname: a.nickname, left: null, blocks: [] };
     const q = accountQuota(a.status, today, rules);
-    return { id: a.id, nickname: a.nickname, left: q.reservationLeft, blocks: q.reservationBlocks };
+    return { id: a.id, nickname: a.nickname, left: unreadList(a.status, 'reservations') ? null : q.reservationLeft, blocks: q.reservationBlocks };
   });
 }
 

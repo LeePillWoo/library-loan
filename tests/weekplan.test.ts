@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookStage, saturdayOf, stageCounts, weekPlan, type StageSources } from '../src/core/weekplan.ts';
+import { bookStage, needText, saturdayOf, stageCounts, weekPlan, type StageSources } from '../src/core/weekplan.ts';
 import type { LibraryAccount, MyLibraryStatus } from '../src/core/account.ts';
 import type { ReadingItem } from '../src/core/schedule.ts';
 
@@ -38,6 +38,25 @@ describe('책 단계', () => {
       history: [{ id: 'h', accountId: 'a', site: 'anyang', title: '책', library: null, loanDate: null, dueDate: null, returnedAt: '2026-12-01', seenAt: '2026-11-20' }],
     };
     expect(bookStage({ title: '책' }, src).stage).toBe('applied');
+  });
+});
+
+describe('읽을 목록과 스케줄의 신청일', () => {
+  // 2주 전으로 넣은 책 (수업 1/23 → 신청 주 1/4)
+  const book = item({ title: '가', needBy: '2027-01-23', week: '2027-01-04' });
+  const line = (leadWeeks: number, today = '2026-12-31', src = none, b = book) => needText(b, src, today, { applyWeekday: 2, leadWeeks });
+  it("'몇 주 전'을 바꿔도 이미 넣은 책은 두 화면이 같은 날짜", () => {
+    for (const lead of [1, 2, 3, 4]) {
+      expect(weekPlan([book], none, '2026-12-31', { applyWeekday: 2, leadWeeks: lead })[0]!.books[0]!.applyDate).toBe('2027-01-05');
+      expect(line(lead)).toContain('수업 1/23(토) · 신청 1/5(화)');
+    }
+    expect(line(3, '2027-01-06')).toContain('수업 1/23(토) · 지금 바로 신청');
+    // 신청 주를 정하지 않은 책만 설정을 따른다
+    expect(line(3, '2026-12-20', none, { ...book, week: null })).toContain('신청 12/29(화)');
+  });
+  it('이미 신청한 책에 지금 신청하라고 하지 않는다', () => {
+    const src = { ...none, applyLog: [{ accountId: 'a', title: '가', at: '2027-01-05T01:00:00Z', ok: true, kind: 'interloan' as const }] };
+    expect(line(2, '2027-01-06', src)).toBe('수업 1/23(토) · 신청됨');
   });
 });
 

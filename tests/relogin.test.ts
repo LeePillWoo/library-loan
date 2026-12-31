@@ -28,6 +28,7 @@ let gets: string[] = [];
 let posts: string[] = [];
 /** 신청 화면을 열 때 한 번 로그인이 끊긴다 */
 let dropAtPopup = false;
+let shelf = IN;
 let postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '예약이 완료되었습니다.' }) });
 const vault = new Map<string, string>();
 
@@ -41,7 +42,7 @@ lib.useHost({
       if (dropAtPopup) dropAtPopup = alive = false;
       return { status, url: o.url, body: alive ? POPUP : OUT };
     }
-    return { status, url: o.url, body: alive ? IN : OUT };
+    return { status, url: o.url, body: alive ? shelf : OUT };
   },
   cookies: {
     get: async ({ url }) => (gets.push(url), { cookie: alive ? 'JSESSIONID=fake' : '' }),
@@ -76,6 +77,7 @@ beforeEach(() => {
   gets = [];
   posts = [];
   dropAtPopup = false;
+  shelf = IN;
   postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '예약이 완료되었습니다.' }) });
 });
 
@@ -161,7 +163,7 @@ describe('신청은 한 번만', () => {
   const PICKUP = 'anyang-small-56';
   const reading = [1, 2].map((n) => ({ id: `r${n}`, title: `가짜 책 ${n}`, isbn13: `978000000000${n}`, authors: ['김가짜'], week: '2026-12-21', order: n }));
   const availability = async (q: { isbn: string; title: string }) => ({ book: { title: q.title, authors: ['김가짜 지음'], isbn13: q.isbn }, advice: { kind: 'interloan', sourceLibraryIds: ['anyang-seoksu'], message: '' }, holdings: [{ libraryId: 'anyang-seoksu', state: 'available', items: [{ ...copy, state: 'available', interloan: true }] }] }) as never;
-  const input = (a: LibraryAccount, sending?: { has: (k: string) => boolean; mark: (k: string) => void }) =>
+  const input = (a: LibraryAccount, sending?: { has: (k: string) => boolean; mark: (k: string) => void; unknown?: (k: string) => boolean }) =>
     ({ today: '2026-12-22', accounts: [a], autoSettings: { [a.id]: { enabled: true, maxPerRun: 5, whenAllOnLoan: 'defer' } }, reading, pickupId: 'anyang-pyeongchon', savedPickupId: null, myLibraryIds: [], applyLog: [], rules: RULES, apiBase: '', sending }) as never;
 
   it('자동 신청: 로그인이 안 되면 보내지 않고 책마다 이유를 남긴다. 로그인은 되풀이하지 않는다', async () => {
@@ -185,7 +187,7 @@ describe('신청은 한 번만', () => {
     repo.saveReadingList(reading as never);
     return repo;
   };
-  const applyInput = (a: LibraryAccount, repo: InstanceType<typeof Repo>) => ({ ...(input(a, { has: (k) => repo.sending().some((s) => s.key === k), mark: (k) => repo.markSending(k) }) as object), pickupId: PICKUP }) as never;
+  const applyInput = (a: LibraryAccount, repo: InstanceType<typeof Repo>) => ({ ...(input(a, { has: (k) => repo.sending().some((s) => s.key === k), mark: (k) => repo.markSending(k), unknown: (k) => repo.unknownSends().some((s) => s.key === k) }) as object), pickupId: PICKUP }) as never;
 
   it.each([['실행 전에 풀림', false], ['신청 화면을 열 때 풀림', true]])('자동 신청: %s → 다시 로그인 → 책마다 한 번만 신청, 알림 한 건', async (_, atPopup) => {
     const a = account();
@@ -229,6 +231,61 @@ describe('신청은 한 번만', () => {
     expect(noticeForRun(r, [a], PICKUP, '2026-12-22', 'k').text).toContain('신청됐는지');
     await runWeekly(applyInput(a, repo), availability);
     expect(posts).toHaveLength(2);
+  });
+
+  describe('결과를 모르는 신청이 있을 때', () => {
+    /** 한 번 보내고 응답을 못 받은 상태 */
+    const unsureOnce = async () => {
+      const a = account();
+      const repo = store(a);
+      alive = true;
+      postReply = () => {
+        throw new Error('SocketTimeoutException');
+      };
+      saveAutoRun(repo, await runWeekly(applyInput(a, repo), availability));
+      expect(posts).toHaveLength(2);
+      postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '신청이 완료되었습니다.' }) });
+      return { a, repo };
+    };
+    const later = (repo: InstanceType<typeof Repo>, hours: number) => {
+      const raw = (repo as unknown as { store: { get: (k: string) => { key: string; at: string }[]; set: (k: string, v: unknown) => void } }).store;
+      raw.set('auto-sending', raw.get('auto-sending').map((s) => ({ ...s, at: new Date(Date.now() - hours * 3600_000).toISOString() })));
+    };
+
+    it('다음 실행이 로그인·소장 확인에서 막혀도 표시를 지우지 않는다 (그다음 실행이 두 번 보내지 않게)', async () => {
+      const { a, repo } = await unsureOnce();
+      saveAutoRun(repo, await runWeekly(applyInput(a, repo), async () => Promise.reject(new Error('조회 실패'))));
+      expect(repo.sending()).toHaveLength(2);
+      alive = false;
+      logins = [{ ok: false, reason: 'need_password' }];
+      saveAutoRun(repo, await runWeekly(applyInput(a, repo), availability));
+      expect(repo.sending()).toHaveLength(2);
+      alive = true;
+      await runWeekly(applyInput(a, repo), availability);
+      expect(posts).toHaveLength(2);
+    });
+
+    it('하루가 지나도 상호대차 목록을 못 읽으면 또 보내지 않고, 읽었는데 없으면 다시 보낸다', async () => {
+      const { a, repo } = await unsureOnce();
+      later(repo, 25);
+      shelf = IN.replace('대출중인 도서가 없습니다', '');
+      const r = await runWeekly(applyInput(a, repo), availability);
+      expect(r.statuses[a.id]!.unreadable).toContain('interloans');
+      expect(posts).toHaveLength(2);
+      expect(r.rows.every((x) => x.note.includes('또 보내지 않았어요'))).toBe(true);
+      shelf = IN;
+      await runWeekly(applyInput(a, repo), availability);
+      expect(posts).toHaveLength(4);
+    });
+  });
+
+  it('예약: 보낸 뒤 응답을 못 받으면 실패가 아니라 모름', async () => {
+    alive = true;
+    postReply = () => {
+      throw new Error('SocketTimeoutException');
+    };
+    expect(await sendAnyangReserve(account(), copy)).toMatchObject({ ok: false, why: 'unsure' });
+    expect(posts).toHaveLength(1);
   });
 
   it('자동 신청: 결과를 모르는 지난 신청이 있으면 또 보내지 않는다', async () => {
