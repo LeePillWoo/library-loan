@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { applyInfo, closureNotices, closuresAhead, mapLink, parseClosedDays, parseHours, todayStatus, type LibInfoDoc } from '../src/core/libinfo.ts';
+import { applyInfo, closureNotices, closuresAhead, mapLink, openWeekdays, parseClosedDays, parseHours, todayStatus, type LibInfoDoc } from '../src/core/libinfo.ts';
 import { libraryById } from '../src/core/libraries.ts';
+import { walkInGuide } from '../src/core/walkin.ts';
 import { isClosureNotice, parseAnyangIndex, parseCalendar, parseNoticeList, parseUiwangMap } from '../src/sources/libinfo.ts';
 import { emptyState, isDue, kst, LIBINFO_KEY, noticeLibs, refreshLibInfo, serveDoc, type KvLike, type LibInfoState } from '../src/sources/libinfo-refresh.ts';
 import { createApp } from '../src/server/app.ts';
@@ -99,6 +100,37 @@ describe('운영 시간·오늘 상태', () => {
   });
   it('운영 시간을 모르면 배지 없음 (스마트도서관)', () => {
     expect(todayStatus(lib('anyang-beomgye-smart'), undefined, at('2027-01-05'))).toBeNull();
+  });
+  it('새달 달력이 아직 없으면 1월 1일은 법정공휴일로 휴관 (달력이 있으면 달력대로)', () => {
+    const dec = { months: ['2026-12'], off: [] as never };
+    for (const id of ['anyang-hogye', 'uiwang-poil']) {
+      expect(todayStatus(lib(id), dec, at('2027-01-01', '10:00'))).toMatchObject({ state: 'closed', detail: '법정공휴일' });
+      expect(todayStatus(lib(id), dec, at('2027-01-02', '10:00'))?.state).toBe('open');
+      expect(todayStatus(lib(id), { months: ['2027-01'], off: [] }, at('2027-01-01', '10:00'))?.state).toBe('open');
+    }
+    // 일요일인 공휴일은 연다 (휴관 안내: 일요일 제외)
+    expect(todayStatus(lib('anyang-hogye'), dec, at('2027-08-15', '10:00'))?.state).toBe('open');
+    // 공휴일에 여는지 모르는 곳은 영업중이라고 하지 않는다
+    expect(todayStatus(lib('anyang-small-56'), undefined, at('2027-01-01', '10:30'))).toBeNull();
+    const doc: LibInfoDoc = { at: '2026-12-31T00:00:00Z', libs: { 'anyang-hogye': dec }, notices: [] };
+    expect(closureNotices(['anyang-hogye'], [lib('anyang-hogye')], doc, '2026-12-31')[0]!.title).toBe('호계도서관 1/1(금) 휴관');
+    const have = [{ libraryId: 'anyang-hogye', state: 'available' as const }];
+    expect(walkInGuide(have, [], at('2027-01-01')).detail).toContain('오늘 휴관');
+    expect(walkInGuide(have, [], at('2027-01-05')).detail).toContain('오늘 열어요');
+  });
+  it('작은도서관은 운영 시간에 적힌 요일에만 연다', () => {
+    const days = (t: string) => openWeekdays(t)?.map((v, i) => (v ? '일월화수목금토'[i] : '')).join('');
+    expect(days('월~금 10:00~16:00 (넷째 주 수요일 12~14시 휴관)')).toBe('월화수목금');
+    expect(days('월,수~토 15:00~21:00, 일 10:00~18:00')).toBe('일월수목금토');
+    expect(days('화~일 10:00~17:00')).toBe('일화수목금토');
+    expect(days('평일 10:00~19:00, 주말 10:00~18:00')).toBe('일월화수목금토');
+    expect(openWeekdays('10:00~18:00')).toBeNull();
+    const l = lib('anyang-small-56'); // 귀인동: 월~금
+    expect(todayStatus(l, undefined, at('2027-01-08', '11:00'))?.state).toBe('open');
+    expect(todayStatus(l, undefined, at('2027-01-09', '11:00'))).toMatchObject({ state: 'closed', label: '휴관' });
+    expect(todayStatus(l, undefined, at('2027-01-10', '11:00'))?.state).toBe('closed');
+    // 토요일 시각이 따로 적혀 있는데 못 읽으면 평일 시각으로 말하지 않는다
+    expect(todayStatus({ ...l, hours: '월~금 10:00~19:00, 토 10:00~14:30' }, undefined, at('2027-01-09', '16:00'))).toBeNull();
   });
   it('휴관 요일이 바뀌면 원문도 바꾼다', () => {
     const l = applyInfo(lib('anyang-seoksu'), { days: ['화'] });

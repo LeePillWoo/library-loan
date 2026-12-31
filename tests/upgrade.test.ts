@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
 import { accountsToRecheck, accountsToRevive, useSavedLogin, updateLoginNotice, versionChanged } from '../src/core/session.ts';
+import { dedupe, dueNotices, nextWeeklyAt, noticeName } from '../src/core/notify.ts';
+import { findMark } from '../src/core/read-tags.ts';
 import { LOGIN_RULE, shouldAutoRelogin, vaultKeys } from '../src/core/login-failure.ts';
 
 const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/upgrade/v0.3.38-store.json', import.meta.url), 'utf8')) as Record<string, unknown>;
@@ -185,5 +187,59 @@ describe('0.3.74(의왕 계정 있음) → 지금 판 업데이트', () => {
   it('보관함 열쇠는 계정 id 로만 (안양·의왕 계정이 서로 다른 열쇠, 예전 판과 같은 이름)', () => {
     expect(vaultKeys('acc1')).toEqual({ cookies: 'cookies:acc1', credentials: 'cred:acc1' });
     expect(vaultKeys('uw1').cookies).not.toBe(vaultKeys('acc1').cookies);
+  });
+});
+
+// 0.3.147 에서 바로 올라온 폰: 읽을 목록·기록·읽음 체크·태그·사람 순서·알림·신청 요일이 그대로 (저장값은 0.3.147 코드로 만든 가짜)
+const FIXTURE_147 = JSON.parse(readFileSync(new URL('./fixtures/upgrade/v0.3.147-store.json', import.meta.url), 'utf8')) as Record<string, any>;
+
+describe('0.3.147 → 지금 판 업데이트', () => {
+  const store147 = () => {
+    const store = new MemoryStore();
+    for (const [k, v] of Object.entries(FIXTURE_147)) if (!k.startsWith('_')) store.set(k, structuredClone(v));
+    return store;
+  };
+
+  it('저장한 것을 그대로 읽는다', () => {
+    const repo = new Repo(store147());
+    expect(repo.settings()).toMatchObject(FIXTURE_147.settings);
+    expect(repo.readingList()).toEqual(FIXTURE_147.reading);
+    expect(repo.accounts()).toMatchObject(FIXTURE_147.accounts);
+    expect(repo.records()).toEqual(FIXTURE_147.records);
+    expect(repo.loanHistory()).toEqual(FIXTURE_147['loan-history']);
+    expect(repo.applyLog()).toEqual(FIXTURE_147['apply-log']);
+    expect(repo.watch()).toEqual(FIXTURE_147.watch);
+    expect(repo.notices()).toEqual(FIXTURE_147.notices);
+    expect(repo.noticeSent()).toEqual(FIXTURE_147['notice-sent']);
+    expect(repo.arrivals()).toEqual(FIXTURE_147.arrivals);
+    expect(repo.students()).toEqual(FIXTURE_147.students);
+    expect(repo.purplePicks()).toEqual(FIXTURE_147['purple-picks']);
+  });
+
+  it('신청 요일·시각이 그대로라 다음 자동 신청도 같은 때', () => {
+    const s = new Repo(store147()).settings();
+    const next = new Date(nextWeeklyAt(new Date(2026, 11, 31, 21), s.routineWeekday!, s.notify.hour, s.notify.minute));
+    expect([next.getFullYear(), next.getMonth() + 1, next.getDate(), next.getHours(), next.getMinutes()]).toEqual([2027, 1, 7, 7, 30]);
+  });
+
+  it('읽음 체크와 태그가 남고, 권별로 고정해도 지워지지 않는다', () => {
+    const store = store147();
+    const repo = new Repo(store);
+    const check = () => {
+      expect(findMark(repo.reads(), { title: '가짜 옛날 책' })).toMatchObject({ read: true, readAt: '2026-12-18', tags: ['아들'] });
+      expect(findMark(repo.reads(), { title: 'Why? : 우주' })).toMatchObject({ read: true, readAt: '2026-12-27', tags: ['아들', '딸'] });
+      expect(repo.reads().tags).toEqual(['아들', '딸', '안 쓰는 태그']);
+    };
+    check();
+    repo.pinReadMarks();
+    check();
+  });
+
+  it('이미 보낸 반납 알림은 업데이트 뒤 다시 보내지 않는다', () => {
+    const repo = new Repo(store147());
+    const [mom] = repo.accounts();
+    const notes = dueNotices(mom!.nickname, mom!.status!.loans, '2026-12-31', noticeName(mom!, repo.accounts()));
+    expect(notes).toHaveLength(1);
+    expect(dedupe(notes, repo.noticeSent()).fresh).toEqual([]);
   });
 });

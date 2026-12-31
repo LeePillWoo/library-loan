@@ -1,0 +1,534 @@
+{
+  "_note": "v0.3.147 코드(Repo·setMark)로 만든 저장값. 모두 지어낸 값",
+  "settings": {
+    "autoApply": {
+      "acc1": {
+        "enabled": true,
+        "maxPerRun": 1,
+        "whenAllOnLoan": "defer",
+        "member": null
+      }
+    },
+    "notify": {
+      "weekly": true,
+      "hour": 7,
+      "minute": 30,
+      "due": true,
+      "arrival": false,
+      "watch": true
+    },
+    "perWeek": 3,
+    "leadWeeks": 3,
+    "retryFailed": false,
+    "seasonNotify": false,
+    "weekdayV2": true,
+    "apiBase": "",
+    "defaultPickupId": "anyang-small-56",
+    "favoritePickupIds": [
+      "anyang-small-56"
+    ],
+    "myLibraryIds": [
+      "anyang-hogye",
+      "anyang-bisan",
+      "uiwang-global"
+    ],
+    "onlyMyLibraries": true,
+    "loansNow": 0,
+    "homeMemo": "가짜 메모",
+    "routineWeekday": 4,
+    "activeAccountId": "uw1",
+    "debug": false,
+    "debugDefaultVersion": 1,
+    "cardSymbology": {
+      "uw1": "code39"
+    },
+    "personOrder": [
+      "acc2",
+      "acc1"
+    ],
+    "lastSyncAt": "2026-12-30T22:10:00.000Z",
+    "lastAppVersion": "0.3.147"
+  },
+  "accounts": [
+    {
+      "id": "acc1",
+      "nickname": "엄마",
+      "sessionState": "ok",
+      "sessionCheckedAt": "2026-12-30T22:10:00.000Z",
+      "autoLogin": true,
+      "status": {
+        "fetchedAt": "2026-12-30T22:10:00.000Z",
+        "loans": [
+          {
+            "title": "Why? : 우주",
+            "library": "호계도서관",
+            "loanDate": "2026-12-20",
+            "dueDate": "2027-01-03",
+            "overdueDays": 0,
+            "status": "대출중"
+          },
+          {
+            "title": "Why? : 바다",
+            "library": "호계도서관",
+            "loanDate": "2026-12-20",
+            "dueDate": "2027-01-03",
+            "overdueDays": 0,
+            "status": "대출중"
+          }
+        ],
+        "interloans": [
+          {
+            "title": "가짜 그림책",
+            "from": "석수도서관",
+            "to": "귀인동(꿈드림)작은도서관",
+            "requestedAt": "2026-12-29",
+            "status": "신청중",
+            "active": true
+          }
+        ],
+        "reservations": [],
+        "suspendedUntil": null,
+        "notes": []
+      }
+    },
+    {
+      "id": "uw1",
+      "nickname": "엄마",
+      "site": "uiwang",
+      "sessionState": "expired",
+      "autoLogin": true,
+      "loginCheckedAt": "2026-12-31T12:36:23.810Z",
+      "status": {
+        "fetchedAt": "2026-12-30T22:10:00.000Z",
+        "loans": [
+          {
+            "title": "가짜 의왕 책",
+            "library": "글로벌도서관",
+            "loanDate": "2026-12-28",
+            "dueDate": "2027-01-11",
+            "overdueDays": 0,
+            "status": "대출중"
+          }
+        ],
+        "interloans": [],
+        "reservations": [],
+        "suspendedUntil": null,
+        "notes": []
+      }
+    },
+    {
+      "id": "acc2",
+      "nickname": "첫째",
+      "sessionState": "none"
+    }
+  ],
+  "loan-history": [
+    {
+      "id": "acc1|가짜옛날책|2026-12-05",
+      "accountId": "acc1",
+      "site": "anyang",
+      "title": "가짜 옛날 책",
+      "library": "호계도서관",
+      "loanDate": "2026-12-05",
+      "dueDate": "2026-12-19",
+      "returnedAt": "2026-12-31",
+      "seenAt": "2026-12-31",
+      "overdueDays": 0
+    },
+    {
+      "id": "acc1|why|2026-12-20",
+      "accountId": "acc1",
+      "site": "anyang",
+      "title": "Why? : 바다",
+      "library": "호계도서관",
+      "loanDate": "2026-12-20",
+      "dueDate": "2027-01-03",
+      "returnedAt": null,
+      "seenAt": "2026-12-31",
+      "overdueDays": 0
+    },
+    {
+      "id": "uw1|가짜의왕책|2026-12-28",
+      "accountId": "uw1",
+      "site": "uiwang",
+      "title": "가짜 의왕 책",
+      "library": "글로벌도서관",
+      "loanDate": "2026-12-28",
+      "dueDate": "2027-01-11",
+      "returnedAt": null,
+      "seenAt": "2026-12-31",
+      "overdueDays": 0
+    }
+  ],
+  "students": [
+    {
+      "id": "s1",
+      "nickname": "",
+      "accountId": "acc1",
+      "lastCheckedAt": "2026-12-19T03:00:00.000Z",
+      "seasonStart": "2027-04-03",
+      "seasonSent": [],
+      "dismissed": [
+        {
+          "key": "지운책",
+          "classDates": [
+            "2027-01-30"
+          ]
+        }
+      ],
+      "gaps": [
+        {
+          "classDate": "2027-02-20",
+          "label": "테스트 주간",
+          "reason": "이번 주는 테스트 주간이라 책이 없어요"
+        }
+      ],
+      "hash": "abc"
+    }
+  ],
+  "purple-accounts": [
+    {
+      "id": "p1",
+      "nickname": "둘째",
+      "autoLogin": true,
+      "lastFetchedAt": "2026-12-28T02:00:00.000Z",
+      "lastCount": 1
+    }
+  ],
+  "purple-weeks": [
+    {
+      "accountId": "p1",
+      "week": "2026-12-28",
+      "fetchedAt": "2026-12-28T02:00:00.000Z",
+      "entries": [
+        {
+          "book": {
+            "kplbn": "K1",
+            "title": "Fake Bear Story",
+            "author": "Ann Fake",
+            "surname": "Fake",
+            "fiction": true,
+            "genre": "Animal",
+            "ar": 2.1,
+            "lexile": "400L",
+            "wordCount": 900,
+            "cover": null,
+            "kind": "level",
+            "series": [],
+            "insertedAt": null
+          },
+          "match": {
+            "isbn13": "9780000000101",
+            "title": "Fake Bear Story",
+            "authors": [
+              "Ann Fake"
+            ]
+          },
+          "status": "found",
+          "holdings": [
+            {
+              "libraryId": "anyang-hogye",
+              "state": "available",
+              "due": null,
+              "callNos": [
+                "843-가1"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "purple-picks": {
+    "K1": {
+      "isbn13": "9780000000101",
+      "title": "Fake Bear Story",
+      "authors": [
+        "Ann Fake"
+      ],
+      "picked": true
+    }
+  },
+  "reading": [
+    {
+      "id": "r1",
+      "title": "가짜 그림책",
+      "authors": [
+        "김가짜"
+      ],
+      "isbn13": "9780000000002",
+      "week": "2026-12-28",
+      "order": 0,
+      "needBy": "2027-01-16",
+      "classDates": [
+        "2027-01-16"
+      ],
+      "source": {
+        "kind": "academy",
+        "studentId": "s1"
+      }
+    },
+    {
+      "id": "r2",
+      "title": "두 주 책",
+      "authors": [
+        "이가짜"
+      ],
+      "isbn13": "9780000000003",
+      "week": "2027-01-04",
+      "order": 1,
+      "needBy": "2027-01-23",
+      "classDates": [
+        "2027-01-23",
+        "2027-01-30"
+      ],
+      "source": {
+        "kind": "academy",
+        "studentId": "s1"
+      },
+      "pair": {
+        "part": 1,
+        "otherId": "r3"
+      }
+    },
+    {
+      "id": "r3",
+      "title": "두 주 책",
+      "authors": [
+        "이가짜"
+      ],
+      "isbn13": "9780000000003",
+      "week": "2027-01-11",
+      "order": 2,
+      "needBy": "2027-01-30",
+      "classDates": [
+        "2027-01-30"
+      ],
+      "source": {
+        "kind": "academy",
+        "studentId": "s1"
+      },
+      "pair": {
+        "part": 2,
+        "otherId": "r2"
+      },
+      "memo": "둘째 주 분 · 첫 주와 다른 도서관에서 따로 신청"
+    },
+    {
+      "id": "r4",
+      "title": "붙여 넣은 책",
+      "isbn13": null,
+      "week": "2026-12-21",
+      "order": 3,
+      "source": {
+        "kind": "paste"
+      },
+      "memo": "천천히"
+    },
+    {
+      "id": "r5",
+      "title": "다시 볼 책",
+      "isbn13": "9780000000005",
+      "week": "2026-12-21",
+      "order": 4,
+      "recheck": {
+        "state": "onLoan",
+        "due": "2027-01-02",
+        "next": "2027-01-03",
+        "checkedAt": "2026-12-30T22:10:00.000Z",
+        "sent": []
+      }
+    },
+    {
+      "id": "r6",
+      "title": "날짜 없는 책",
+      "week": null,
+      "order": 5,
+      "done": true
+    },
+    {
+      "id": "r7",
+      "title": "Fake Bear Story",
+      "isbn13": "9780000000101",
+      "week": "2026-12-28",
+      "order": 6,
+      "source": {
+        "kind": "purple",
+        "accountId": "p1"
+      }
+    }
+  ],
+  "records": [
+    {
+      "id": "k1",
+      "kind": "interloan",
+      "title": "가짜 그림책",
+      "libraryId": "anyang-seoksu",
+      "pickupId": "anyang-small-56",
+      "status": "requested",
+      "requestedAt": "2026-12-29"
+    },
+    {
+      "id": "k2",
+      "kind": "interloan",
+      "title": "가짜 옛날 책",
+      "libraryId": "anyang-hogye",
+      "status": "returned",
+      "requestedAt": "2026-12-01",
+      "borrowedAt": "2026-12-05"
+    }
+  ],
+  "apply-log": [
+    {
+      "id": "l2",
+      "accountId": "acc1",
+      "accountName": "엄마",
+      "title": "가짜 그림책",
+      "isbn13": "9780000000002",
+      "at": "2026-12-29T00:10:00.000Z",
+      "ok": true,
+      "kind": "interloan",
+      "libraryName": "석수도서관",
+      "pickupName": null,
+      "message": "",
+      "test": false
+    },
+    {
+      "id": "l1",
+      "accountId": "acc1",
+      "accountName": "엄마",
+      "title": "가짜 옛날 책",
+      "isbn13": null,
+      "at": "2026-12-01T01:00:00.000Z",
+      "ok": true,
+      "kind": "interloan",
+      "libraryName": "석수도서관",
+      "pickupName": null,
+      "message": "",
+      "test": false
+    }
+  ],
+  "read-marks": [
+    {
+      "key": "지운책",
+      "title": "지운 책",
+      "isbn13": null,
+      "read": false,
+      "readAt": null,
+      "tags": [
+        "딸"
+      ],
+      "updatedAt": "2026-12-01T10:00:00.000Z"
+    },
+    {
+      "key": "why",
+      "title": "Why? : 우주",
+      "isbn13": null,
+      "read": true,
+      "readAt": "2026-12-27",
+      "tags": [
+        "아들",
+        "딸"
+      ],
+      "updatedAt": "2026-12-27T10:00:00.000Z"
+    },
+    {
+      "key": "가짜옛날책",
+      "title": "가짜 옛날 책",
+      "isbn13": null,
+      "read": true,
+      "readAt": "2026-12-18",
+      "tags": [
+        "아들"
+      ],
+      "updatedAt": "2026-12-18T10:00:00.000Z"
+    }
+  ],
+  "read-tags": [
+    "아들",
+    "딸",
+    "안 쓰는 태그"
+  ],
+  "watch": [
+    {
+      "isbn13": "9780000000009",
+      "title": "기다리는 책",
+      "addedAt": "2026-12-20"
+    }
+  ],
+  "notices": [
+    {
+      "key": "due:엄마:2027-01-03:3",
+      "at": "2026-12-31",
+      "title": "엄마 · 반납 3일 전이에요",
+      "text": "Why? : 우주 (1/3까지)",
+      "target": "library"
+    }
+  ],
+  "notice-sent": [
+    "due:엄마:2027-01-03:3",
+    "arrival:엄마:가짜 옛날 책|2026-12-01"
+  ],
+  "arrivals": {
+    "acc1|i|가짜 옛날 책|2026-12-01": "2026-12-04"
+  },
+  "academy-history": [
+    {
+      "studentId": "s1",
+      "at": "2026-12-19T03:00:00.000Z",
+      "hash": "abc",
+      "summary": "처음",
+      "books": []
+    }
+  ],
+  "book-events": [
+    {
+      "key": "가짜그림책",
+      "title": "가짜 그림책",
+      "at": "2026-12-29T00:10:00.000Z",
+      "kind": "apply",
+      "text": "상호대차 신청 · 엄마"
+    }
+  ],
+  "auto-runs": [
+    {
+      "week": "2026-12-28",
+      "ranAt": "2026-12-31T00:00:00.000Z",
+      "test": false,
+      "summary": "가짜 그림책 신청했어요",
+      "rows": [
+        {
+          "itemId": "r1",
+          "title": "가짜 그림책",
+          "isbn13": "9780000000002",
+          "done": "applied",
+          "note": "",
+          "accountId": "acc1"
+        }
+      ],
+      "statuses": {},
+      "needLogin": []
+    }
+  ],
+  "loan-history-seeded-v2": [
+    "acc1"
+  ],
+  "greet-recent": [
+    "안녕"
+  ],
+  "family-avatars": [
+    {
+      "ids": [
+        "acc1",
+        "uw1"
+      ],
+      "icon": "rabbit"
+    },
+    {
+      "ids": [
+        "acc2"
+      ],
+      "icon": "bear"
+    }
+  ]
+}
