@@ -30,7 +30,8 @@ const NAMES = ['엄마', '첫째', '별명이 아주 길어서 줄이 넘치는 
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
 let bad = 0;
-for (const [width, height] of [[360, 800], [412, 915]] as const)
+// ONLY=360 이면 그 폭만
+for (const [width, height] of ([[360, 800], [412, 915]] as const).filter(([w]) => !process.env.ONLY || w === Number(process.env.ONLY)))
   for (const many of [false, true]) {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR' });
     const page = await ctx.newPage();
