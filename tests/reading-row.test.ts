@@ -7,7 +7,7 @@ const ctx = {
   esc: (value: unknown) => String(value).replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
   icon: (name: string) => name,
   today: '2027-01-01',
-  needLine: (date: string) => '수업 ' + date,
+  needLine: (i: ReadingItem) => '수업 ' + i.needBy,
 };
 
 describe('읽을 목록 카드', () => {

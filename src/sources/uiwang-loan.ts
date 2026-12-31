@@ -8,8 +8,11 @@
 //   fnLoanReservationApply(regCode, regNo, manageCode, publishFormCode) → POST /loan/reservationApplyProc.do (JSON {msg}).
 // 로그인 뒤 실제 버튼·팝업 구조는 아직 못 봤다 → 버튼은 onclick 함수 이름으로, 팝업은 일반 폼으로 읽고 구조는 디버그 기록에 남긴다.
 import { dotDate, text } from './html.ts';
+import { closureOn, type LibInfo } from '../core/libinfo.ts';
+import { libraryById } from '../core/libraries.ts';
 import { UIWANG_RULES } from '../core/quota.ts';
 import { buildAction, type ActionKind, type BuiltAction } from './anyang-actions.ts';
+import { isRefusal, resultFlag } from './anyang-mypage.ts';
 
 export const UW_HOST = 'https://www.uwlib.or.kr';
 
@@ -268,20 +271,34 @@ export function popupBlock(html: string): string | null {
 }
 
 /** 신청 결과: JSON {msg} 또는 alert 글. 성공/실패 판단 */
-export function parseUwResult(body: string): { ok: boolean; message: string; loginRequired: boolean } {
+export function parseUwResult(body: string): { ok: boolean; message: string; loginRequired: boolean; unclear?: boolean } {
   let msg = '';
+  let told = true;
+  let flag: boolean | null = null;
   try {
     const j = JSON.parse(body) as { msg?: string; message?: string; result?: string | boolean; success?: boolean };
     msg = String(j.msg ?? j.message ?? '');
     if (typeof j.success === 'boolean' && !msg) return { ok: j.success, message: j.success ? '신청됐어요' : '신청이 안 됐어요', loginRequired: false };
+    flag = resultFlag(j.result ?? j.success);
   } catch {
-    msg = [...body.matchAll(/alert\(\s*["']([^"']{2,200})["']\s*\)/g)].map((m) => m[1]!.replace(/\\n/g, ' ')).join(' / ') || text(body).slice(0, 200);
+    const said = [...body.matchAll(/alert\(\s*["']([^"']{2,200})["']\s*\)/g)].map((m) => m[1]!.replace(/\\n/g, ' ')).join(' / ');
+    msg = said || text(body).slice(0, 200);
+    told = !!said;
   }
   msg = msg.trim();
   const loginRequired = /로그인\s*후|로그인이\s*필요/.test(msg);
-  const bad = /실패|불가|없습니다|초과|이미|정지|제한|오류|에러|않|못|로그인/.test(msg);
-  const good = /신청(이)?\s*(완료|되었|됐)|예약(이)?\s*(완료|되었|됐)|접수|정상\s*처리|완료되었/.test(msg);
-  return { ok: good && !bad, message: msg || '도서관이 아무 말도 하지 않았어요', loginRequired };
+  // 문장마다 본다 (안양 parseApplyResult 와 같음): '신청이 완료되었습니다. 찾아가지 않으면 이용이 제한됩니다' 는 된 것
+  const first = msg
+    .split(/[.!\n]+|\s\/\s/)
+    .map((m) => {
+      if (/실패|불가|없습니다|초과|이미|정지|제한|오류|에러|않|못|로그인/.test(m)) return 'bad';
+      return /신청(이)?\s*(완료|되었|됐)|예약(이)?\s*(완료|되었|됐)|접수|정상\s*처리|완료되었/.test(m) ? 'good' : '';
+    })
+    .find(Boolean);
+  const ok = first === 'good';
+  // 문구 없이 화면만 왔거나 모르는 문구면 됐는지 알 수 없다 → 실패라고 하지 않는다
+  const unclear = !ok && !loginRequired && flag !== false && (!told || (!first && !isRefusal(msg)));
+  return { ok, message: msg || '도서관이 아무 말도 하지 않았어요', loginRequired, ...(unclear && { unclear }) };
 }
 
 // ---------- 내 서재 (예약 현황에 무인예약도 나온다고 보고 일반적으로 읽는다) ----------
@@ -303,13 +320,14 @@ export function unmannedPickupUntil(loadedOn: string): string {
   return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
 }
 
-/** 무인예약 신청 시각 → 기기에 들어가는 날 (17시 전이면 그날, 뒤면 다음 날. 휴관일은 다음 개관일: 호출하는 쪽이 넘김) */
-export function unmannedLoadDay(at: Date): string {
+/** 무인예약 신청 시각 → 기기에 들어가는 날 (17시 전이면 그날, 뒤면 다음 날. 휴관일은 다음 개관일). libraryId 를 주면 그 도서관 휴관일을 건너뛴다 */
+export function unmannedLoadDay(at: Date, libraryId?: string | null, info?: LibInfo): string {
   const kst = new Date(at.getTime() + 9 * 3600_000);
-  const day = kst.toISOString().slice(0, 10);
-  if (kst.getUTCHours() < UNMANNED_RULES.loadHour) return day;
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+  const lib = libraryId ? libraryById(libraryId) : undefined;
+  const after = kst.getUTCHours() < UNMANNED_RULES.loadHour ? 0 : 1;
+  const day = (n: number) => new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate() + n)).toISOString().slice(0, 10);
+  for (let n = after; lib && n < after + 14; n++) if (!closureOn(lib, info, day(n))) return day(n);
+  return day(after);
 }
 
 // ---------- 내 서재 버튼: 반납연기·예약 취소·무인예약 취소 (앱 안에서) ----------

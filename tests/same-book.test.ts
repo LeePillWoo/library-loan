@@ -31,6 +31,26 @@ describe('같은 책 규칙', () => {
     expect(level('Write On!', ['Nancy Krulik'], 'Katie Kazoo, switcheroo. 17, Write on!', ['by Nancy Krulik;, illustrated by John & Wendy'])).toBe('same');
     expect(level('만복이네 떡집', ['김리리'], '만복이네 떡 집', ['김리리 글;, 이승현 그림'])).toBe('same');
   });
+  it('시리즈 이름·번호를 문장부호 없이 이어 쓴 영어 제목: 저자까지 맞아야 같은 책', () => {
+    const T = 'Magic Tree House 1 Dinosaurs Before Dark';
+    const by = ['Mary Pope Osborne'];
+    const lib = ['by Mary Pope Osborne; illustrated by Sal Murdocca'];
+    expect(level(T, by, 'DINOSAURS BEFORE DARK', lib)).toBe('same');
+    expect(level(T, by, 'Magic Tree House Book 1 Dinosaurs Before Dark', lib)).toBe('same');
+    expect(level(T, by, 'Magic Tree House : Dinosaurs Before Dark', lib)).toBe('same');
+    expect(level(T, by, 'Magic Tree House 2 Dinosaurs Before Dark', lib)).toBe('no');
+    // 저자를 안 보는 비교(스케줄 단계·다시 확인)에서는 같다고 하지 않는다
+    expect(sameTitle(T, 'Dinosaurs before dark')).toBe(false);
+    // 저자를 모르거나 다르면 자동으로 붙이지 않는다
+    expect(level(T, [], 'Dinosaurs before dark', lib)).toBe('maybe');
+    expect(level(T, ['Other Person'], 'Dinosaurs before dark', lib)).toBe('maybe');
+    // 시리즈 이름만, 다른 권, 비슷한 책, 만화판, 번역서
+    for (const t of ['Magic tree house', 'Magic tree house. 2, The knight at dawn', 'The knight at dawn', 'Dinosaurs', 'Magic Tree House : The Graphic Novel . 1 , Dinosaurs Before Dark', '마법의 시간여행 / 1: 높이 날아라, 프테라노돈!']) expect([t, level(T, by, t, lib)]).not.toEqual([t, 'same']);
+    // 숫자가 제목·단계의 일부이거나 권제목이 짧으면 그대로 붙이지 않는다
+    for (const [a, b] of [['Reading Skills Grade 3 Stories About Animals', 'Stories About Animals'], ['Apollo 13 The Lost Moon Mission', 'The Lost Moon Mission'], ['The Puppy Place 52 Cuddles', 'Cuddles'], ['Our Top 10 of Everything Ever Made', 'of Everything Ever Made'],
+      ['My Big Book of 100 First Words', 'First Words'], ['The Big Book of 100 Animal Stories', 'Animal Stories'], ['Around the World in 80 Fairy Tales', 'Fairy Tales'], ['Bedtime Stories with 10 Little Rabbits', 'Little Rabbits'],
+      ['World War 2 Stories for Kids', 'Stories for Kids'], ['National Geographic Kids 100 Amazing Animals', 'Amazing Animals'], ['Peppa Pig 5 Bedtime Stories', 'Bedtime Stories'], ['The Big Book of 50 Very Funny Animal Stories', 'Very Funny Animal Stories']] as const) expect([a, level(a, by, b, by)]).not.toEqual([a, 'same']);
+  });
   it('ISBN 이 같으면 인정(10자리도), 다르면 제목과 저자가 다 맞아야 한다', () => {
     expect(isSameBook({ title: '아무 제목', isbn13: '9780306406157' }, { title: 'x', isbn13: '0306406152' })).toBe(true);
     const want = { title: 'The Panda Puzzle', authors: ['Ron Roy'], isbn13: '9780000000042' };

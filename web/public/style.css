@@ -473,6 +473,10 @@ body.has-action .toast { bottom: calc(var(--tab-h) + var(--action-h) + 16px + va
 .link.inline { min-height: 44px; padding: 0 2px; font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 3px; }
 .steps-list { margin: 8px 0; padding-left: 22px; display: grid; gap: 8px; font-size: 0.9375rem; color: var(--text-2); }
 .chip-note { font-size: 0.75rem; font-weight: 500; }
+/* 신청 화면의 계정 고르기: 계정이 많거나 별명이 길어도 잘리지 않게 다음 줄로 */
+.acc-chips { flex-wrap: wrap; }
+.acc-chips .chip { max-width: 100%; white-space: normal; text-align: left; }
+.acc-chips .chip-note, .acc-chips .family-face { flex: none; }
 
 /* 앱 업데이트 */
 .update-card.has-new { border: 1.5px solid var(--accent); }

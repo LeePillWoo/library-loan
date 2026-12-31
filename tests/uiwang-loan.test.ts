@@ -105,6 +105,25 @@ describe('신청 결과', () => {
     expect(parseUwResult(`<script>alert('무인예약 신청이 완료되었습니다.');opener.location.reload();self.close();</script>`)).toMatchObject({ ok: true });
     expect(parseUwResult(`<script>alert('로그인 후 이용하시기 바랍니다.');</script>`)).toMatchObject({ ok: false, loginRequired: true });
     expect(parseUwResult(`<script>alert('대출정지 중에는 신청할 수 없습니다.');</script>`)).toMatchObject({ ok: false });
+    // 뒤에 붙은 안내 때문에 된 것을 실패로 읽지 않는다
+    expect(parseUwResult('{"msg":"무인예약 신청이 완료되었습니다. 24시간 안에 찾아가지 않으면 이용이 제한됩니다."}').ok).toBe(true);
+    expect(parseUwResult('{"msg":"신청이 접수되지 않았습니다."}')).toMatchObject({ ok: false });
+    expect(parseUwResult('{"msg":"이미 신청이 완료된 자료입니다."}').ok).toBe(false);
+  });
+  it('문구가 없으면 실패가 아니라 모름', () => {
+    expect(parseUwResult('')).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult('<html><a>로그아웃</a><p>도서관 첫 화면</p></html>')).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult('{"msg":"이미 예약한 자료입니다."}').unclear).toBeUndefined();
+  });
+  it('모르는 문구도 모름, 분명한 거절은 실패', () => {
+    const m = '담당자에게 전달됩니다.';
+    expect(parseUwResult(JSON.stringify({ msg: m }))).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult(`<script>alert('${m}');</script>`)).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult(JSON.stringify({ msg: m, success: false })).unclear).toBeUndefined();
+    for (const no of ['유의사항에 동의해 주세요.', '1인 3권까지 신청 가능합니다.', '의왕시민만 이용 가능합니다.', '무인예약 중지 기간입니다.']) {
+      expect(parseUwResult(JSON.stringify({ msg: no })).ok).toBe(false);
+      expect(parseUwResult(JSON.stringify({ msg: no })).unclear).toBeUndefined();
+    }
   });
 });
 
@@ -119,6 +138,11 @@ describe('무인예약 단계·날짜', () => {
   it('17시 전 신청은 그날, 뒤는 다음 날 기기에. 다음 날 17시까지', () => {
     expect(unmannedLoadDay(new Date('2026-12-21T07:00:00Z'))).toBe('2026-12-21'); // 16시 KST
     expect(unmannedLoadDay(new Date('2026-12-21T09:30:00Z'))).toBe('2026-12-22'); // 18:30 KST
+    // 휴관일(신정·매주 금요일)은 건너뛰고 다음 개관일
+    expect(unmannedLoadDay(new Date('2026-12-31T09:30:00Z'), 'uiwang-naeson')).toBe('2027-01-02');
+    expect(unmannedLoadDay(new Date('2027-01-08T01:00:00Z'), 'uiwang-global')).toBe('2027-01-09');
+    expect(unmannedLoadDay(new Date('2026-12-21T07:00:00Z'), 'uiwang-global')).toBe('2026-12-21');
+    expect(unmannedLoadDay(new Date('2027-01-05T01:00:00Z'), 'uiwang-global', { months: ['2027-01'], off: [['2027-01-05', '임시 휴관']] })).toBe('2027-01-06');
     expect(unmannedPickupUntil('2026-12-31')).toBe('2027-01-01');
   });
 });

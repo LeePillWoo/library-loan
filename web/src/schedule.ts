@@ -118,7 +118,7 @@ export function scheduleHtml(ctx: ScheduleCtx): string {
     .join('');
   return `<div class="wk-strip" role="navigation" aria-label="수업 주 바로가기">${strip}</div>
     ${past.length ? `<button class="link inline sched-past" data-sch="past" aria-expanded="${showPast}">${showPast ? '지난 수업 주 숨기기' : `지난 수업 주 ${past.length}개 보기`}</button>` : ''}
-    <p class="meta sched-legend">신청일 = 수업 ${ctx.repo.settings().leadWeeks || 2}주 전 ${weekdayName(ctx.routineWeekday())}요일${weeks.some((w) => w.estimated) ? " · '예상'은 수업일 없이 짐작한 주" : ''}</p>
+    <p class="meta sched-legend">신청일 = 수업 ${ctx.repo.settings().leadWeeks || 2}주 전 ${weekdayName(ctx.routineWeekday())}요일 (새로 넣는 책부터, 이미 넣은 책은 정해 둔 주에)${weeks.some((w) => w.estimated) ? " · '예상'은 수업일 없이 짐작한 주" : ''}</p>
     ${shown.map(({ w, i }) => weekHtml(w, ctx, i)).join('')}`;
 }
 

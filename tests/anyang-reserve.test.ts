@@ -102,8 +102,16 @@ describe('예약 결과', () => {
     expect(parseReserveResult('{"msg":"가족회원이 대출중인 자료는 예약할 수 없습니다."}').why).toBe('family');
     expect(parseReserveResult('{"msg":"대출가능한 자료는 예약할 수 없습니다."}').why).toBe('available');
     expect(parseReserveResult('{"msg":"대출정지 기간에는 예약이 불가합니다."}').why).toBe('suspended');
-    expect(parseReserveResult('', 500)).toMatchObject({ ok: false, why: 'server' });
+    expect(parseReserveResult('', 404)).toMatchObject({ ok: false, why: 'server' });
+    // 서버 오류·빈 응답은 들어갔는지 모른다: 다시 하라고 하지 않고 예약 목록을 보게 한다
+    for (const r of [parseReserveResult('', 500), parseReserveResult('')]) {
+      expect(r).toMatchObject({ ok: false, why: 'unsure' });
+      expect(reserveFailHelp(r.why, 2)).toContain('예약 목록을 먼저 확인');
+    }
     expect(classifyReserve('무슨 말인지 모름', false)).toBe('unknown');
+    expect(parseReserveResult('{"msg":"담당자에게 전달됩니다."}')).toMatchObject({ ok: false, why: 'unsure' });
+    expect(parseReserveResult('{"msg":"대출가능한 자료입니다."}').why).toBe('available');
+    expect(parseReserveResult('{"msg":"예약은 2권까지 가능합니다."}').why).toBe('limit');
   });
   it('로그인 풀림 → 다시 로그인 대상', () => {
     expect(parseReserveResult(fx('anyang-login-required.html'))).toMatchObject({ ok: false, why: 'login', loginRequired: true });

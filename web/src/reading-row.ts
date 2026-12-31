@@ -9,7 +9,8 @@ import type { Repo } from './storage.ts';
 interface RowContext {
   esc: (s: unknown) => string;
   icon: (name: string) => string;
-  needLine: (date: string) => string;
+  /** 수업일·신청일 한 줄 (스케줄과 같은 날짜) */
+  needLine: (item: ReadingItem) => string;
   today: string;
   /** 읽은 사람 칩 (read-tags.ts readBadges) */
   reads?: (book: { title: string; isbn13?: string | null }) => string;
@@ -36,7 +37,7 @@ export function readingRow(i: ReadingItem, { esc, icon, today, needLine, reads }
       <span class="read-copy">
         <b>${title}</b>
         ${i.authors?.length ? `<span>${esc(i.authors.join(', '))}</span>` : ''}
-        ${i.needBy && !i.done ? `<span class="read-dates">${esc(needLine(i.needBy))}</span>` : ''}
+        ${i.needBy && !i.done ? `<span class="read-dates">${esc(needLine(i))}</span>` : ''}
         <span class="read-tags">${badges}${reads ? reads(i) : ''}</span>
         ${i.memo ? `<span>${esc(i.memo)}</span>` : ''}
       </span>

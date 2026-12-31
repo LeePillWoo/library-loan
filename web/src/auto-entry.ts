@@ -4,6 +4,7 @@
 // - weekly: 신청 요일 아침. 이번 주 책 알림 + 자동 신청(켠 계정만) → 결과 알림 한 건
 // - daily: 12시간마다 깨지만 내 서재는 하루 한 번만 읽는다(자동 로그인으로 조용히 다시 로그인). 반납 3일·1일 전, 상호대차 도착,
 //   반납되면 알려줘, 학원 커리큘럼 시즌 알림(사이트는 조회하지 않고 날짜만 계산)
+import type { LibInfoDoc } from '../../src/core/libinfo.ts';
 import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { booksForWeek, routinePhase } from '../../src/core/routine.ts';
 import { weekStart } from '../../src/core/schedule.ts';
@@ -166,7 +167,7 @@ async function main() {
         saveAutoRun(repo, result, { holdings: result.holdings });
         keepLoginNotices(result, day);
         // 성공·일부·실패 모두 한 건 (누르면 결과 화면)
-        post([noticeForRun(result, accounts, input.pickupId, day, `auto:${week}:r`)]);
+        post([noticeForRun(result, accounts, input.pickupId, day, `auto:${week}:r`, repo.cachedLibInfo<LibInfoDoc>()?.doc)]);
         report.summary = result.summary;
       } catch (e) {
         const n = runErrorNotice(day, String((e as Error)?.message ?? e));
@@ -367,7 +368,7 @@ async function recheckReading(notes: Notice[], apiBase: string, api: Api, pickup
         saveAutoRun(repo, { ...result, week: `${result.week}:recheck` }, { moveItems: false, holdings: result.holdings });
         keepLoginNotices(result, day);
         // 뒤에 남은 확인을 기다리지 않고 바로 (그 사이 끊겨도 결과는 알린다)
-        post([noticeForRun(result, repo.accounts(), input.pickupId, day, `recheck:${day}:${ready.map((r) => r.title).sort().join(',')}`.slice(0, 300))]);
+        post([noticeForRun(result, repo.accounts(), input.pickupId, day, `recheck:${day}:${ready.map((r) => r.title).sort().join(',')}`.slice(0, 300), repo.cachedLibInfo<LibInfoDoc>()?.doc)]);
         done = new Set(result.rows.filter((r) => r.done === 'applied' || r.done === 'unmanned').map((r) => r.itemId));
       } catch (e) {
         const n = runErrorNotice(day, String((e as Error)?.message ?? e));

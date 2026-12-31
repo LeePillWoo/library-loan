@@ -4,6 +4,9 @@ import type { LoginProblem } from './login-failure.ts';
 import type { InterloanItem, LoanItem, ReservationItem } from '../sources/anyang-mypage.ts';
 import { RULES, type Rules } from './quota.ts';
 
+/** 계정이 어느 도서관 것인지 화면에 쓰는 글자 */
+export const siteName = (a: Pick<LibraryAccount, 'site'>): '안양' | '의왕' => (a.site === 'uiwang' ? '의왕' : '안양');
+
 /** 폰에 저장하는 계정. 비밀번호는 없다 (로그인은 도서관 화면에서 직접, 세션 쿠키만 보관) */
 export interface LibraryAccount {
   id: string;
@@ -46,6 +49,9 @@ export function keepUnreadable(prev: MyLibraryStatus | null | undefined, next: M
   for (const k of next.unreadable ?? []) if (!next[k].length && prev?.[k]?.length) Object.assign(out, { [k]: prev[k] });
   return out;
 }
+
+/** 목록을 못 읽었고 지난번 내용도 없음 → 권수를 모른다 ('0권'·'없음'이라고 하지 않는다) */
+export const unreadList = (st: MyLibraryStatus, key: 'loans' | 'interloans' | 'reservations') => !!st.unreadable?.includes(key) && !st[key].length;
 
 export interface AccountQuota {
   loans: number;

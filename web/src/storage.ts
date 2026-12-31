@@ -195,6 +195,8 @@ export interface ApplyLog extends ApplyLogEntry {
   pickupName: string | null;
   message: string;
   test: boolean;
+  /** 보냈는데 됐는지 모름 (ok 는 false, 화면엔 '확인 필요') */
+  unsure?: boolean;
 }
 
 export class Repo {
@@ -348,21 +350,25 @@ export class Repo {
 
   /** 자동 신청을 보내기 직전에 적어 두고, 결과를 저장하면 지운다. 남아 있으면 결과를 모르는 신청 → 하루 동안 또 보내지 않는다 */
   sending(now = Date.now()): { key: string; at: string }[] {
-    return (this.store.get<{ key: string; at: string }[]>('auto-sending') ?? []).filter((s) => now - Date.parse(s.at) < 24 * 3600_000);
+    return this.unknownSends(now).filter((s) => now - Date.parse(s.at) < 24 * 3600_000);
+  }
+  /** 결과를 모르는 신청 (7일: 그 안에 도착하거나 대출 목록에 나온다). 하루가 지난 것은 신청 목록을 못 읽을 때만 막는 데 쓴다 */
+  unknownSends(now = Date.now()): { key: string; at: string }[] {
+    return (this.store.get<{ key: string; at: string }[]>('auto-sending') ?? []).filter((s) => now - Date.parse(s.at) < 7 * 24 * 3600_000);
   }
   markSending(key: string) {
-    this.store.set('auto-sending', [...this.sending().filter((s) => s.key !== key), { key, at: new Date().toISOString() }]);
+    this.store.set('auto-sending', [...this.unknownSends().filter((s) => s.key !== key), { key, at: new Date().toISOString() }]);
   }
   clearSending(key: string) {
-    this.store.set('auto-sending', this.sending().filter((s) => s.key !== key));
+    this.store.set('auto-sending', this.unknownSends().filter((s) => s.key !== key));
   }
 
   /** 저장된 퍼플 책 연결을 새 맞추기 규칙으로 다시 봤는지 (규칙 판 번호) */
   matchRulesDone(): boolean {
-    return (this.store.get<number>('match-rules') ?? 0) >= 2;
+    return (this.store.get<number>('match-rules') ?? 0) >= 3;
   }
   markMatchRulesDone() {
-    this.store.set('match-rules', 2);
+    this.store.set('match-rules', 3);
   }
 
   /** 날짜별 캐시 (예: 주간 신청 카드 결과). 하루 지나면 무시 */

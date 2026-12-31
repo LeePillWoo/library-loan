@@ -59,6 +59,8 @@ describe('홈페이지 파서', () => {
     expect(u.every((r) => !/채용|프로그램/.test(r.title))).toBe(true);
     const short = u.find((r) => r.title.includes('내손ㆍ포일ㆍ백운'))!;
     expect(noticeLibs(short, 'uiwang').sort()).toEqual(['uiwang-baegun', 'uiwang-naeson', 'uiwang-poil']);
+    for (const t of ['추석 연휴 상호대차 신청 중지 안내', '상호대차 배송 지연 안내', '상호 대차 서비스 일시 중단 안내', '종무식에 따른 자료실 연장개방 미실시 안내']) expect([t, isClosureNotice(t)]).toEqual([t, true]);
+    for (const t of ['상호대차 이용 안내', '예약 프로그램 신청 중지 안내', '지연 작가와의 만남', '2027년 희망도서 신청접수 안내']) expect([t, isClosureNotice(t)]).toEqual([t, false]);
     expect(noticeLibs({ tag: '큰샘 어린이', title: '휴관 안내', date: '', postIdx: '' }, 'anyang')).toEqual(['anyang-keunsaem']);
     expect(noticeLibs({ tag: '공통', title: '안양시 도서관 휴관 안내', date: '', postIdx: '' }, 'anyang')).toEqual([]);
   });

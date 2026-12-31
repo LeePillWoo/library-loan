@@ -716,8 +716,25 @@ export interface ApplyResult {
   message: string;
   /** 세션이 끊겨서 실패했는지 */
   loginRequired: boolean;
-  /** 됐는지 안 됐는지 알 수 없음 (문구 없는 응답, 서버 오류) → 신청 내역으로 확인 */
+  /** 됐는지 안 됐는지 알 수 없음 (문구 없는 응답, 모르는 문구, 서버 오류) → 신청 내역으로 확인 */
   unclear?: boolean;
+}
+
+/**
+ * 됨/안 됨 낱말은 없지만 분명한 거절인 문구: 중지·점검, 자격('…만 가능합니다'), 권수('3권까지'), 골라야 할 것을 안 고름.
+ * 여기에도 없는 문구는 실패라고 하지 않고 '모름'으로 둔다 (안양·의왕 공용)
+ */
+const REFUSED =
+  /중지|중단|점검|거부|거절|반려|아닙니다|잘못|만\s*(신청|예약|이용|대출)?\s*가능|\d\s*(권|건|회)\s*까지|(선택|입력|지정|동의)(을\s*)?\s*(하세요|하십시오|하시기|(해|하여)\s*주(세요|십시오|시기))|(신청|예약)\s*(한|하신|중인)\s*(자료|도서)입니다|대출\s*가능(한|\s*상태).{0,6}입니다/;
+export const isRefusal = (message: string): boolean => REFUSED.test(message);
+
+/** JSON 의 결과 값 → 됨/안 됨. 모르는 코드는 null (안 됨으로 보지 않는다) */
+export function resultFlag(v: unknown): boolean | null {
+  if (typeof v === 'boolean') return v;
+  if (v == null) return null;
+  const s = String(v).trim();
+  if (/^(y|ok|success|true|0000|00|1|200)$/i.test(s)) return true;
+  return /^(n|no|f|ng|false|fail(ed|ure)?|error|0|-\d+)$/i.test(s) ? false : null;
 }
 
 /**
@@ -732,13 +749,11 @@ export function parseApplyResult(body: string): ApplyResult {
   try {
     const j = JSON.parse(body) as Record<string, unknown>;
     message = String(j.msg ?? j.message ?? j.resultMsg ?? j.errorMsg ?? '');
-    const r = j.result ?? j.resultCode ?? j.success ?? j.status;
-    if (typeof r === 'boolean') flag = r;
-    else if (r != null) flag = /^(y|ok|success|true|0000|00|1|200)$/i.test(String(r));
+    flag = resultFlag(j.result ?? j.resultCode ?? j.success ?? j.status);
   } catch {
     const said = alerts(body).join(' / ');
     message = said || text(body).slice(0, 200);
-    told = !!said;
+    told = !!said || !/<[a-z!]/i.test(body);
   }
   // 문장마다 본다: '신청이 완료되었습니다. 3일 안에 대출하지 않으면 이용이 제한됩니다' 는 된 것
   const verdicts = message.split(/[.!\n]+|\s\/\s/).map((m) => {
@@ -748,7 +763,8 @@ export function parseApplyResult(body: string): ApplyResult {
   });
   const first = verdicts.find(Boolean);
   const ok = first ? first === 'good' : flag ?? false;
-  const unclear = !first && flag === null && (!told || !message);
+  // 됐다는 말도 안 된다는 말도 아니면 실패라고 하지 않는다. 알림창 없이 화면만 온 것도 (메뉴 글자를 거절로 읽지 않게)
+  const unclear = !ok && flag === null && (!told || (!first && !isRefusal(message)));
   return { ok, message: message || (ok ? '완료' : '응답을 이해하지 못했어요'), loginRequired: false, ...(unclear && { unclear }) };
 }
 

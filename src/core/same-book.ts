@@ -14,7 +14,7 @@ export interface BookLike {
   series?: string[] | null;
 }
 
-export type TitleMatch = 'exact' | 'near' | 'weak' | 'no';
+export type TitleMatch = 'exact' | 'near' | 'loose' | 'weak' | 'no';
 export interface BookMatch {
   level: 'same' | 'maybe' | 'no';
   title: TitleMatch;
@@ -71,6 +71,8 @@ interface Parts {
   /** 권차 뒤 = 그 권의 제목, 부제 뗀 것 */
   name: string | null;
   nameMain: string | null;
+  /** '시리즈 번호 권제목' 을 문장부호 없이 이어 쓴 영어 제목 (아래 looseSeries) */
+  loose: { series: string; num: string; name: string } | null;
   /** 괄호를 떼어 낸 모양 */
   cut?: boolean;
 }
@@ -80,6 +82,21 @@ const VOL = /^(.+?)(?:[\s.,#(:]+|(?<=[가-힣]))(?:제\s*|vol(?:ume)?\.?\s*|book
 function split(t: string): [string, string | null] {
   const m = t.match(/^(.*?[\p{L}\p{N}].*?)\s*(?:[:：]|\s-\s)\s*(.*[\p{L}\p{N}].*)$/u);
   return m ? [m[1]!, m[2]!] : [t, null];
+}
+
+/**
+ * 'Magic Tree House 1 Dinosaurs Before Dark' → 시리즈 'Magic Tree House' + 권제목 'Dinosaurs Before Dark'.
+ * 숫자가 권수나 제목의 일부일 수 있어('Big Book of 100 First Words', 'Apollo 13 …', 'Grade 3 …') 시리즈는 뜻 있는 두 낱말 이상,
+ * 번호는 두 자리까지, 권제목은 뜻 있는 세 낱말 이상일 때만 ('5 Bedtime Stories' 같은 '몇 개의 무엇'은 두 낱말이 보통).
+ * 이걸로만 맞으면 loose: 저자까지 맞아야 같은 책이고, 저자를 모르는 sameTitle 에서는 같다고 하지 않는다.
+ */
+function looseSeries(text: string): Parts['loose'] {
+  if (HANGUL.test(text)) return null;
+  const m = text.match(/^([^\d,:.]+?)\s+(?:book\s+|vol(?:ume)?\s+|no\s+|#\s*)?(\d{1,2})\s+([^\d\s].*)$/i);
+  if (!m || /\b(?:grades?|levels?|ages?|steps?|stages?|parts?|units?|top|over|the|first|last|of|in|with|and|for|to|from|war|my|our|best)$/i.test(m[1]!)) return null;
+  const first = words(m[3]!)[0] ?? '';
+  if (significant(m[1]!).length < 2 || significant(m[3]!).length < 3 || (STOP.has(first) && !ARTICLES.has(first))) return null;
+  return { series: pnorm(m[1]!), num: String(Number(m[2])), name: pnorm(m[3]!) };
 }
 
 function partsOf(t: string): Parts {
@@ -96,6 +113,7 @@ function partsOf(t: string): Parts {
     series: v ? pnorm(v[1]!) : null,
     name: name ? pnorm(name) : null,
     nameMain: name ? pnorm(split(name)[0]) : null,
+    loose: v ? null : looseSeries(text),
   };
 }
 
@@ -167,12 +185,16 @@ function compareParts(a: Parts, b: Parts): TitleMatch {
     if (o.full === s.sub) return (HANGUL.test(o.full) ? o.full.length >= 6 : significant(o.text).length >= 3) ? 'exact' : 'near';
     if (o.full === s.main) return 'near';
   }
-  return tailOf(a.text, b.text) || tailOf(b.text, a.text) ? 'near' : 'no';
+  if (tailOf(a.text, b.text) || tailOf(b.text, a.text)) return 'near';
+  // 'Magic Tree House 1 …' ↔ 'Magic Tree House Book 1 …'
+  if (a.loose && b.loose) return a.loose.num === b.loose.num && a.loose.series === b.loose.series && a.loose.name === b.loose.name ? 'loose' : 'no';
+  const [x, o] = a.loose ? [a.loose, b] : [b.loose, a];
+  return x && (o.full === x.name || (o.main === x.series && o.sub === x.name)) ? 'loose' : 'no';
 }
 
-const RANK: Record<TitleMatch, number> = { exact: 3, near: 2, weak: 1, no: 0 };
+const RANK: Record<TitleMatch, number> = { exact: 4, near: 3, loose: 2, weak: 1, no: 0 };
 
-/** 제목만 견준다. exact 사실상 같음 · near 부제나 시리즈가 한쪽에만 · weak 권차가 한쪽에만 · no 다름 */
+/** 제목만 견준다. exact 사실상 같음 · near 부제나 시리즈가 한쪽에만 · loose 시리즈·번호를 이어 쓴 제목(저자 확인 필요) · weak 권차가 한쪽에만 · no 다름 */
 export function compareTitles(a: string, b: string): TitleMatch {
   let best: TitleMatch = 'no';
   for (const x of shapes(a)) for (const y of shapes(b)) {

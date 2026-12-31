@@ -14,7 +14,13 @@ export async function sendAnyangReserve(account: LibraryAccount, copy: Pick<Copy
   await ensureSession(account);
   return withAccountLease(account.id, async () => {
     await activate(account);
-    const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true, step: 'reservation', structureOnly: true });
+    let r: Awaited<ReturnType<typeof http>>;
+    try {
+      r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true, step: 'reservation', structureOnly: true });
+    } catch {
+      // 보낸 뒤 응답을 못 받음: 들어갔을 수도 있으니 실패라고 하지 않는다
+      return { ok: false, message: '보낸 뒤 도서관 응답을 못 받았어요', why: 'unsure', loginRequired: false };
+    }
     const res = parseReserveResult(r.body, r.status);
     debugDecision(`대출예약 응답: ${reserveResultShape(r.body, res)}`);
     // 방금 확인했는데도 로그인 안내가 옴 → 같은 신청을 다시 보내지 않고 알린다

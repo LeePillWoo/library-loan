@@ -2,7 +2,7 @@
 // 누구 이름으로(가족 계정 아바타), 남은 예약 수, 반납예정일·먼저 예약한 사람 → '예약 신청'을 한 번 눌러야 보낸다.
 // 성공: 신청 기록 + 알림함 + 내 서재 새로 읽기(예약 목록, 도착·찾아갈 기한 알림은 내 서재 예약현황에서). 실패: 이유 + 홈페이지(앱 안 브라우저).
 // 읽을 목록 책은 이 칩이 버튼이 아니다 (loanRule.anyangReserve 가 비움). 책 정보 시트의 '다른 방법'에서 사람이 고를 때만 온다.
-import { duplicateWarnings, type ApplyLogEntry, type LibraryAccount } from '../../src/core/account.ts';
+import { duplicateWarnings, siteName, type ApplyLogEntry, type LibraryAccount } from '../../src/core/account.ts';
 import type { AppliedBook } from '../../src/core/notify.ts';
 import type { Rules } from '../../src/core/quota.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
@@ -26,7 +26,7 @@ export interface AyReserveDeps {
   closeSheet: () => void;
   sheetOpen: () => boolean;
   applyLog: () => ApplyLogEntry[];
-  addApplyLog: (e: ApplyLogEntry & { id: string; accountName: string; libraryName: string; pickupName: string | null; message: string; test: boolean }) => void;
+  addApplyLog: (e: ApplyLogEntry & { id: string; accountName: string; libraryName: string; pickupName: string | null; message: string; test: boolean; unsure?: boolean }) => void;
   notifyApplied: (items: AppliedBook[]) => void;
   refreshAccount: (id: string) => void;
   setSessionState: (id: string, s: 'ok' | 'expired', e?: SessionExpired) => void;
@@ -86,16 +86,16 @@ function render() {
   if (s.result) {
     const r = s.result;
     d.openSheet(
-      `<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? '대출예약 됐어요' : '대출예약이 안 됐어요'}</h2></div></div>
+      `<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? '대출예약 됐어요' : r.why === 'unsure' ? '대출예약 결과를 확인하지 못했어요' : '대출예약이 안 됐어요'}</h2></div></div>
       <p><b>${esc(s.book.title)}</b></p>
       <p class="${r.ok ? 'note' : 'warn-line'}">도서관 안내: ${esc(r.message)}</p>
       ${
         r.ok
           ? `<p class="note">책이 돌아오면 도서관이 문자로 알려 줘요. ${esc(name)}에서 정해진 날까지 빌려요.</p>
              <p class="meta">내 서재의 ${esc(acc.nickname)} 예약 목록에서 볼 수 있고, 도착하면 앱도 찾아갈 기한과 함께 알려 드려요</p>`
-          : `${r.help ? `<p class="note">${esc(r.help)}</p>` : ''}<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>`
+          : `${r.help ? `<p class="note">${esc(r.help)}</p>` : ''}${r.why === 'unsure' ? '' : '<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>'}`
       }
-      <div class="sheet-actions">${r.ok ? '<a class="btn" href="#records" data-sheet="close">내 서재 보기</a>' : '<button class="btn" data-ay-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`,
+      <div class="sheet-actions">${r.ok || r.why === 'unsure' ? '<a class="btn" href="#records" data-sheet="close">내 서재 보기</a>' : '<button class="btn" data-ay-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`,
       { center: true },
     );
     document.querySelector<HTMLElement>('#sheet [data-ay-act="site"]')?.addEventListener('click', () => {
@@ -111,14 +111,14 @@ function render() {
   const leftText = (left: number | null) => (left === null ? '' : left > 0 ? `${left}권 남음` : '다 씀');
   const chips =
     accs.length > 1
-      ? `<div class="chips" role="radiogroup" aria-label="누구 이름으로">${accs
+      ? `<div class="chips acc-chips" role="radiogroup" aria-label="안양 도서관 계정, 누구 이름으로">${accs
           .map((x) => {
             const r = rows.find((y) => y.id === x.id)!;
             const note = x.sessionState === 'expired' ? '로그인 필요' : leftText(r.left);
-            return `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-ay-acc="${esc(x.id)}">${d.avatar(x.id, x.nickname)}${esc(x.nickname)}${note ? ` <small class="chip-note">${esc(note)}</small>` : ''}</button>`;
+            return `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-ay-acc="${esc(x.id)}">${d.avatar(x.id, x.nickname)}<small class="chip-note">${siteName(x)}</small> ${esc(x.nickname)}${note ? ` <small class="chip-note">${esc(note)}</small>` : ''}</button>`;
           })
           .join('')}</div>`
-      : `<p class="meta">계정 ${d.avatar(acc.id, acc.nickname)}${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`;
+      : `<p class="meta">계정 ${d.avatar(acc.id, acc.nickname)}${siteName(acc)} · ${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`;
   const waiting = copy?.reservations ?? h?.waiting;
   const due = copy?.dueDate ?? h?.earliestDue ?? null;
   const canSend = !s.busy && !blocks.length && (!!copy || !h?.items?.length);
@@ -192,11 +192,12 @@ async function send() {
     pickupName: null,
     message: r.message,
     test: false,
+    ...(r.why === 'unsure' && { unsure: true }),
   });
   if (r.ok) {
     d.notifyApplied([{ title: s.book.title, who: acc.nickname, from: null, to: name, arrival: null, kind: 'reservation' }]);
     d.refreshAccount(acc.id);
-  }
+  } else if (r.why === 'unsure') d.refreshAccount(acc.id);
   s.busy = false;
   if (d.sheetOpen() && st === s) render();
 }
