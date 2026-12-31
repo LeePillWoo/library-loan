@@ -588,7 +588,9 @@ function noteLoginResult(accountId: string, site: Site, r: { ok: boolean; reason
     kind = 'password';
   }
   if (!kind) {
-    if (rejects) setLoginStop(accountId, { rejects });
+    // 횟수만 고친다: 먼저 적힌 멈춘 이유를 지우면 비밀번호가 틀린 계정이 다시 자동 로그인을 시도한다
+    const old = loginStops()[accountId]?.problem;
+    if (rejects) setLoginStop(accountId, { rejects, ...(old && { problem: old }) });
     return null;
   }
   const url = r.reason === 'password_change' ? passwordChangePage(site, r.message) : kind === 'password_change' ? passwordChangePage(site) : null;
@@ -1028,9 +1030,9 @@ async function submitApplyNow(account: LibraryAccount, plan: ApplyPlan): Promise
     return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false, unclear: r.status >= 500 };
   }
   const res = parseApplyResult(r.body);
-  const fallback = !res.ok && plan.kind === 'interloan' && /수령|받을\s*도서관/.test(res.message);
+  const fallback = !res.ok && !res.unclear && plan.kind === 'interloan' && /수령|받을\s*도서관/.test(res.message);
   flow('신청 보냄', `HTTP ${r.status} · ${res.ok ? '됨' : res.loginRequired ? '로그인 안내' : res.unclear ? '모름' : fallback ? '받을 도서관 거절' : '거절'} · ${r.body.length}자 · ${res.message}`);
-  debugDecision(res.ok ? '신청 성공으로 판단' : fallback ? '수령처 거절 → 홈페이지 화면으로' : `실패로 판단: ${res.message}`);
+  debugDecision(res.ok ? '신청 성공으로 판단' : fallback ? '수령처 거절 → 홈페이지 화면으로' : res.unclear ? '신청 결과를 모름 → 신청 내역으로 확인' : `실패로 판단: ${res.message}`);
   return { ...res, fallback };
 }
 
@@ -1244,13 +1246,14 @@ async function prepareUwReserveNow(account: LibraryAccount, ref: UwRef, manageCo
 }
 
 /** 실제로 보낸다 (사용자가 확인 화면에서 '신청'을 누른 뒤에만) */
-async function submitUwNow(account: LibraryAccount, plan: UwPlan): Promise<{ ok: boolean; message: string; loginRequired: boolean }> {
+async function submitUwNow(account: LibraryAccount, plan: UwPlan): Promise<{ ok: boolean; message: string; loginRequired: boolean; unclear?: boolean }> {
   if (!isUiwangUrl(plan.url)) return { ok: false, message: '의왕시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
   await activate(account);
   const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: plan.kind === 'uwReserve', step: plan.kind === 'unmanned' ? '의왕 무인예약 전송' : '의왕 예약 전송' });
-  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+  // 5xx 는 신청이 들어간 뒤에 난 오류일 수도 있다 (안양과 같음)
+  if (r.status >= 400) return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false, ...(r.status >= 500 && { unclear: true }) };
   const res = parseUwResult(r.body);
-  debugDecision(res.ok ? '의왕 신청 성공으로 판단' : `의왕 신청 실패로 판단: ${maskNames(res.message)}`);
+  debugDecision(res.ok ? '의왕 신청 성공으로 판단' : res.unclear ? '의왕 신청 결과를 모름' : `의왕 신청 실패로 판단: ${maskNames(res.message)}`);
   if (!res.loginRequired) await saveSession(account.id, await captureCookies('uiwang'));
   return res;
 }

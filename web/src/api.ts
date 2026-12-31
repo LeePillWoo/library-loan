@@ -33,8 +33,10 @@ export class Api {
     const res = await fetch(url, { signal: AbortSignal.timeout(path === '/api/availability' || path === '/api/cover' ? 20000 : 8000) }).catch((e: Error) => {
       throw new Error(e.name === 'TimeoutError' ? '서버 응답이 늦어요' : '인터넷 연결을 확인해 주세요');
     });
-    const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-    if (!res.ok) throw new Error(body.error ?? `서버 오류 (${res.status})`);
+    const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+    if (!res.ok) throw new Error(body?.error ?? `서버 오류 (${res.status})`);
+    // 200 인데 우리 서버의 답이 아님 (공용 와이파이 로그인 화면 등)
+    if (!body || typeof body !== 'object') throw new Error('서버에 닿지 못했어요. 와이파이 로그인이 필요한지 확인해 주세요');
     return body;
   }
 

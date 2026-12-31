@@ -3,7 +3,7 @@ import { bookRow, coverLookup } from './book-row.ts';
 import { avatar } from './avatar.ts';
 // 대출 이력 (가족 전 계정, 안양·의왕) 바텀시트. 내 서재를 읽을 때마다 이 폰에 쌓인 기록만 보여 준다 (사이트에 따로 묻지 않음).
 // 정렬(날짜·계정·도서관·제목)·필터(계정·도서관·상태·제목), 반납예정일·연체. 정지 기간은 계정 화면에 나왔을 때만.
-import { dueText, filterHistory, historyState, historySummary, sortHistory, suspensionText, type HistoryFilter, type HistorySort } from '../../src/core/history.ts';
+import { dayText, dueText, filterHistory, historyState, historySummary, sortHistory, suspensionText, type HistoryFilter, type HistorySort } from '../../src/core/history.ts';
 import type { Repo } from './storage.ts';
 import { sourceTagger } from './source-tags.ts';
 import { readerChipFace, readerFilterTags, readMarker } from './read-tags.ts';
@@ -54,8 +54,8 @@ export function openHistory(ctx: HistoryCtx) {
   const rows = list
     .map((e) => {
       const st = historyState(e, today);
-      const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${md(e.loanDate)} 대출` : ''].filter(Boolean).join(' · ');
-      const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${md(e.dueDate)}</small>` : '';
+      const sub = [name(e.accountId), sites.size > 1 ? (e.site === 'uiwang' ? '의왕' : '안양') : '', e.library ?? '', e.loanDate ? `${dayText(e.loanDate, today)} 대출` : ''].filter(Boolean).join(' · ');
+      const dueLine = st === 'returned' ? '' : e.dueDate ? `<small>반납예정 ${dayText(e.dueDate, today)}</small>` : '';
       // 표지·제목을 누르면 책 정보 (book-row.ts)
       return bookRow({ ...e, cover: e.cover ?? cover(e.title) }, esc, {
         cls: `hist-row ${st}`,

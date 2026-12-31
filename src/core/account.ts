@@ -50,6 +50,9 @@ export function keepUnreadable(prev: MyLibraryStatus | null | undefined, next: M
   return out;
 }
 
+/** 목록을 못 읽었고 지난번 내용도 없음 → 권수를 모른다 ('0권'·'없음'이라고 하지 않는다) */
+export const unreadList = (st: MyLibraryStatus, key: 'loans' | 'interloans' | 'reservations') => !!st.unreadable?.includes(key) && !st[key].length;
+
 export interface AccountQuota {
   loans: number;
   overdue: LoanItem[];

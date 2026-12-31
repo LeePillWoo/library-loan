@@ -4,7 +4,8 @@ import { localDay } from './libraries.ts';
 import { sameTitle } from './same-book.ts';
 import type { ApplyLogEntry, LibraryAccount } from './account.ts';
 import type { HistoryEntry } from './history.ts';
-import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf } from './needby.ts';
+import { applyDateFor, DEFAULT_LEAD_WEEKS, mondayOf, needPlan } from './needby.ts';
+import type { Library } from './types.ts';
 import type { ReadingItem } from './schedule.ts';
 import { isSecondCopy, secondCopyInfo } from './twoweek.ts';
 
@@ -24,6 +25,8 @@ export interface StageInfo {
   who?: string | null;
   /** 반납예정일·찾아갈 기한·신청일·반납 확인일 중 그 단계에 맞는 날 */
   date?: string | null;
+  /** 실제로 신청한 날 (신청한 책만, 모르면 없음) */
+  requestedAt?: string | null;
 }
 
 export interface StageSources {
@@ -34,28 +37,41 @@ export interface StageSources {
 
 const ARRIVED = /도착|비치|수령\s*대기|대출\s*대기|대출\s*가능|찾아\s*가/;
 
+/** 이 책을 실제로 신청한 날 중 가장 늦은 날: 도서관 목록 + 이 폰의 신청 기록. until 뒤(다음 신청)나 두 달보다 전(지난번에 빌린 것)은 뺀다 */
+function requestedOn(item: Pick<ReadingItem, 'title' | 'isbn13'>, src: StageSources, until: string | null | undefined): string | null {
+  const same = (t: string) => sameTitle(t, item.title);
+  const days = [
+    ...src.accounts.flatMap((a) => [
+      ...(a.status?.interloans ?? []).filter((x) => same(x.title) && !/취소|거절|반송|불가/.test(x.status ?? '')).map((x) => x.requestedAt),
+      ...(a.status?.reservations ?? []).filter((x) => x.active && same(x.title)).map((x) => x.reservedAt),
+    ]),
+    ...src.applyLog.filter((e) => e.ok && (e.isbn13 && item.isbn13 ? e.isbn13 === item.isbn13 : same(e.title))).map((e) => localDay(e.at)),
+  ].filter((d): d is string => !!d && (!until || (d <= until && d >= addDays(until, -60))));
+  return days.sort().at(-1) ?? null;
+}
+
 /** 책 한 권의 지금 단계. 대출중 > 도착 > 신청됨(도서관 목록) > 반납 > 신청됨(이 폰 기록) > 신청 전 */
 export function bookStage(item: Pick<ReadingItem, 'title' | 'isbn13'>, src: StageSources): StageInfo {
   const same = (t: string) => sameTitle(t, item.title);
   for (const a of src.accounts) {
     const l = a.status?.loans.find((x) => same(x.title));
-    if (l) return { stage: 'loan', who: a.nickname, date: l.dueDate };
+    if (l) return { stage: 'loan', who: a.nickname, date: l.dueDate, requestedAt: requestedOn(item, src, l.loanDate ?? l.dueDate) };
   }
   for (const a of src.accounts) {
     const s = a.status;
     if (!s) continue;
     const i = s.interloans.find((x) => x.active && same(x.title) && ARRIVED.test(x.status ?? ''));
-    if (i) return { stage: 'arrived', who: a.nickname, date: i.pickupBy ?? null };
+    if (i) return { stage: 'arrived', who: a.nickname, date: i.pickupBy ?? null, requestedAt: i.requestedAt };
     const r = s.reservations.find((x) => x.active && same(x.title) && (ARRIVED.test(x.status ?? '') || !!x.pickupBy));
-    if (r) return { stage: 'arrived', who: a.nickname, date: r.pickupBy ?? null };
+    if (r) return { stage: 'arrived', who: a.nickname, date: r.pickupBy ?? null, requestedAt: r.reservedAt };
   }
   for (const a of src.accounts) {
     const s = a.status;
     if (!s) continue;
     const i = s.interloans.find((x) => x.active && same(x.title));
-    if (i) return { stage: 'applied', who: a.nickname, date: i.requestedAt };
+    if (i) return { stage: 'applied', who: a.nickname, date: i.requestedAt, requestedAt: i.requestedAt };
     const r = s.reservations.find((x) => x.active && same(x.title));
-    if (r) return { stage: 'applied', who: a.nickname, date: r.reservedAt };
+    if (r) return { stage: 'applied', who: a.nickname, date: r.reservedAt, requestedAt: r.reservedAt };
   }
   const name = (id: string) => src.accounts.find((a) => a.id === id)?.nickname ?? null;
   const ret = src.history.filter((e) => e.returnedAt && same(e.title)).sort((a, b) => (a.returnedAt! < b.returnedAt! ? 1 : -1))[0];
@@ -63,8 +79,8 @@ export function bookStage(item: Pick<ReadingItem, 'title' | 'isbn13'>, src: Stag
     .filter((e) => e.ok && (e.isbn13 && item.isbn13 ? e.isbn13 === item.isbn13 : same(e.title)))
     .sort((a, b) => (a.at < b.at ? 1 : -1))[0];
   // 반납 뒤에 다시 신청했으면 신청됨
-  if (log && (!ret || localDay(log.at) > ret.returnedAt!)) return { stage: 'applied', who: name(log.accountId), date: localDay(log.at) };
-  if (ret) return { stage: 'returned', who: name(ret.accountId), date: ret.returnedAt };
+  if (log && (!ret || localDay(log.at) > ret.returnedAt!)) return { stage: 'applied', who: name(log.accountId), date: localDay(log.at), requestedAt: localDay(log.at) };
+  if (ret) return { stage: 'returned', who: name(ret.accountId), date: ret.returnedAt, requestedAt: requestedOn(item, src, ret.loanDate ?? ret.returnedAt) };
   return { stage: 'before' };
 }
 
@@ -129,6 +145,20 @@ export function weekPlan(items: ReadingItem[], src: StageSources, todayIso: stri
   const out: PlanWeek[] = weeks.map((s) => ({ saturday: s, estimated: map.get(s)!.estimated, books: map.get(s)!.books, current: s === thisSat, past: s < thisSat }));
   if (map.has(null)) out.push({ saturday: null, estimated: false, books: map.get(null)!.books, current: false, past: false });
   return out;
+}
+
+/**
+ * 읽을 목록 한 줄: "수업 1/23(토) · 신청 1/5(화)", 신청일이 지났으면 "지금 바로 신청", 이미 신청했으면 지금 단계.
+ * 신청일은 스케줄과 같은 weekPlan 값(책에 정해 둔 신청 주)이라 설정의 '몇 주 전'을 바꿔도 두 화면이 어긋나지 않는다.
+ */
+export function needText(item: ReadingItem, src: StageSources, todayIso: string, opts: PlanOptions & { pickup?: Library | null }): string {
+  const day = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}(${'일월화수목금토'[new Date(`${iso}T00:00:00Z`).getUTCDay()]})`;
+  const needBy = item.needBy;
+  if (!needBy) return '';
+  const { stage, applyDate } = weekPlan([item], src, todayIso, opts)[0]!.books[0]!;
+  if (stage.stage !== 'before') return `수업 ${day(needBy)} · ${STAGE_LABEL[stage.stage]}`;
+  const p = needPlan(needBy, todayIso, { ...opts, applyDate });
+  return `수업 ${day(needBy)} · ${p.late ? '지금 바로 신청' : `신청 ${day(p.applyDate)}`}${p.dueBeforeClass ? ' · 반납기한이 수업보다 빠를 수 있어요' : ''}`;
 }
 
 /** 한 주 요약 칸: 단계별 권수 */

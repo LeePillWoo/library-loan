@@ -153,6 +153,9 @@ describe('결과 읽기', () => {
     expect(parseActionResult('{"msg":"예약자가 있어 반납연기를 할 수 없습니다."}')).toMatchObject({ ok: false });
     expect(parseActionResult('{"msg":"이미 연기된 자료입니다."}')).toMatchObject({ ok: false });
     expect(parseActionResult('{"msg":"연체 중에는 연기가 불가합니다."}')).toMatchObject({ ok: false });
+    // 뒤에 붙은 주의 문구 때문에 된 것을 실패로 읽지 않는다
+    expect(parseActionResult('{"msg":"예약이 취소되었습니다. 취소한 예약은 되돌릴 수 없습니다."}').ok).toBe(true);
+    expect(parseActionResult('{"msg":"반납연기가 처리되었습니다. 연체 시 대출이 정지됩니다."}').ok).toBe(true);
     expect(parseActionResult('<script>alert("로그인 후 이용이 가능합니다.");</script>')).toMatchObject({ ok: false, loginRequired: true });
   });
 });

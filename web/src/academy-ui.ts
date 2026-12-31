@@ -466,7 +466,7 @@ export function timelineSheet(item: ReadingItem) {
   const same = (t: string) => t.trim() === item.title.trim() || sameTitle(item.title, t);
   const rows: Array<{ at: string; text: string }> = [];
   for (const e of repo.bookEvents(titleOf(item.title))) rows.push({ at: e.at, text: e.text });
-  for (const l of repo.applyLog()) if (same(l.title) && !l.test) rows.push({ at: l.at, text: `${l.ok ? '신청' : '신청 안 됨'} · ${l.accountName}${l.libraryName ? ` · ${l.libraryName}` : ''}${l.message ? ` · ${l.message}` : ''}` });
+  for (const l of repo.applyLog()) if (same(l.title) && !l.test) rows.push({ at: l.at, text: `${l.ok ? '신청' : l.unsure ? '신청 확인 필요' : '신청 안 됨'} · ${l.accountName}${l.libraryName ? ` · ${l.libraryName}` : ''}${l.message ? ` · ${l.message}` : ''}` });
   for (const a of repo.accounts()) {
     for (const x of a.status?.interloans ?? []) if (same(x.title)) rows.push({ at: x.requestedAt ?? a.status!.fetchedAt, text: `상호대차 ${x.status ?? ''} · ${a.nickname}` });
     for (const x of a.status?.loans ?? []) if (same(x.title)) rows.push({ at: x.loanDate ?? a.status!.fetchedAt, text: `대출 중 · 반납 ${x.dueDate ? md(x.dueDate) : '-'} · ${a.nickname}` });

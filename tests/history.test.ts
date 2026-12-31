@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dueText, filterHistory, historyState, historySummary, mergeLoanHistory, sortHistory, suspensionText, type HistoryEntry } from '../src/core/history.ts';
+import { dayText, dueText, filterHistory, historyState, historySummary, mergeLoanHistory, sortHistory, suspensionText, type HistoryEntry } from '../src/core/history.ts';
 import type { MyLibraryStatus } from '../src/core/account.ts';
 import { MemoryStore, Repo } from '../web/src/storage.ts';
 
@@ -150,6 +150,16 @@ describe('정렬·필터', () => {
     expect(filterHistory(list, { state: 'returned' }, today).map((x) => x.id)).toEqual(['3']);
     expect(filterHistory(list, { q: '나 무' }, today).map((x) => x.id)).toEqual(['1']);
     expect(filterHistory(list, { q: '평촌' }, today).map((x) => x.id)).toEqual(['3']);
+  });
+});
+
+describe('이력 날짜', () => {
+  it('지난해 날짜는 연도까지, 올해와 앞으로의 날짜는 월/일만', () => {
+    expect(dayText('2026-12-28', '2027-01-02')).toBe('2026/12/28');
+    expect(dayText('2026-12-28', '2026-12-31')).toBe('12/28');
+    expect(dayText('2027-01-07', '2026-12-31')).toBe('1/7');
+    const e = { id: 'h', accountId: 'a', site: 'anyang' as const, title: '책', library: null, loanDate: null, dueDate: null, returnedAt: '2026-12-28', seenAt: '2026-12-20' };
+    expect(dueText(e, '2027-01-02')).toBe('2026/12/28 반납 확인');
   });
 });
 
