@@ -2585,8 +2585,8 @@ async function runWeeklyNow() {
     const input = weeklyInputFrom(repo, today(), base);
     const result = await runWeekly(input, (q) => api.availability(q));
     saveAutoRun(repo, result, { holdings: result.holdings });
-    recordApplied(appliedBooks(result, accounts(), input.pickupId, today()));
-    notifyRun(noticeForRun(result, accounts(), input.pickupId, today(), `auto:${result.week}:r:app`));
+    recordApplied(appliedBooks(result, accounts(), input.pickupId, today(), libInfo));
+    notifyRun(noticeForRun(result, accounts(), input.pickupId, today(), `auto:${result.week}:r:app`, libInfo));
     weeklyRunning = false;
     render();
     autorunResultSheet(result.ranAt);

@@ -16,6 +16,7 @@ import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES } from '../../src/core/quota.ts';
 import type { AppConfig } from './api.ts';
 import { nextLoginProblem, type LoginProblem } from '../../src/core/login-failure.ts';
+import type { LibInfoDoc } from '../../src/core/libinfo.ts';
 import { SessionExpired, flow, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
 import { anyangSummary, autoInterloanTarget, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
@@ -341,7 +342,7 @@ export function weeklyMissed(repo: Repo, day: string, weekday: number): boolean 
 }
 
 /** 실행 결과 → 성공 알림 한 건에 넣을 책들 (상호대차·무인예약) */
-export function appliedBooks(result: AutoRunResult, accounts: LibraryAccount[], pickupId: string, today: string): AppliedBook[] {
+export function appliedBooks(result: AutoRunResult, accounts: LibraryAccount[], pickupId: string, today: string, info?: LibInfoDoc | null): AppliedBook[] {
   const pickup = libraryById(pickupId);
   return result.rows
     .filter((r) => r.done === 'applied' || r.done === 'unmanned')
@@ -349,7 +350,8 @@ export function appliedBooks(result: AutoRunResult, accounts: LibraryAccount[], 
       const who = accounts.find((a) => a.id === r.accountId)?.nickname ?? '';
       if (r.done === 'unmanned') {
         const code = Object.entries(UNMANNED).find(([, v]) => libraryById(v.libraryId)?.name === r.libraryName)?.[0];
-        const load = unmannedLoadDay(new Date(result.ranAt), code ? UNMANNED[code]!.libraryId : null);
+        const at = code ? UNMANNED[code]!.libraryId : null;
+        const load = unmannedLoadDay(new Date(result.ranAt), at, at ? info?.libs[at] : undefined);
         return { title: r.title, who, from: null, to: `${code ? UNMANNED[code]!.short : (r.libraryName ?? '')} 무인예약 기기`, arrival: `${load.slice(5).replace('-', '/')} 17시부터 ${unmannedPickupUntil(load).slice(5).replace('-', '/')} 17시까지`, kind: 'unmanned' as const };
       }
       return { title: r.title, who, from: r.libraryName ?? null, to: pickup?.name ?? null, arrival: arrivalShort(today, pickup), kind: 'interloan' as const };
@@ -364,8 +366,8 @@ export function markRecheck(item: ReadingItem, holdings: LibraryHolding[] | unde
 }
 
 /** 실행 하나 → 결과 알림 한 건 (주간·다시 확인·앱에서 지금 신청 공용). 누르면 그 실행의 결과 화면 */
-export function noticeForRun(result: AutoRunResult, accounts: LibraryAccount[], pickupId: string, day: string, key: string): Notice {
-  return runNotice({ key, day, stamp: result.ranAt.slice(0, 16), rows: result.rows, applied: appliedBooks(result, accounts, pickupId, day), needLogin: result.needLogin, target: `autorun:${result.ranAt}` });
+export function noticeForRun(result: AutoRunResult, accounts: LibraryAccount[], pickupId: string, day: string, key: string, info?: LibInfoDoc | null): Notice {
+  return runNotice({ key, day, stamp: result.ranAt.slice(0, 16), rows: result.rows, applied: appliedBooks(result, accounts, pickupId, day, info), needLogin: result.needLogin, target: `autorun:${result.ranAt}` });
 }
 
 /** 실행이 끝까지 못 갔을 때 기록 (이번 주 실행으로 치지 않아 '지금 신청하기'가 남는다) */
