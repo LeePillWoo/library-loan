@@ -22,7 +22,7 @@ function openText(id: string, today: Date): string {
   const lib = libraryById(id);
   if (!lib) return '';
   if (isTemporarilyClosed(lib, today)) return '임시 휴관 중';
-  if (isRegularClosedDay(lib, today)) return '오늘 휴관';
+  if (closureOn(lib, undefined, toIsoDate(today))) return '오늘 휴관';
   return lib.hours ? `오늘 열어요 · ${lib.hours}` : '오늘 열어요';
 }
 
