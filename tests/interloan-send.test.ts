@@ -180,6 +180,24 @@ describe('상호대차 보내기', () => {
     expect(posts).toBe(1);
   });
 
+  it('모르는 문구가 오면 내역에서 확인하고, 없으면 신청 내역을 보라고만 한다 (또 보내지도, 도서관 신청 화면으로 넘기지도 않음)', async () => {
+    replies = ['<script>alert("수령 도서관으로 배송될 예정입니다.");</script>'];
+    const r = await run(account());
+    expect(r).toMatchObject({ ok: false, unclear: true, message: UNSURE_NOW });
+    expect(r.fallback).toBeFalsy();
+    expect(posts).toBe(1);
+    replies = ['<script>alert("수령 도서관으로 배송될 예정입니다.");</script>'];
+    interloanPage = list('가짜 책 1');
+    expect(await run(account())).toMatchObject({ ok: true });
+    expect(posts).toBe(2);
+  });
+
+  it('받을 도서관을 고르라는 거절은 도서관 신청 화면으로 넘긴다', async () => {
+    replies = ['<script>alert("받을 도서관을 선택해 주세요.");</script>'];
+    expect(await run(account())).toMatchObject({ ok: false, fallback: true });
+    expect(posts).toBe(1);
+  });
+
   it('의왕 계정으로는 안양 신청 화면을 열지도, 의왕에 다시 로그인하지도 않는다', async () => {
     const a = account('uiwang');
     expect(await lib.withSession(a, () => lib.prepareApply(a, 'interloan', copy, PICKUP))).toMatchObject({ ok: false, reason: expect.stringContaining('안양 계정') });
@@ -199,6 +217,22 @@ describe('신청 결과 읽기', () => {
   it('문구 없는 응답은 실패가 아니라 모름', () => {
     expect(parseApplyResult('')).toMatchObject({ ok: false, unclear: true });
     expect(parseApplyResult('<html><body>처리 화면</body></html>')).toMatchObject({ ok: false, unclear: true });
+  });
+  it.each(['상호대차 신청 내용이 저장소로 전달됩니다.', '수령 도서관으로 배송될 예정입니다.', '신청 결과를 확인해 주세요.'])('모르는 문구도 실패가 아니라 모름: %s', (m) => {
+    expect(said(m)).toMatchObject({ ok: false, unclear: true, message: m });
+    expect(parseApplyResult(JSON.stringify({ msg: m }))).toMatchObject({ ok: false, unclear: true });
+    expect(parseApplyResult(JSON.stringify({ result: 'S', msg: m }))).toMatchObject({ ok: false, unclear: true });
+    // 결과 값이 분명하면 그대로
+    expect(parseApplyResult(JSON.stringify({ result: 'N', msg: m })).unclear).toBeUndefined();
+    expect(parseApplyResult(JSON.stringify({ result: 'Y', msg: m })).ok).toBe(true);
+  });
+  it.each(['받을 도서관을 선택해 주세요.', '수령도서관을 선택하세요.', '유의사항에 동의해 주세요.', '1인 3권까지 신청 가능합니다.', '정회원만 신청 가능합니다.', '신청 대상 자료가 아닙니다.', '잘못된 접근입니다.', '이미 신청한 자료입니다.'])('분명한 거절은 그대로 실패: %s', (m) => {
+    expect(said(m).ok).toBe(false);
+    expect(said(m).unclear).toBeUndefined();
+    expect(parseApplyResult(m).unclear).toBeUndefined();
+  });
+  it('알림창 없이 화면만 왔으면 메뉴의 취소·제한 같은 글자를 거절로 읽지 않는다', () => {
+    expect(parseApplyResult('<html><a>로그아웃</a><a>상호대차 신청 취소</a><p>이용 제한 안내</p></html>')).toMatchObject({ ok: false, unclear: true });
   });
   it('도서관이 신청을 쉬는 때는 책·로그인 문제와 다른 말로', () => {
     expect(reasonOf('상호대차 신청 중지 기간입니다.')).toBe('paused');

@@ -9,7 +9,7 @@ vi.stubGlobal('navigator', { userAgent: 'test', onLine: true });
 
 const lib = await import('../web/src/library.ts');
 const { sendAnyangReserve } = await import('../web/src/anyang-reserve-client.ts');
-const { noticeForRun, runWeekly, saveAutoRun } = await import('../web/src/autorun.ts');
+const { holdUnsure, noticeForRun, runWeekly, saveAutoRun } = await import('../web/src/autorun.ts');
 const { MemoryStore, Repo } = await import('../web/src/storage.ts');
 const { RULES } = await import('../src/core/quota.ts');
 
@@ -116,6 +116,30 @@ describe('세션이 끊겼을 때', () => {
     expect(loginCalls).toBe(1);
     expect(lib.loginNeedsInput(a)).toBe(true);
     lib.allowAutoLogin(a.id);
+    await lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24'));
+    expect(loginCalls).toBe(2);
+  });
+
+  it('멈춘 이유는 다음 로그인이 다른 까닭으로 실패해도 남는다', async () => {
+    const a = account();
+    logins = [{ ok: false, reason: 'alert', message: '아이디 또는 비밀번호가 일치하지 않습니다.', submitted: true }, { ok: false, reason: 'timeout', submitted: true }];
+    await caught(lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24')));
+    // 사람이 로그인을 눌렀는데 시간이 초과됨
+    await lib.autoLogin(a.id);
+    expect(lib.loginStopOf(a)).toMatchObject({ kind: 'password', rule: 3 });
+    await caught(lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24')));
+    expect(loginCalls).toBe(2);
+    // 로그인이 되면 이유도 횟수도 지운다
+    await lib.autoLogin(a.id);
+    expect(lib.loginStopOf(a)).toBeNull();
+  });
+
+  it('예전 규칙으로 적힌 이유는 남아 있어도 전처럼 다시 해 본다', async () => {
+    const a = account();
+    mem.set('ll:v1:login-stops', JSON.stringify({ [a.id]: { rejects: 1, problem: { kind: 'password', at: '2026-12-01T00:00:00Z', rule: 2 } } }));
+    logins = [{ ok: false, reason: 'timeout', submitted: true }];
+    await lib.autoLogin(a.id);
+    expect(lib.loginStopOf(a)).toBeNull();
     await lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24'));
     expect(loginCalls).toBe(2);
   });
@@ -231,6 +255,31 @@ describe('신청은 한 번만', () => {
     expect(noticeForRun(r, [a], PICKUP, '2026-12-22', 'k').text).toContain('신청됐는지');
     await runWeekly(applyInput(a, repo), availability);
     expect(posts).toHaveLength(2);
+  });
+
+  it('자동 신청: 모르는 문구면 실패가 아니라 확인 필요로 남기고 또 보내지 않는다', async () => {
+    const a = account();
+    const repo = store(a);
+    alive = true;
+    postReply = () => ({ status: 200, body: JSON.stringify({ msg: '담당자에게 전달됩니다.' }) });
+    const r = await runWeekly(applyInput(a, repo), availability);
+    expect(posts).toHaveLength(2);
+    expect(r.rows.every((x) => x.unsure && x.note.includes('신청됐는지'))).toBe(true);
+    saveAutoRun(repo, r);
+    expect(repo.applyLog().every((l) => !l.ok && l.unsure)).toBe(true);
+    await runWeekly(applyInput(a, repo), availability);
+    expect(posts).toHaveLength(2);
+  });
+
+  it('손으로 신청한 결과를 모르면 자동 신청이 이어서 보내지 않는다', async () => {
+    const a = account();
+    const repo = store(a);
+    alive = true;
+    postReply = () => ({ status: 200, body: JSON.stringify({ result: true, msg: '신청이 완료되었습니다.' }) });
+    holdUnsure(repo, { title: repo.readingList()[0]!.title, isbn13: null });
+    const r = await runWeekly(applyInput(a, repo), availability);
+    expect(posts).toHaveLength(1);
+    expect(r.rows[0]!.note).toContain('또 보내지 않았어요');
   });
 
   describe('결과를 모르는 신청이 있을 때', () => {

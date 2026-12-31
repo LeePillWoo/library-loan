@@ -26,7 +26,7 @@ export interface AyReserveDeps {
   closeSheet: () => void;
   sheetOpen: () => boolean;
   applyLog: () => ApplyLogEntry[];
-  addApplyLog: (e: ApplyLogEntry & { id: string; accountName: string; libraryName: string; pickupName: string | null; message: string; test: boolean }) => void;
+  addApplyLog: (e: ApplyLogEntry & { id: string; accountName: string; libraryName: string; pickupName: string | null; message: string; test: boolean; unsure?: boolean }) => void;
   notifyApplied: (items: AppliedBook[]) => void;
   refreshAccount: (id: string) => void;
   setSessionState: (id: string, s: 'ok' | 'expired', e?: SessionExpired) => void;
@@ -86,16 +86,16 @@ function render() {
   if (s.result) {
     const r = s.result;
     d.openSheet(
-      `<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? '대출예약 됐어요' : '대출예약이 안 됐어요'}</h2></div></div>
+      `<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? '대출예약 됐어요' : r.why === 'unsure' ? '대출예약 결과를 확인하지 못했어요' : '대출예약이 안 됐어요'}</h2></div></div>
       <p><b>${esc(s.book.title)}</b></p>
       <p class="${r.ok ? 'note' : 'warn-line'}">도서관 안내: ${esc(r.message)}</p>
       ${
         r.ok
           ? `<p class="note">책이 돌아오면 도서관이 문자로 알려 줘요. ${esc(name)}에서 정해진 날까지 빌려요.</p>
              <p class="meta">내 서재의 ${esc(acc.nickname)} 예약 목록에서 볼 수 있고, 도착하면 앱도 찾아갈 기한과 함께 알려 드려요</p>`
-          : `${r.help ? `<p class="note">${esc(r.help)}</p>` : ''}<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>`
+          : `${r.help ? `<p class="note">${esc(r.help)}</p>` : ''}${r.why === 'unsure' ? '' : '<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>'}`
       }
-      <div class="sheet-actions">${r.ok ? '<a class="btn" href="#records" data-sheet="close">내 서재 보기</a>' : '<button class="btn" data-ay-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`,
+      <div class="sheet-actions">${r.ok || r.why === 'unsure' ? '<a class="btn" href="#records" data-sheet="close">내 서재 보기</a>' : '<button class="btn" data-ay-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`,
       { center: true },
     );
     document.querySelector<HTMLElement>('#sheet [data-ay-act="site"]')?.addEventListener('click', () => {
@@ -192,6 +192,7 @@ async function send() {
     pickupName: null,
     message: r.message,
     test: false,
+    ...(r.why === 'unsure' && { unsure: true }),
   });
   if (r.ok) {
     d.notifyApplied([{ title: s.book.title, who: acc.nickname, from: null, to: name, arrival: null, kind: 'reservation' }]);

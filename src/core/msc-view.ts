@@ -17,6 +17,7 @@ export interface MscBook {
   author: string | null;
   cover: string | null;
   classDate: string | null;
+  /** 신청 전이면 신청할 날, 신청했으면 실제로 신청한 날 (직접 빌렸거나 모르면 null) */
   applyDate: string | null;
   stage: BookStage;
   /** 신청일이 지났는데 신청 전 */
@@ -73,7 +74,7 @@ export function mscWeeks(items: ReadingItem[], gaps: AcademyGap[], src: StageSou
         author: b.item.authors?.length ? b.item.authors.join(', ') : null,
         cover: b.item.cover ?? null,
         classDate: b.classDate,
-        applyDate: b.applyDate,
+        applyDate: b.stage.stage === 'before' ? b.applyDate : (b.stage.requestedAt ?? null),
         stage: b.stage.stage,
         late: b.late,
         stageText: b.late ? '신청 늦음' : STAGE_LABEL[b.stage.stage],
@@ -115,7 +116,7 @@ export function mscText(weeks: MscWeek[]): string {
   const out = [`MSC 커리큘럼 ${mscRange(weeks)}`.trim()];
   for (const w of weeks) {
     const lines = [
-      ...w.books.map((b) => `${mdw(b.classDate ?? w.saturday)} ${b.title} – ${[b.applyDate ? `신청일 ${md(b.applyDate)}` : '신청일 미정', b.stageText, b.place].filter(Boolean).join(' · ')}`),
+      ...w.books.map((b) => `${mdw(b.classDate ?? w.saturday)} ${b.title} – ${[b.applyDate ? `신청일 ${md(b.applyDate)}` : b.stage === 'before' ? '신청일 미정' : null, b.stageText, b.place].filter(Boolean).join(' · ')}`),
       ...w.gaps.map((g) => `${mdw(g.classDate)} 책 없음 – ${g.reason}`),
     ];
     if (lines.length) out.push(lines.join('\n'));

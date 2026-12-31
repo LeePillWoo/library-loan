@@ -20,7 +20,7 @@ import type { BookCandidate, CopyRef, HoldingState, Library, LibraryHolding } fr
 import { LINKS, anyangSearchUrl, appIntentUrl, bookShareUrl, parseBookLink } from '../../src/core/urls.ts';
 import { appliedNotice, dedupe, noticePayload, type AppliedBook, type Notice, type WatchItem } from '../../src/core/notify.ts';
 import { loanRule, recheckLine } from '../../src/core/loanrule.ts';
-import { appliedBooks, noticeForRun, runWeekly, saveAutoRun, saveFailedRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
+import { appliedBooks, holdUnsure, noticeForRun, runWeekly, saveAutoRun, saveFailedRun, weeklyInputFrom, weeklyMissed, type AutoRunResult } from './autorun.ts';
 import { ANYANG_MYPAGE, interloanPopupUrl, maskValue } from '../../src/sources/anyang-mypage.ts';
 import { UNMANNED, UNMANNED_RULES, UW_PAGES, UW_RESERVE_RULES, manageCodeOf, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil, unmannedState } from '../../src/sources/uiwang-loan.ts';
 import { Api, type AppConfig, type Availability } from './api.ts';
@@ -1224,7 +1224,10 @@ function ayDeps(): AyReserveDeps {
     closeSheet,
     sheetOpen: () => $('#sheet').hasAttribute('open'),
     applyLog: () => repo.applyLog().filter((e) => !e.test),
-    addApplyLog: (e) => repo.addApplyLog(e),
+    addApplyLog: (e) => {
+      repo.addApplyLog(e);
+      if (e.unsure) holdUnsure(repo, e);
+    },
     notifyApplied,
     refreshAccount: (id) => void refreshAccount(id, true),
     setSessionState: (id, s, e) => (s === 'expired' && e ? markExpired(id, e) : void repo.updateAccount(id, { sessionState: s })),
@@ -1259,7 +1262,7 @@ interface UwState {
   libraryId: string;
   accountId: string | null;
   busy: boolean;
-  result: { ok: boolean; message: string; popupUrl: string | null } | null;
+  result: { ok: boolean; message: string; popupUrl: string | null; /** 보냈는데 됐는지 모름 */ unsure?: boolean } | null;
 }
 let uwState: UwState | null = null;
 const uwAccounts = () => accounts().filter((a) => siteOf(a) === 'uiwang');
@@ -1306,11 +1309,11 @@ function renderUwSheet() {
       st.kind === 'unmanned'
         ? `${md(load)} 17시에 기기에 넣으면 알림톡이 와요. ${m?.machine ?? '기기'}에서 회원증을 대고 비밀번호 4자리를 넣어 빌려요. ${md(unmannedPickupUntil(load))} 17시까지 보관해요`
         : '책이 돌아와 도착 문자가 오면 3일(개관일) 안에 빌려요';
-    openSheet(`<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? `${kindWord} 신청됐어요` : `${kindWord}이 안 됐어요`}</h2></div></div>
+    openSheet(`<div class="sheet-head">${mascot(r.ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(acc.nickname)} · ${esc(name)}</p><h2>${r.ok ? `${kindWord} 신청됐어요` : r.unsure ? `${kindWord} 결과를 확인하지 못했어요` : `${kindWord}이 안 됐어요`}</h2></div></div>
       <p><b>${esc(book.title)}</b></p>
       <p class="${r.ok ? 'note' : 'warn-line'}">${esc(r.message)}</p>
-      ${r.ok ? `<p class="note">${esc(guide)}</p><p class="meta">내 서재의 ${esc(acc.nickname)} 계정에서 진행 상황을 볼 수 있어요</p>` : '<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>'}
-      <div class="sheet-actions">${r.ok ? '' : '<button class="btn" data-uw-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`, { center: true });
+      ${r.ok ? `<p class="note">${esc(guide)}</p><p class="meta">내 서재의 ${esc(acc.nickname)} 계정에서 진행 상황을 볼 수 있어요</p>` : r.unsure ? '' : '<p class="meta">홈페이지 화면을 앱 안에서 열면 로그인한 채로 직접 할 수 있어요</p>'}
+      <div class="sheet-actions">${r.ok || r.unsure ? '' : '<button class="btn" data-uw-act="site">홈페이지에서 하기</button>'}<button class="btn primary" data-sheet="close">확인</button></div>`, { center: true });
     $('#sheet').querySelector<HTMLElement>('[data-uw-act="site"]')?.addEventListener('click', () => {
       closeSheet();
       void openInApp(acc, r.popupUrl ?? a.links.uiwangSearch ?? UW_PAGES.search).catch((e) => toast(`화면을 열지 못했어요: ${(e as Error).message}`));
@@ -1383,8 +1386,11 @@ async function sendUw() {
       const r = await sendUwPlan(acc, plan);
       if (r.loginRequired) throw new SessionExpired();
       // 됐는지 모름: 또 누르기 전에 내 서재에서 볼 수 있게 새로 읽는다
-      if (r.unclear) void refreshAccount(acc.id, true);
-      st.result = { ok: r.ok, message: r.message, popupUrl };
+      if (r.unclear) {
+        holdUnsure(repo, book);
+        void refreshAccount(acc.id, true);
+      }
+      st.result = { ok: r.ok, message: r.message, popupUrl, unsure: r.unclear };
     }
     repo.updateAccount(acc.id, { sessionState: 'ok' });
   } catch (e) {
@@ -1407,6 +1413,7 @@ async function sendUw() {
     pickupName: st.kind === 'unmanned' ? (m?.machine ?? null) : null,
     message: st.result!.message,
     test: false,
+    ...(st.result!.unsure && { unsure: true }),
   });
   if (st.result!.ok) {
     const load = unmannedLoadDay(new Date());
@@ -1600,6 +1607,7 @@ async function sendApply() {
         if (r.unclear) {
           // 됐는지 모름: 실패라고 하지 않고, 또 누르기 전에 신청 내역을 보게 한다
           c.error = UNSURE_NOW;
+          holdUnsure(repo, book);
           c.prep = null;
           c.busy = false;
           renderConfirm();
@@ -3086,7 +3094,7 @@ function applyLogHtml(): string {
     <ul class="lib-list">${log
       .map(
         (e) => `<li class="lib-row"><span class="lib-name">${esc(e.title)}</span>
-        <span class="lib-state ${e.test ? 'none' : e.ok ? 'ok' : 'late'}">${e.test ? '시험' : e.ok ? '신청됨' : '실패'}</span>
+        <span class="lib-state ${e.test ? 'none' : e.ok ? 'ok' : 'late'}">${e.test ? '시험' : e.ok ? '신청됨' : e.unsure ? '확인 필요' : '실패'}</span>
         <span class="lib-sub">${avatar(e.accountId,e.accountName)}${esc(e.accountName)} · ${e.kind === 'interloan' ? `${esc(e.libraryName)} → ${esc(e.pickupName ?? '')}` : e.kind === 'unmanned' ? `${esc(e.libraryName)} 무인예약` : `${esc(e.libraryName)} 예약`} · ${dayText(localDay(e.at), today())}${e.test ? '' : ` · ${esc(e.message)}`}</span></li>`,
       )
       .join('')}</ul></section>`;
@@ -3439,7 +3447,7 @@ function renderSettings(view: HTMLElement) {
       <label class="field"><span>수업 몇 주 전에 신청할까요</span><select name="leadWeeks">${[1, 2, 3, 4]
         .map((w) => `<option value="${w}" ${w === (s.leadWeeks || 2) ? 'selected' : ''}>${w}주 전</option>`)
         .join('')}</select></label>
-      <p class="meta">수업일(토)이 있는 책은 그 주보다 ${s.leadWeeks || 2}주 앞선 ${esc(weekdayName(routineWeekday()))}요일에 신청해요 (예: 1/23 수업 → ${esc(leadExample())} 신청)</p>
+      <p class="meta">수업일(토)이 있는 책은 그 주보다 ${s.leadWeeks || 2}주 앞선 ${esc(weekdayName(routineWeekday()))}요일에 신청해요 (예: 1/23 수업 → ${esc(leadExample())} 신청). '몇 주 전'은 새로 넣는 책부터 적용되고, 이미 넣은 책은 정해 둔 주에 신청해요</p>
       <label class="field"><span>집 주소·메모 (이 폰에만 저장)</span><input name="homeMemo" value="${esc(s.homeMemo)}" placeholder="가까운 도서관 고를 때 참고" /></label>
       <label class="field"><span>서버 주소</span><input name="apiBase" value="${esc(s.apiBase)}" placeholder="${isNative() ? esc((window as { LIBRARY_LOAN_API?: string }).LIBRARY_LOAN_API ?? '') : '비우면 이 웹앱과 같은 주소'}" inputmode="url" /></label>
       <button class="btn primary">저장</button>

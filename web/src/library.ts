@@ -588,7 +588,9 @@ function noteLoginResult(accountId: string, site: Site, r: { ok: boolean; reason
     kind = 'password';
   }
   if (!kind) {
-    if (rejects) setLoginStop(accountId, { rejects });
+    // 횟수만 고친다: 먼저 적힌 멈춘 이유를 지우면 비밀번호가 틀린 계정이 다시 자동 로그인을 시도한다
+    const old = loginStops()[accountId]?.problem;
+    if (rejects) setLoginStop(accountId, { rejects, ...(old && { problem: old }) });
     return null;
   }
   const url = r.reason === 'password_change' ? passwordChangePage(site, r.message) : kind === 'password_change' ? passwordChangePage(site) : null;
@@ -1028,9 +1030,9 @@ async function submitApplyNow(account: LibraryAccount, plan: ApplyPlan): Promise
     return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false, unclear: r.status >= 500 };
   }
   const res = parseApplyResult(r.body);
-  const fallback = !res.ok && plan.kind === 'interloan' && /수령|받을\s*도서관/.test(res.message);
+  const fallback = !res.ok && !res.unclear && plan.kind === 'interloan' && /수령|받을\s*도서관/.test(res.message);
   flow('신청 보냄', `HTTP ${r.status} · ${res.ok ? '됨' : res.loginRequired ? '로그인 안내' : res.unclear ? '모름' : fallback ? '받을 도서관 거절' : '거절'} · ${r.body.length}자 · ${res.message}`);
-  debugDecision(res.ok ? '신청 성공으로 판단' : fallback ? '수령처 거절 → 홈페이지 화면으로' : `실패로 판단: ${res.message}`);
+  debugDecision(res.ok ? '신청 성공으로 판단' : fallback ? '수령처 거절 → 홈페이지 화면으로' : res.unclear ? '신청 결과를 모름 → 신청 내역으로 확인' : `실패로 판단: ${res.message}`);
   return { ...res, fallback };
 }
 

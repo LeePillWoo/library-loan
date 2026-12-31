@@ -7,7 +7,7 @@ import { otherVolume, sameTitle } from '../../src/core/same-book.ts';
 import type { ApplyResult, InterloanItem } from '../../src/sources/anyang-mypage.ts';
 import { SessionExpired, flow, readInterloans, submitApply, submitUw, withSession, type ApplyPlan, type PrepareResult, type UwPlan } from './library.ts';
 
-export const UNSURE_NOW = '보낸 뒤 도서관 응답을 못 받았어요. 내 서재에서 신청됐는지 봐 주세요';
+export const UNSURE_NOW = '신청됐는지 확인하지 못했어요. 다시 신청하기 전에 내 서재에서 신청 내역을 봐 주세요';
 export const EXPIRED_AT_SEND = '신청을 보내는 사이에 로그인이 풀렸어요';
 const FOUND = '신청 내역에서 신청된 것을 확인했어요';
 

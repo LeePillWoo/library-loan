@@ -195,6 +195,8 @@ export interface ApplyLog extends ApplyLogEntry {
   pickupName: string | null;
   message: string;
   test: boolean;
+  /** 보냈는데 됐는지 모름 (ok 는 false, 화면엔 '확인 필요') */
+  unsure?: boolean;
 }
 
 export class Repo {

@@ -109,6 +109,9 @@ describe('예약 결과', () => {
       expect(reserveFailHelp(r.why, 2)).toContain('예약 목록을 먼저 확인');
     }
     expect(classifyReserve('무슨 말인지 모름', false)).toBe('unknown');
+    expect(parseReserveResult('{"msg":"담당자에게 전달됩니다."}')).toMatchObject({ ok: false, why: 'unsure' });
+    expect(parseReserveResult('{"msg":"대출가능한 자료입니다."}').why).toBe('available');
+    expect(parseReserveResult('{"msg":"예약은 2권까지 가능합니다."}').why).toBe('limit');
   });
   it('로그인 풀림 → 다시 로그인 대상', () => {
     expect(parseReserveResult(fx('anyang-login-required.html'))).toMatchObject({ ok: false, why: 'login', loginRequired: true });

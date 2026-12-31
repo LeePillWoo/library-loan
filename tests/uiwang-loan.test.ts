@@ -115,6 +115,16 @@ describe('신청 결과', () => {
     expect(parseUwResult('<html><a>로그아웃</a><p>도서관 첫 화면</p></html>')).toMatchObject({ ok: false, unclear: true });
     expect(parseUwResult('{"msg":"이미 예약한 자료입니다."}').unclear).toBeUndefined();
   });
+  it('모르는 문구도 모름, 분명한 거절은 실패', () => {
+    const m = '담당자에게 전달됩니다.';
+    expect(parseUwResult(JSON.stringify({ msg: m }))).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult(`<script>alert('${m}');</script>`)).toMatchObject({ ok: false, unclear: true });
+    expect(parseUwResult(JSON.stringify({ msg: m, success: false })).unclear).toBeUndefined();
+    for (const no of ['유의사항에 동의해 주세요.', '1인 3권까지 신청 가능합니다.', '의왕시민만 이용 가능합니다.', '무인예약 중지 기간입니다.']) {
+      expect(parseUwResult(JSON.stringify({ msg: no })).ok).toBe(false);
+      expect(parseUwResult(JSON.stringify({ msg: no })).unclear).toBeUndefined();
+    }
+  });
 });
 
 describe('무인예약 단계·날짜', () => {

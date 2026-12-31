@@ -24,7 +24,7 @@ import { isContinueNote, isSecondCopy, secondCopyInfo } from '../../src/core/two
 import type { AppliedBook, Notice } from '../../src/core/notify.ts';
 import { runNotice, type RunReason } from '../../src/core/run-notice.ts';
 import { arrivalShort } from '../../src/core/arrival.ts';
-import { applyIssue, SIMILAR_TEXT } from '../../src/core/same-book.ts';
+import { applyIssue, sameTitle, SIMILAR_TEXT } from '../../src/core/same-book.ts';
 import { newId, type Repo } from './storage.ts';
 import { EXPIRED_AT_SEND, UNSURE_NOW, sendInterloan, sendUwPlan } from './apply-once.ts';
 import { ensurePairs } from './academy-weeks.ts';
@@ -46,6 +46,12 @@ export interface AutoRunInput {
 
 /** 같은 책 표시 열쇠: 읽을 목록 항목 + 제목 (둘째 주 분은 다른 항목이라 따로) */
 export const sendingKey = (r: { itemId: string; title: string }) => `${r.itemId}|${titleKey(r.title)}`;
+
+/** 손으로 신청했는데 됐는지 모르는 책: 읽을 목록에 있으면 자동 신청이 이어서 또 보내지 않게 표시한다 */
+export function holdUnsure(repo: Repo, book: { title: string; isbn13?: string | null }) {
+  for (const i of repo.readingList())
+    if (!i.done && ((book.isbn13 && i.isbn13 === book.isbn13) || sameTitle(i.title, book.title))) repo.markSending(sendingKey({ itemId: i.id, title: i.title }));
+}
 const UNSURE_BEFORE = '지난번에 보낸 신청의 결과를 확인하지 못해 또 보내지 않았어요. 내 서재에서 신청됐는지 봐 주세요';
 
 export type AutoDone = 'applied' | 'reserved' | 'unmanned' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped';
@@ -226,7 +232,7 @@ export async function runWeekly(
         result.rows.push({
           ...base,
           done: r.ok ? (kind === 'interloan' ? 'applied' : 'reserved') : 'failed',
-          note: r.fallback ? `앱에서 마무리해 주세요 (${r.message})` : r.message,
+          note: r.unclear ? UNSURE_NOW : r.fallback ? `앱에서 마무리해 주세요 (${r.message})` : r.message,
           accountId: acc.id,
           libraryName: name(a.libraryId),
           sent,
@@ -404,6 +410,7 @@ export function saveAutoRun(repo: Repo, result: AutoRunResult, opt: { moveItems?
         pickupName: null,
         message: `자동 신청: ${row.note}`,
         test: result.test,
+        ...(row.unsure && { unsure: true }),
       });
     }
     const it = reading.find((i) => i.id === row.itemId);

@@ -10,6 +10,7 @@
 import { dotDate, text } from './html.ts';
 import { UIWANG_RULES } from '../core/quota.ts';
 import { buildAction, type ActionKind, type BuiltAction } from './anyang-actions.ts';
+import { isRefusal, resultFlag } from './anyang-mypage.ts';
 
 export const UW_HOST = 'https://www.uwlib.or.kr';
 
@@ -271,10 +272,12 @@ export function popupBlock(html: string): string | null {
 export function parseUwResult(body: string): { ok: boolean; message: string; loginRequired: boolean; unclear?: boolean } {
   let msg = '';
   let told = true;
+  let flag: boolean | null = null;
   try {
     const j = JSON.parse(body) as { msg?: string; message?: string; result?: string | boolean; success?: boolean };
     msg = String(j.msg ?? j.message ?? '');
     if (typeof j.success === 'boolean' && !msg) return { ok: j.success, message: j.success ? '신청됐어요' : '신청이 안 됐어요', loginRequired: false };
+    flag = resultFlag(j.result ?? j.success);
   } catch {
     const said = [...body.matchAll(/alert\(\s*["']([^"']{2,200})["']\s*\)/g)].map((m) => m[1]!.replace(/\\n/g, ' ')).join(' / ');
     msg = said || text(body).slice(0, 200);
@@ -291,8 +294,8 @@ export function parseUwResult(body: string): { ok: boolean; message: string; log
     })
     .find(Boolean);
   const ok = first === 'good';
-  // 문구 없이 화면만 왔으면 됐는지 알 수 없다 → 실패라고 하지 않는다
-  const unclear = !ok && !loginRequired && (!told || !msg);
+  // 문구 없이 화면만 왔거나 모르는 문구면 됐는지 알 수 없다 → 실패라고 하지 않는다
+  const unclear = !ok && !loginRequired && flag !== false && (!told || (!first && !isRefusal(msg)));
   return { ok, message: msg || '도서관이 아무 말도 하지 않았어요', loginRequired, ...(unclear && { unclear }) };
 }
 

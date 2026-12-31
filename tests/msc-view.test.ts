@@ -31,7 +31,7 @@ describe('MSC 탭 책 카드', () => {
 
   it('칩: 수업일 · 신청일 · 상태, 받는 곳', () => {
     const b = weeks[0]!.books[0]!;
-    expect(mscChips(b)).toEqual(['수업 12/19(토)', '신청 12/1', '신청됨']);
+    expect(mscChips(b)).toEqual(['수업 12/19(토)', '신청 12/15', '신청됨']);
     expect(b.place).toBe('받는 곳 귀인동(꿈드림)작은도서관');
     expect(mscChips(weeks[2]!.books[0]!)).toEqual(['수업 1/2(토)', '신청 12/15', '신청 늦음']);
     expect(mscPlace('없는 책', src.accounts)).toBeNull();
@@ -41,7 +41,7 @@ describe('MSC 탭 책 카드', () => {
     expect(mscText(weeks)).toBe(
       [
         'MSC 커리큘럼 12/19 ~ 1/2',
-        '12/19(토) Frog and Toad – 신청일 12/1 · 신청됨 · 받는 곳 귀인동(꿈드림)작은도서관',
+        '12/19(토) Frog and Toad – 신청일 12/15 · 신청됨 · 받는 곳 귀인동(꿈드림)작은도서관',
         '12/26(토) 책 없음 – 이번 주는 테스트 주간이라 책이 없어요',
         '1/2(토) Magic Tree House 1 – 신청일 12/15 · 신청 늦음',
       ].join('\n\n'),
@@ -53,8 +53,18 @@ describe('MSC 탭 책 카드', () => {
     expect(doc.title).toBe('MSC 커리큘럼 · 12/19 ~ 1/2 (확인한 날 12/17)');
     expect(doc.groups.map((g) => g.label)).toEqual(['12/19(토) 수업', '12/26(토) 수업', '1/2(토) 수업']);
     expect(doc.groups[1]!.notes).toEqual(['책 없음 · 이번 주는 테스트 주간이라 책이 없어요']);
-    expect(doc.groups[0]!.cards[0]).toMatchObject({ title: 'Frog and Toad', author: 'Arnold Lobel', chips: ['수업 12/19(토)', '신청 12/1', '신청됨'] });
+    expect(doc.groups[0]!.cards[0]).toMatchObject({ title: 'Frog and Toad', author: 'Arnold Lobel', chips: ['수업 12/19(토)', '신청 12/15', '신청됨'] });
     expect(JSON.stringify(doc) + mscText(weeks)).not.toMatch(/엄마|s1/);
+  });
+
+  it('이미 신청한 책은 실제로 신청한 날, 신청하지 않고 직접 빌린 책은 신청일 없이', () => {
+    const loan = { title: 'Frog and Toad', library: '석수도서관', loanDate: '2026-12-16', dueDate: '2026-12-30', overdueDays: 0, status: null };
+    const text = (log: StageSources['applyLog']) =>
+      mscText(mscWeeks([items[0]!], [], { ...src, accounts: [{ ...src.accounts[0]!, status: { ...src.accounts[0]!.status!, interloans: [], loans: [loan] } }], applyLog: log }, today, { applyWeekday: 2, leadWeeks: 2 }));
+    const log = (at: string) => ({ accountId: 'a1', title: 'Frog and Toad', at, ok: true, kind: 'interloan' as const });
+    expect(text([log('2026-12-10T03:00:00Z')])).toContain('Frog and Toad – 신청일 12/10 · 대출중 · 빌린 곳 석수도서관');
+    // 신청한 적이 없거나 반년 전 신청뿐이면 계획한 날을 신청일이라고 하지 않는다
+    for (const l of [[], [log('2026-06-10T03:00:00Z')]]) expect(text(l)).toContain('Frog and Toad – 대출중 · 빌린 곳');
   });
 
   it('책이 없으면 빈 목록', () => {
