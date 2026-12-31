@@ -68,6 +68,14 @@ final class LoginSession {
     /** 의왕: 로그인 뒤 넘어간 비밀번호 변경 화면, 거절인지 모르는 알림 (내 서재 확인이 안 될 때 이유로 쓴다) */
     @Nullable private String pwPage = null;
     @Nullable private String uwNotice = null;
+    /** 안양: 통합로그인이 아이디·비밀번호를 받아 줌. 이 뒤의 실패는 비밀번호 문제가 아니다 */
+    private boolean accepted = false;
+    /** 화면이 새로 열리기 시작한 횟수와, 마지막으로 우리가 손댄(입력·확인) 때의 횟수. 같은 화면의 '다 열림'이 두 번 와도 헷갈리지 않게 */
+    private int moves = 0;
+    private int movesAtAction = 0;
+    /** 안양: 지나간 화면이 돌려준 서버 오류 (없으면 0) */
+    private int serverError = 0;
+    private long startedAt = 0;
 
     /** 비밀번호 바꾸라는 안내 문구 (틀림이 아니라 정기 변경) */
     static final Pattern PW_CHANGE_TEXT = Pattern.compile("비밀번호.{0,30}(변경.{0,12}(필요|하셔야|해\\s*주|바랍|권장|안내|하시기|하세요|대상)|경과|지났|만료)|\\d+\\s*(개월|일)\\s*(이상|동안|이)?.{0,20}(변경|경과)");
@@ -123,6 +131,7 @@ final class LoginSession {
             return;
         }
         running = this;
+        startedAt = android.os.SystemClock.elapsedRealtime();
         uiwang = startUrl.startsWith(UW_HOST);
         // 저장된 정보가 없으면 '통합로그인 세션만으로' 다시 들어가 본다 (비밀번호 화면이 나오면 실패)
         Vault.ReadResult credentials = Vault.read(ctx, credKey(accountId));
@@ -180,16 +189,21 @@ final class LoginSession {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 // 의왕 서버는 이동할 주소를 http:// 로 준다. 막으면 로그인하고도 화면이 멈추므로 같은 주소를 https 로 연다
-                String secure = uiwang && request.isForMainFrame() ? uiwangHttps(request.getUrl().toString()) : null;
+                String to = request.getUrl().toString();
+                String secure = !request.isForMainFrame() ? null : uiwang ? uiwangHttps(to) : anyangHttps(to);
+                if (request.isForMainFrame()) moves++;
                 if (secure != null) {
                     view.loadUrl(secure);
                     return true;
                 }
-                return !allowed(request.getUrl());
+                boolean block = !allowed(request.getUrl());
+                if (block && !uiwang && request.isForMainFrame()) note("막은 주소");
+                return block;
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                moves++;
                 if (uiwang && url != null && url.startsWith(UW_HOST) && "memberLoginProc.do".equals(Uri.parse(url).getLastPathSegment())) {
                     procSeen = true;
                     step("처리 시작");
@@ -205,6 +219,18 @@ final class LoginSession {
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
                 if (uiwang && request.isForMainFrame()) finish(false, "site_error", "HTTP " + response.getStatusCode());
+                // 안양은 여러 서버를 거친다: 적어 두고, 끝내 로그인이 안 되면 그 이유로 말한다
+                else if (request.isForMainFrame() && response.getStatusCode() >= 500) {
+                    serverError = response.getStatusCode();
+                    note("HTTP " + serverError);
+                }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                // 메모리 부족 등으로 화면 엔진이 죽음. 그대로 두면 앱까지 꺼진다
+                finish(false, "webview_gone", null);
+                return true;
             }
 
             @Override
@@ -213,7 +239,16 @@ final class LoginSession {
                 if (uiwang && !url.equals(view.getUrl())) return;
                 if (!uiwang) note(url);
                 if ((attempts > 0 || procSeen) && isPwChangeUrl(url)) {
-                    if (uiwang && !verifying) {
+                    if (!uiwang) {
+                        if (verifying && moves <= movesAtAction) return;
+                        pwPage = pageAddress(url);
+                        // 비밀번호는 맞았음: 바꾸라고 권하는 화면일 뿐일 수 있다 → 내 서재가 열리면 그대로 쓴다
+                        if (accepted && !verifying) {
+                            pwNotice = "비밀번호 변경 화면";
+                            verifyAnyang();
+                            return;
+                        }
+                    } else if (!verifying) {
                         // 의왕은 로그인이 된 채로 변경을 권하는 화면일 수 있다 → 내 서재가 열리면 성공 + 안내만
                         pwNotice = "비밀번호 변경 화면";
                         pwPage = pageAddress(url);
@@ -228,31 +263,7 @@ final class LoginSession {
                     onUiwangPage(view, url);
                     return;
                 }
-                if (url.startsWith(LIB_HOST + "intro/memberLogin.do")) {
-                    // 도서관 로그인 안내 화면 → 안양시 통합 로그인으로 넘어가는 버튼과 같은 동작
-                    if (!ssoStarted) {
-                        ssoStarted = true;
-                        view.evaluateJavascript("(function(){if(typeof fnLoginProc==='function'){fnLoginProc();return 'ok';}return 'nofn';})()", r -> {
-                            if (r != null && !r.contains("ok")) finish(false, "structure", "memberLogin");
-                        });
-                    } else if (attempts > 0) {
-                        finish(false, "login_failed", "경로 " + String.join(">", trail));
-                    }
-                } else if (url.startsWith(LIB_HOST) && (url.contains("/mypage/myInfo.do") || attempts > 0)) {
-                    // 로그인 뒤 도서관으로 돌아옴. 화면에 로그아웃 표시가 있을 때만 성공으로 본다
-                    // (앱도 내 서재를 읽어 한 번 더 확인한다)
-                    checkLoggedIn(view);
-                } else if (url.startsWith(SSO_LOGIN_VIEW)) {
-                    if (loginId == null) {
-                        finish(false, "need_password", null);
-                    } else if (attempts == 0) {
-                        attempts++;
-                        fill(view);
-                    } else {
-                        // 통합로그인 화면이 다시 뜸: 비밀번호 틀림·보안문자·변경 안내를 화면 문구로 찾는다
-                        afterLoginPage(view);
-                    }
-                }
+                onAnyangPage(view, url);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -261,6 +272,10 @@ final class LoginSession {
                 result.confirm();
                 if (uiwang && verifying && message != null && message.contains("로그인 후")) {
                     uiwangNotLoggedIn();
+                    return true;
+                }
+                if (!uiwang && verifying) {
+                    if (message != null && message.contains("로그인 후")) anyangNotLoggedIn();
                     return true;
                 }
                 if (attempts == 0 && !procSeen) return true;
@@ -274,6 +289,12 @@ final class LoginSession {
                     step("안내");
                     uwNotice = message;
                     verifySoon();
+                    return true;
+                }
+                if (!uiwang && accepted) {
+                    // 비밀번호는 이미 받아 줬다 → 거절이 아니라 도서관 쪽 안내. 내 서재로 확인한다
+                    note("안내");
+                    settle(SETTLE_MS);
                     return true;
                 }
                 // 로그인 버튼을 누른 뒤 뜬 알림창 = 아이디·비밀번호 오류 등
@@ -297,7 +318,8 @@ final class LoginSession {
         });
         handler.postDelayed(() -> {
             if (uiwang) finish(false, "site_timeout", attempts == 0 && !procSeen ? "로그인 화면" : "로그인 결과");
-            else finish(false, "timeout", "경로 " + String.join(">", trail));
+            else if (serverError > 0) finish(false, "site_error", "HTTP " + serverError);
+            else finish(false, "timeout", null);
         }, 30000);
         if (dialog != null) dialog.show();
         web.loadUrl(startUrl);
@@ -312,11 +334,128 @@ final class LoginSession {
             "if(/로그인\\s*후\\s*이용|로그인이\\s*필요|redirectForm/.test(h))return 'out';return 'unknown';})()",
             r -> {
                 if ("\"in\"".equals(r)) finish(true, "ok", pwNotice != null ? "pw_notice: " + pwNotice : null);
-                else if (uiwang) uiwangNotLoggedIn();
-                else if ("\"out\"".equals(r)) finish(false, "not_logged_in", null);
-                // 모르겠으면(조각 화면 등) 앱의 내 서재 확인에 맡긴다
-                else finish(true, "ok", "unverified");
+                else uiwangNotLoggedIn();
             });
+    }
+
+    // ---------- 안양 (통합로그인) ----------
+
+    /** 도서관으로 돌아온 뒤 다음 화면으로 스스로 넘어가기를 기다리는 시간 */
+    private static final long SETTLE_MS = 3500;
+    /** 통합로그인 쪽에서 아무 움직임이 없을 때 기다리는 시간 */
+    private static final long STUCK_MS = 15000;
+
+    enum Step { START_SSO, FILL, FORM_AGAIN, CHECK, SETTLE, NOT_LOGGED_IN, WAIT }
+
+    /**
+     * 안양: 다 열린 화면에서 할 일.
+     * moved: 마지막으로 우리가 손댄 뒤 새 화면이 열렸는지 (아니면 같은 화면의 '다 열림'이 한 번 더 온 것)
+     */
+    static Step anyangStep(String url, boolean ssoStarted, boolean submitted, boolean accepted, boolean verifying, boolean moved) {
+        if (verifying) {
+            if (!moved) return Step.WAIT;
+            if (url.startsWith(LIB_HOST + "intro/memberLogin.do") || url.startsWith(SSO_LOGIN_VIEW)) return Step.NOT_LOGGED_IN;
+            return url.startsWith(LIB_HOST) ? Step.CHECK : Step.WAIT;
+        }
+        if (url.startsWith(LIB_HOST + "intro/memberLogin.do")) return !ssoStarted ? Step.START_SSO : moved ? Step.SETTLE : Step.WAIT;
+        if (url.startsWith(LIB_HOST)) return submitted || ssoStarted || url.contains("/mypage/myInfo.do") ? Step.CHECK : Step.WAIT;
+        if (url.startsWith(SSO_LOGIN_VIEW)) {
+            if (!submitted) return Step.FILL;
+            if (!moved) return Step.WAIT;
+            return accepted ? Step.SETTLE : Step.FORM_AGAIN;
+        }
+        return Step.WAIT;
+    }
+
+    private void onAnyangPage(WebView view, String url) {
+        boolean back = url.startsWith(LIB_HOST) && attempts > 0;
+        // 통합로그인은 받아 준 사람만 도서관으로 돌려보낸다
+        if (back) accepted = true;
+        switch (anyangStep(url, ssoStarted, attempts > 0, accepted, verifying, moves > movesAtAction)) {
+            case START_SSO:
+                // 도서관 로그인 안내 화면 → 안양시 통합 로그인으로 넘어가는 버튼과 같은 동작
+                ssoStarted = true;
+                movesAtAction = moves;
+                view.evaluateJavascript("(function(){if(typeof fnLoginProc==='function'){fnLoginProc();return 'ok';}return 'nofn';})()", r -> {
+                    if (r != null && !r.contains("ok")) finish(false, "structure", "memberLogin");
+                });
+                break;
+            case FILL:
+                if (loginId == null) {
+                    finish(false, "need_password", null);
+                    return;
+                }
+                attempts++;
+                movesAtAction = moves;
+                fill(view);
+                settle(STUCK_MS);
+                break;
+            case FORM_AGAIN:
+                // 통합로그인 화면이 다시 뜸: 비밀번호 틀림·보안문자·변경 안내를 화면 문구로 찾는다
+                afterLoginPage(view);
+                break;
+            case CHECK:
+                checkAnyang(view);
+                break;
+            case SETTLE:
+                settle(SETTLE_MS);
+                break;
+            case NOT_LOGGED_IN:
+                anyangNotLoggedIn();
+                break;
+            default:
+                if (attempts > 0 && !verifying) settle(STUCK_MS);
+        }
+    }
+
+    /**
+     * 도서관 화면에 로그아웃 표시가 있을 때만 성공. 표시가 없는 화면은 로그인을 이어받는 중간 화면일 수 있다
+     * (전에는 이때 '성공'으로 끝내 창을 닫아서, 이어받기가 끊겨 바로 '로그인 풀림'이 됐다) → 넘어가기를 기다렸다가 내 서재로 확인.
+     */
+    private void checkAnyang(WebView view) {
+        final boolean last = verifying;
+        view.evaluateJavascript(
+            "(function(){return /로그아웃|memberLogout|logout\\.do/i.test(document.documentElement?document.documentElement.innerHTML:'')?'in':'no';})()",
+            r -> {
+                if (done) return;
+                if ("\"in\"".equals(r)) finish(true, "ok", pwNotice != null ? "pw_notice: " + pwNotice : null);
+                else if (last) anyangNotLoggedIn();
+                else settle(SETTLE_MS);
+            });
+    }
+
+    /** 이만큼 새 화면이 안 열리면 같은 WebView 로 내 서재를 열어 확인한다 (한 번만) */
+    private void settle(long ms) {
+        final int seen = moves;
+        handler.postDelayed(() -> {
+            if (!done && !verifying && moves == seen) verifyAnyang();
+        }, ms);
+    }
+
+    private void verifyAnyang() {
+        if (done || verifying) return;
+        verifying = true;
+        movesAtAction = moves;
+        note("내 서재 확인");
+        web.loadUrl(LIB_HOST + "intro/menu/10074/program/30023/mypage/myInfo.do");
+    }
+
+    private void anyangNotLoggedIn() {
+        String[] why = anyangFailure(pwPage != null || pwNotice != null, serverError, accepted || attempts == 0);
+        finish(false, why[0], "password_change".equals(why[0]) ? pwPage : why[1]);
+    }
+
+    /** 내 서재로 확인해도 로그인이 아닐 때의 이유. 통합로그인이 받아 준 뒤라면 비밀번호 문제로 세지 않는다 */
+    static String[] anyangFailure(boolean pwChange, int serverError, boolean accepted) {
+        if (pwChange) return new String[] {"password_change", null};
+        if (serverError > 0) return new String[] {"site_error", "HTTP " + serverError};
+        return new String[] {accepted ? "return_failed" : "timeout", null};
+    }
+
+    /** 안양시 사이트의 http 주소 → https (http 는 막혀 있어 그대로 두면 화면이 멈춘다). 그 밖의 주소는 null */
+    @Nullable
+    static String anyangHttps(String url) {
+        return url.matches("http://([a-z0-9-]+\\.)*anyang\\.go\\.kr(/.*)?") ? "https" + url.substring(4) : null;
     }
 
     // 이동 중 다른 문서에 입력하지 않도록 실제 문서의 출처와 경로도 확인한다.
@@ -426,7 +565,7 @@ final class LoginSession {
                 }
                 String hint = jsString(r);
                 if (pwNotice != null) hint = pwNotice + (hint.isEmpty() ? "" : " / " + hint);
-                finish(false, "login_failed", (hint.isEmpty() ? "" : hint + " · ") + "경로 " + String.join(">", trail));
+                finish(false, "login_failed", hint.isEmpty() ? null : hint);
             });
     }
 
@@ -447,8 +586,10 @@ final class LoginSession {
             String path = Uri.parse(url).getPath();
             String last = path == null ? "" : path.substring(path.lastIndexOf('/') + 1);
             if (last.isEmpty()) last = "/";
-            if (trail.isEmpty() || !trail.get(trail.size() - 1).equals(last)) trail.add(last);
-            while (trail.size() > 8) trail.remove(0);
+            // 어느 화면에서 얼마나 걸렸는지 (초)
+            String entry = last + " " + (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000 + "초";
+            if (trail.isEmpty() || !trail.get(trail.size() - 1).startsWith(last + " ")) trail.add(entry);
+            while (trail.size() > 12) trail.remove(0);
         } catch (Exception ignored) {}
     }
 
@@ -492,9 +633,17 @@ final class LoginSession {
                 finish(false, "structure", v);
                 return;
             }
-            String stop = ssoStop(v.startsWith("ok:") ? v.substring(3) : "");
+            String code = v.startsWith("ok:") ? v.substring(3) : "";
+            if (ssoAccepted(code)) accepted = true;
+            if (!code.isEmpty()) note(code);
+            String stop = ssoStop(code);
             if (stop != null) finish(false, stop, null);
         });
+    }
+
+    /** 통합로그인이 아이디·비밀번호를 받아 줬다는 결과 코드 (SS0009 = 다른 곳에서 접속 중, 이어 가기를 물음) */
+    static boolean ssoAccepted(String code) {
+        return "SS0001".equals(code) || "SS0009".equals(code);
     }
 
     /** 안양 통합로그인 결과 코드 중 사람이 봐야 하는 것 → 이유. 나머지는 null (그대로 진행하거나 알림창이 이유를 말한다) */
@@ -542,6 +691,6 @@ final class LoginSession {
         done = true;
         if (running == this) running = null;
         String m = message == null ? null : (message.length() > 120 ? message.substring(0, 120) : message);
-        cb.done(ok, reason, m, uiwang ? String.join(" → ", trail) : "", attempts > 0);
+        cb.done(ok, reason, m, String.join(" → ", trail), attempts > 0);
     }
 }

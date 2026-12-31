@@ -101,18 +101,18 @@ describe('세션이 끊겼을 때', () => {
     const e = await caught(lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24')));
     expect(e?.autoLoginFailed).toContain('3번 다시 해 봤지만');
     expect(loginCalls).toBe(3);
-    expect(lib.loginNeedsInput(a.id)).toBe(false);
+    expect(lib.loginNeedsInput(a)).toBe(false);
   });
 
   it('비밀번호가 틀리면 한 번만 보내고, 새로 넣을 때까지 다시 시도하지 않는다', async () => {
     const a = account();
     logins = [{ ok: false, reason: 'alert', message: '아이디 또는 비밀번호가 일치하지 않습니다.', submitted: true }];
     const e = await caught(lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24')));
-    expect(e?.loginProblem).toMatchObject({ kind: 'password', rule: 2 });
+    expect(e?.loginProblem).toMatchObject({ kind: 'password', rule: 3 });
     // 옛 계정 값(문제 표시 없음)으로 불러도 멈춰 있다
     await caught(lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24')));
     expect(loginCalls).toBe(1);
-    expect(lib.loginNeedsInput(a.id)).toBe(true);
+    expect(lib.loginNeedsInput(a)).toBe(true);
     lib.allowAutoLogin(a.id);
     await lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24'));
     expect(loginCalls).toBe(2);
@@ -123,7 +123,7 @@ describe('세션이 끊겼을 때', () => {
     logins = Array.from({ length: 9 }, () => ({ ok: false, reason: 'login_failed', message: '경로 view', submitted: true }));
     for (let i = 0; i < 5; i++) await caught(lib.withSession(a, () => lib.readMyLibrary(a, '2026-12-24')));
     expect(loginCalls).toBe(3);
-    expect(lib.loginStopOf(a.id)?.kind).toBe('password');
+    expect(lib.loginStopOf(a)?.kind).toBe('password');
   });
 
   it('도서관 서버 오류는 로그인 풀림이 아니다 (비밀번호를 보내지 않는다)', async () => {

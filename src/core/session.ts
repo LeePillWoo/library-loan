@@ -41,7 +41,7 @@ export function updateLoginNotice(checkedIds: string[], after: LibraryAccount[])
  * '로그인' 단추를 눌렀을 때: 저장된 아이디·비밀번호가 있으면 묻지 않고 그걸로 바로 로그인한다.
  * 저장된 게 없거나, 사이트가 틀렸다고 했거나(비밀번호·잠김·보안문자·변경·약관), 이유 모를 거절이 이어져 멈춘 계정만 입력 창을 연다.
  */
-export function useSavedLogin(account: Pick<LibraryAccount, 'sessionState' | 'loginProblem'>, credentialsSaved: boolean, stopped = false): boolean {
+export function useSavedLogin(account: Pick<LibraryAccount, 'sessionState' | 'loginProblem' | 'site'>, credentialsSaved: boolean, stopped = false): boolean {
   return credentialsSaved && !stopped && shouldAutoRelogin(account);
 }
 

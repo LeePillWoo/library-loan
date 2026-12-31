@@ -92,7 +92,7 @@ describe('자동 로그인 실패 가르기', () => {
 });
 
 describe('계정에 남기는 로그인 문제', () => {
-  const p: LoginProblem = { kind: 'password', at: '2026-12-19T06:00:00.000Z', rule: 2 };
+  const p: LoginProblem = { kind: 'password', at: '2026-12-19T06:00:00.000Z', rule: LOGIN_RULE };
   const soft: LoginProblem = { kind: 'password_change', at: '2026-12-19T06:00:00.000Z' };
 
   it('이번에 알게 된 값이 먼저', () => {
@@ -109,6 +109,9 @@ describe('계정에 남기는 로그인 문제', () => {
 
   it('막힌 계정은 조용한 재로그인을 하지 않는다 (계정 잠김 방지)', () => {
     expect(shouldAutoRelogin({ sessionState: 'expired', loginProblem: p })).toBe(false);
+    // 안양의 예전 규칙 '비밀번호 틀림'은 한 번 더 해 본다. 의왕은 그대로 멈춤
+    expect(shouldAutoRelogin({ sessionState: 'expired', site: 'anyang', loginProblem: { ...p, rule: 2 } })).toBe(true);
+    expect(shouldAutoRelogin({ sessionState: 'expired', site: 'uiwang', loginProblem: { ...p, rule: 2 } })).toBe(false);
     expect(shouldAutoRelogin({ sessionState: 'ok', loginProblem: soft })).toBe(true);
     expect(shouldAutoRelogin({ sessionState: 'expired' })).toBe(true);
   });

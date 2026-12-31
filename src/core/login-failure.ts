@@ -17,7 +17,13 @@ export interface LoginProblem {
 }
 
 /** 지금 판별 규칙 번호 (LoginProblem.rule) */
-export const LOGIN_RULE = 2;
+export const LOGIN_RULE = 3;
+
+/**
+ * 안양의 예전 '비밀번호 틀림'은 잘못 본 것일 수 있다: 규칙 2 까지는 통합로그인이 비밀번호를 받아 준 뒤의 실패도 거절로 세어
+ * 세 번이면 비밀번호를 다시 물었다. 규칙 번호가 없는 '잠김'(0.3.147 까지)은 '5회 이상 실패 시 잠김'이라는 미리 알림을 잠긴 것으로 읽은 것일 수 있다 → 저장된 정보로 한 번 더 해 본다 (정말 틀렸으면 그 결과가 새 규칙으로 적혀 멈춘다).
+ */
+export const oldGuess = (p: LoginProblem, site: 'anyang' | 'uiwang'): boolean => site === 'anyang' && ((p.kind === 'password' && (p.rule ?? 1) < LOGIN_RULE) || (p.kind === 'locked' && !p.rule));
 
 const PW_CHANGE = /비밀번호\s*변경\s*화면|비밀번호.{0,30}(변경.{0,12}(필요|하셔야|해\s*주|바랍|권장|안내|하시기|하세요|대상)|경과|지났|만료)|\d+\s*(개월|일)\s*(이상|동안|이)?.{0,20}(변경|경과)/;
 const CAPTCHA = /보안\s*문자|자동\s*입력\s*방지|captcha|\[보안문자\]/i;
@@ -145,9 +151,10 @@ export function nextLoginProblem(prev: LoginProblem | null | undefined, outcome:
  * 앱이 조용히 다시 로그인해도 되는지. 비밀번호 틀림·변경·보안문자로 막힌 계정은 사람이 다시 로그인할 때까지 하지 않는다
  * (틀린 비밀번호로 자꾸 시도하면 도서관이 계정을 잠근다). 로그인은 되는데 '바꿀 때가 됐다'는 안내만 있으면 해도 된다.
  */
-export function shouldAutoRelogin(account: Pick<LibraryAccount, 'sessionState'> & { loginProblem?: LoginProblem | null }): boolean {
+export function shouldAutoRelogin(account: Pick<LibraryAccount, 'sessionState' | 'site'> & { loginProblem?: LoginProblem | null }): boolean {
   const p = account.loginProblem;
   if (!p || account.sessionState !== 'expired') return true;
+  if (oldGuess(p, account.site === 'uiwang' ? 'uiwang' : 'anyang')) return true;
   // 예전 규칙이 비밀번호 틀림으로 적어 둔 것은 잘못 본 것일 수 있다 → 한 번 더 (그 결과는 새 규칙으로 다시 적힌다)
   // 규칙 번호 없는 '비밀번호 변경'은 로그인은 된 채 받은 안내다. 그 뒤 세션이 끊겼다고 막지 않는다
   return (p.kind === 'password' || p.kind === 'password_change') && !p.rule;

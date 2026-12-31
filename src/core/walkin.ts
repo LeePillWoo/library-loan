@@ -2,7 +2,7 @@
 // 1) 안양에 대출가능한 도서관(내 도서관 순서대로) → 오늘 여는지·운영시간·청구기호
 // 2) 없으면 의왕 대출가능 도서관 (안양 회원증으로는 책이음 회원 등록·반입 필요)
 // 3) 그것도 없으면 가장 빠른 반납예정일
-import { isSiteError } from './run-notice.ts';
+import { PAUSED, isSiteError } from './run-notice.ts';
 import { closureOn, dayLabel, hhmm, parseHours, todayStatus, type LibInfo, type LibInfoDoc, type TodayStatus } from './libinfo.ts';
 import { isRegularClosedDay, isTemporarilyClosed, libraryById, toIsoDate } from './libraries.ts';
 import type { Library, LibraryHolding } from './types.ts';
@@ -79,6 +79,7 @@ export function walkInGuide(holdings: LibraryHolding[], myLibraryIds: string[], 
 /** 실패 이유를 사람 말로 */
 export function failReason(note: string): string {
   if (/로그인/.test(note)) return '로그인이 풀려서 못 했어요';
+  if (PAUSED.test(note)) return '도서관이 지금은 신청을 받지 않아요';
   if (/한도|권수|초과/.test(note)) return '신청 가능한 권수를 넘었어요';
   if (/중복|이미/.test(note)) return '이미 신청했거나 빌린 책이에요';
   if (/앱에서 마무리/.test(note)) return '받을 도서관을 앱이 못 골랐어요. 앱에서 마무리해 주세요';

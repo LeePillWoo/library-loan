@@ -109,11 +109,28 @@ describe('업데이트 뒤 로그인 다시 확인', () => {
     expect(useSavedLogin({ sessionState: 'none' }, true)).toBe(true);
     // 저장된 게 없거나 사이트가 틀렸다고 했거나 거절이 이어져 멈췄으면 입력 창
     expect(useSavedLogin({ sessionState: 'expired' }, false)).toBe(false);
-    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'password', at, rule: 2 } }, true)).toBe(false);
+    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'password', at, rule: LOGIN_RULE } }, true)).toBe(false);
     expect(useSavedLogin({ sessionState: 'expired' }, true, true)).toBe(false);
     // 예전 규칙이 잘못 적었을 수 있는 '비밀번호 틀림'은 한 번 더 해 본다
     expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'password', at } }, true)).toBe(true);
-    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'locked', at } }, true)).toBe(false);
+    expect(useSavedLogin({ sessionState: 'expired', loginProblem: { kind: 'locked', at, rule: 2 } }, true)).toBe(false);
+  });
+
+  it('0.3.147 에서 막힌 안양 계정이 지금 판에서도 막혀 있지 않다 (진짜로 틀렸으면 새 규칙으로 다시 멈춤)', () => {
+    const at = '2026-12-30T00:00:00Z';
+    const repo = new Repo(oldStore());
+    for (const kind of ['password', 'locked', 'password_change'] as const) {
+      repo.updateAccount('acc1', { sessionState: 'expired', loginProblem: { kind, at }, loginFail: '전에 막힘' });
+      const a = repo.accounts()[0]!;
+      expect(accountsToRevive([a])).toHaveLength(1);
+      expect(accountsToRecheck([a])).toHaveLength(1);
+      expect(useSavedLogin(a, true)).toBe(true);
+      expect(shouldAutoRelogin({ ...a, loginProblem: { kind, at, rule: LOGIN_RULE } })).toBe(false);
+    }
+    expect(repo.accounts()[0]).toMatchObject({ autoLogin: true });
+    expect(repo.settings().autoApply.acc1?.enabled).toBe(true);
+    // 의왕은 예전 그대로
+    expect(shouldAutoRelogin({ sessionState: 'expired', site: 'uiwang', loginProblem: { kind: 'locked', at } })).toBe(false);
   });
 
   it('앱을 열 때 풀린 채 남은 자동 로그인 계정만 묻지 않고 다시 확인한다', () => {

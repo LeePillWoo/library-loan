@@ -28,6 +28,7 @@ import {
   pickupPlan,
   parseApplyResult,
   parseInterloans,
+  type InterloanItem,
   parseLoans,
   parseLoanHistory,
   parseMemberState,
@@ -61,7 +62,7 @@ import {
 import { matchesBook, parseUiwangSearch, uiwangSearchUrl } from '../../src/sources/uiwang.ts';
 import { libraryBySiteName, localStamp } from '../../src/core/libraries.ts';
 import { memberCardStructure, parseMemberCard } from '../../src/sources/membercard.ts';
-import { classifyLoginFailure, isLibraryHost, isReject, LOGIN_RULE, MAX_REJECTS, transientAlert, loginProblemText, shouldAutoRelogin, passwordChangePage, passwordNoticeOnSuccess, vaultKeys, type LoginProblem } from '../../src/core/login-failure.ts';
+import { classifyLoginFailure, isLibraryHost, isReject, LOGIN_RULE, MAX_REJECTS, oldGuess, transientAlert, loginProblemText, shouldAutoRelogin, passwordChangePage, passwordNoticeOnSuccess, vaultKeys, type LoginProblem } from '../../src/core/login-failure.ts';
 import { withAccountLease } from './account-lease.ts';
 
 export type Site = 'anyang' | 'uiwang';
@@ -130,6 +131,29 @@ let lastExpiry: { at: string; step: string; path: string; why: string } | null =
 let activeId: string | null = null;
 let lastRequest = 0;
 
+// ---------- 로그인하는 동안은 혼자 ----------
+// 쿠키 저장소가 하나라, 로그인하는 사이 같은 계정의 다른 일(새로고침 중에 신청 화면 준비 등)이 쿠키를 지우고 심거나
+// 손님 쿠키를 받아 오면 막 된 로그인이 사라진다 → 로그인·앱 안 브라우저가 끝날 때까지 다른 요청은 기다린다.
+let busy: Promise<void> | null = null;
+const flying = new Set<Promise<unknown>>();
+const idle = async () => {
+  while (busy) await busy;
+};
+async function alone<T>(fn: () => Promise<T>): Promise<T> {
+  // 확인과 잡기 사이에 다른 일이 끼지 않게 여기서 바로 본다
+  while (busy) await busy;
+  let done = () => {};
+  busy = new Promise<void>((r) => (done = r));
+  try {
+    // 이미 보낸 요청의 늦은 응답이 쿠키를 바꾸지 않게 먼저 끝나기를 기다린다
+    await Promise.allSettled([...flying]);
+    return await fn();
+  } finally {
+    busy = null;
+    done();
+  }
+}
+
 async function politeGap() {
   const wait = lastRequest + 800 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -168,8 +192,23 @@ async function sessionInfo(accountId: string | null): Promise<string> {
 export async function diagnosticReport(problem: string, appVersion: string | null, accountId: string | null = activeId): Promise<string> {
   const session = isNative() ? await sessionInfo(accountId).catch(() => '세션 정보를 읽지 못함') : '';
   const forms = Object.values(lastForms);
-  return `${diagnosticText({ appVersion, when: localStamp(new Date().toISOString()).slice(0, 16), problem, pages: recentPages.slice(-6) })}${forms.length ? `\n${forms.join('\n\n')}` : ''}${session ? `\n[로그인 세션]\n${session}` : ''}`;
+  return `${diagnosticText({ appVersion, when: localStamp(new Date().toISOString()).slice(0, 16), problem, pages: recentPages.slice(-6) })}\n[단계 기록]\n${flowText()}${forms.length ? `\n${forms.join('\n\n')}` : ''}${session ? `\n[로그인 세션]\n${session}` : ''}`;
 }
+
+// ---------- 단계 기록 ('문제 내용 복사'에 늘 들어간다) ----------
+// 로그인·신청이 어느 단계에서 왜 멈췄는지: 단계 이름·시각·판정 이유·화면 종류만. 아이디·비밀번호·쿠키·이름·번호·책 제목은 넣지 않는다.
+const FLOW_KEY = 'll:v1:flow-log';
+interface FlowEntry {
+  at: string;
+  step: string;
+  why: string;
+}
+const flowEntries = () => JSON.parse(localStorage.getItem(FLOW_KEY) ?? '[]') as FlowEntry[];
+export function flow(step: string, why: string) {
+  const clean = maskNames(why).replace(/\d{1,3}(\.\d{1,3}){3}|[\w.+-]+@[\w-]+\.[\w.]+|\b[A-Z]{1,4}\d{4,}\b/g, '(가림)').slice(0, 220);
+  localStorage.setItem(FLOW_KEY, JSON.stringify([...flowEntries(), { at: new Date().toISOString(), step, why: clean }].slice(-60)));
+}
+export const flowText = () => flowEntries().slice(-40).map((f) => `${localStamp(f.at).slice(5, 19)} ${f.step}: ${f.why}`).join('\n') || '(없음)';
 
 // ---------- 디버그 기록 (설정에서 켰을 때만 이 폰에 남김, 끄면 지움) ----------
 // 비밀번호·쿠키 값·회원번호·사람 이름은 넣지 않는다. 도서관 이름·코드, 책 정보, 주소 경로, 응답 코드·길이, 사이트 문구는 그대로.
@@ -253,11 +292,17 @@ export async function http(url: string, opts: { method?: 'GET' | 'POST'; data?: 
   const step = opts.step ?? 'page';
   const shelf = step.startsWith('mypage:');
   let r;
+  while (busy) await busy;
+  const sent = nativeRequest({ url, method: opts.method ?? 'GET', headers, data: opts.data });
+  flying.add(sent);
   try {
-    r = await nativeRequest({ url, method: opts.method ?? 'GET', headers, data: opts.data });
+    r = await sent;
   } catch (e) {
+    if (!shelf || debugOn) flow(stepName(step), `요청 실패 (${(e as Error).name || '오류'})`);
     debugNote({ step: stepName(step), path: safePath(url), status: null, kind: 'error', length: 0, messages: shelf ? [] : [(e as Error).message] });
     throw e;
+  } finally {
+    flying.delete(sent);
   }
   const body = r.body;
   if (shelf) return { status: r.status, url: r.url ?? url, body };
@@ -304,9 +349,17 @@ export function resetActive() {
   activeId = null;
 }
 
-/** 계정의 세션을 앱 쿠키로 올린다 (다른 계정 쿠키는 지움) */
+/** 계정의 세션을 앱 쿠키로 올린다 (다른 계정 쿠키는 지움). 로그인하는 중이면 끝나기를 기다린다 */
 export async function activate(account: LibraryAccount, force = false) {
+  await idle();
   if (!force && activeId === account.id) return;
+  await alone(async () => {
+    // 기다리는 사이 다른 일이 이미 올렸으면 그대로
+    if (force || activeId !== account.id) await plant(account);
+  });
+}
+
+async function plant(account: LibraryAccount) {
   await SessionCookies.clear();
   const { value } = await SessionCookies.vaultGet({ key: vaultKey(account.id) });
   const cookies = value ? (JSON.parse(value) as Record<string, string[]>) : {};
@@ -344,7 +397,7 @@ const WEBVIEW_OPTIONS = {
  * 사용자가 닫아도 된다. 닫힌 뒤 세션 쿠키를 읽어 돌려준다. 로그인됐는지는 checkSession 으로 확인.
  */
 export function loginInApp(accountId: string, site: Site = 'anyang', startUrl?: string): Promise<void> {
-  return withAccountLease(accountId, () => loginInAppNow(accountId, site, startUrl));
+  return withAccountLease(accountId, () => alone(() => loginInAppNow(accountId, site, startUrl)));
 }
 
 async function loginInAppNow(accountId: string, site: Site, startUrl?: string): Promise<void> {
@@ -407,9 +460,10 @@ async function openInAppNow(account: LibraryAccount, url: string, retried = fals
       debugDecision('열기 전 로그인 확인을 못 함 → 그대로 연다');
     }
   }
-  await activate(account, true);
-  if (!(await hasLibSession(site))) debugDecision('앱 안 화면 열기: 보관된 도서관 세션 쿠키 없음');
   let bounced = false;
+  await alone(async () => {
+  await plant(account);
+  if (!(await hasLibSession(site))) debugDecision('앱 안 화면 열기: 보관된 도서관 세션 쿠키 없음');
   const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
   void InAppBrowser.addListener('browserPageNavigationCompleted', (e) => {
     if (bounced || !e.url) return;
@@ -423,13 +477,14 @@ async function openInAppNow(account: LibraryAccount, url: string, retried = fals
   await closed;
   InAppBrowser.removeAllListeners();
   debugNote({ step: '앱 안 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: [bounced ? '로그인 화면으로 넘어감' : '닫음'] });
+  // 로그인이 살아 있을 때만 바뀐 쿠키를 보관 (풀린 쿠키로 보관함을 덮지 않는다)
+  if (!bounced && (await hasLibSession(site))) await saveSession(account.id, await captureCookies(site));
+  });
   if (bounced && !retried) {
     const fail = await relogin(account);
     if (fail) throw expiredAfterRelogin(account, fail);
     return openInApp(account, url, true);
   }
-  // 로그인이 살아 있을 때만 바뀐 쿠키를 보관 (풀린 쿠키로 보관함을 덮지 않는다)
-  if (!bounced && (await hasLibSession(site))) await saveSession(account.id, await captureCookies(site));
 }
 
 export class SessionExpired extends Error {
@@ -437,6 +492,8 @@ export class SessionExpired extends Error {
   autoLoginFailed: string | null = null;
   /** 비밀번호 틀림·정기 변경·보안문자·잠금처럼 사람이 다시 로그인해야 하는 문제 (아니면 null) */
   loginProblem: LoginProblem | null = null;
+  /** 비밀번호와 상관없는 실패 (인터넷·도서관 서버·응답 늦음): 나중에 앱이 다시 해 보면 된다 */
+  siteTrouble = false;
   constructor() {
     super('도서관 로그인이 끊겼어요. 다시 로그인해 주세요.');
   }
@@ -506,8 +563,11 @@ export const allowAutoLogin = (accountId: string) => {
   lastReason.delete(accountId);
   setLoginStop(accountId, null);
 };
-/** 앱이 스스로 로그인하기를 멈춘 이유 (사람이 비밀번호를 다시 넣어야 함). 멈추지 않았으면 null */
-export const loginStopOf = (accountId: string): LoginProblem | null => loginStops()[accountId]?.problem ?? null;
+/** 앱이 스스로 로그인하기를 멈춘 이유 (사람이 비밀번호를 다시 넣어야 함). 멈추지 않았으면 null. 안양의 예전 '비밀번호 틀림'은 잘못 본 것일 수 있어 한 번 더 해 본다 */
+export const loginStopOf = (account: Pick<LibraryAccount, 'id' | 'site'>): LoginProblem | null => {
+  const p = loginStops()[account.id]?.problem ?? null;
+  return p && oldGuess(p, siteOf(account)) ? null : p;
+};
 
 /** 자동 로그인 결과 → 문제 기억. 사람이 손대야 하면 그 문제를 돌려준다 */
 function noteLoginResult(accountId: string, site: Site, r: { ok: boolean; reason: string; message?: string; submitted?: boolean }): LoginProblem | null {
@@ -556,6 +616,8 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
   site_timeout: '의왕도서관에서 응답이 오지 않아요',
   timeout: '30초 안에 끝나지 않았어요',
   cancelled: '취소했어요',
+  return_failed: '안양시 통합로그인은 됐는데 도서관 홈페이지가 로그인을 이어받지 못했어요 (비밀번호 문제는 아니에요)',
+  webview_gone: '폰이 로그인 창을 닫았어요 (메모리 부족일 수 있어요)',
   not_logged_in: '로그인 뒤에도 도서관 화면에 로그인 표시가 없어요',
   busy: '다른 로그인이 끝나지 않았어요',
   password_change: '도서관이 비밀번호를 바꾸라고 해요',
@@ -569,12 +631,12 @@ export const AUTO_LOGIN_REASON: Record<string, string> = {
 // 의왕은 사이트의 알림·화면 원문 대신 네이티브에서 정한 단계명과 결과 코드만 기록한다.
 function loginMessages(site: Site, r: Awaited<ReturnType<AutoLoginPlugin['login']>>) {
   if (site === 'uiwang') return [r.steps ?? '', r.reason].filter(Boolean);
-  return [r.ok ? `성공${r.message ? ` (${maskNames(r.message)})` : ''}` : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`];
+  return [r.ok ? `성공${r.message ? ` (${maskNames(r.message)})` : ''}` : `${r.reason}${r.message ? `: ${maskNames(r.message)}` : ''}`, r.steps ?? ''].filter(Boolean);
 }
 
 /** 저장된 정보로 다시 로그인해 세션을 보관함에 둔다. 실패 이유를 돌려준다 (성공이면 null) */
 export function autoLogin(accountId: string, keepCookies = false, site: Site = 'anyang'): Promise<string | null> {
-  return withAccountLease(accountId, async () => {
+  return withAccountLease(accountId, () => alone(async () => {
     if (!keepCookies) {
       await SessionCookies.clear();
       activeId = null;
@@ -582,11 +644,13 @@ export function autoLogin(accountId: string, keepCookies = false, site: Site = '
     const r = await AutoLogin.login({ accountId, startUrl: loginStart(site) });
     debugNote({ step: '로그인', path: `${loginPath(site)} (자동, 처음)`, status: null, kind: 'login', length: 0, messages: loginMessages(site, r) });
     noteLoginResult(accountId, site, r);
+    flow(`로그인 (${site === 'uiwang' ? '의왕' : '안양'}, 직접 누름)`, loginMessages(site, r).join(' · '));
     if (!r.ok) return [AUTO_LOGIN_REASON[r.reason] ?? r.reason, r.message && !/^https:/.test(r.message) ? r.message : null].filter(Boolean).join(': ');
     await keepLoggedInSession(accountId, site);
     activeId = accountId;
+    endRelogin(accountId, null);
     return null;
-  });
+  }));
 }
 
 const loginPath = (site: Site) => (site === 'uiwang' ? 'www.uwlib.or.kr/intro/program/memberLogin.do' : 'lib.anyang.go.kr/intro/memberLogin.do');
@@ -607,18 +671,37 @@ const NEEDS_PERSON = new Set(['alert', 'login_failed', 'need_password', 'no_cred
 const NEEDS_INPUT = new Set(['need_password', 'no_credentials', 'vault_format', 'vault_auth_tag']);
 const lastReason = new Map<string, string>();
 /** 마지막 자동 로그인이 '아이디·비밀번호를 새로 넣어야 함'으로 끝났는지 */
-export const loginNeedsInput = (accountId: string) => !!loginStopOf(accountId) || NEEDS_INPUT.has(lastReason.get(accountId) ?? '');
+export const loginNeedsInput = (account: Pick<LibraryAccount, 'id' | 'site'>) => !!loginStopOf(account) || NEEDS_INPUT.has(lastReason.get(account.id) ?? '');
+/** 사이트·인터넷·폰 사정으로 못 한 것 (비밀번호와 상관없음) */
+const SITE_TROUBLE = new Set(['site_error', 'site_timeout', 'timeout', 'busy', 'vault_busy', 'webview_gone', 'return_failed']);
+
+// 끝난 재로그인 (계정별 횟수와 마지막 결과). 일을 시작한 뒤 다른 일이 이미 다시 로그인했으면 또 하지 않고 그 결과를 쓴다
+const relogins = new Map<string, { count: number; fail: string | null }>();
+const reloginCount = (id: string) => relogins.get(id)?.count ?? 0;
+function endRelogin(id: string, fail: string | null) {
+  relogins.set(id, { count: reloginCount(id) + 1, fail });
+  return fail;
+}
+
+/** 다시 로그인. since: 이 일을 시작할 때의 횟수 — 그 뒤 끝난 재로그인이 있으면 그 결과를 그대로 쓴다. clean: 옛 쿠키 없이 처음부터 */
+async function reloginOnce(account: LibraryAccount, since = reloginCount(account.id), clean = false): Promise<string | null> {
+  return alone(async () => {
+    if (reloginCount(account.id) !== since) return relogins.get(account.id)!.fail;
+    return endRelogin(account.id, await reloginNow(account, clean));
+  });
+}
 
 /** 조용히 다시 로그인 (최대 3번, 1·2·4초 쉬고). 성공이면 null, 아니면 사용자에게 보여 줄 이유 한 줄 */
-async function reloginNow(account: LibraryAccount): Promise<string | null> {
+async function reloginNow(account: LibraryAccount, clean: boolean): Promise<string | null> {
   let last = '';
   lastReloginProblem.delete(account.id);
   // 비밀번호 틀림·변경·보안문자로 막힌 계정은 사람이 다시 로그인할 때까지 시도하지 않는다 (계정 잠김 방지)
   lastReason.delete(account.id);
-  const stopped = loginStopOf(account.id) ?? (shouldAutoRelogin(account) ? null : account.loginProblem);
+  const stopped = loginStopOf(account) ?? (shouldAutoRelogin(account) ? null : account.loginProblem);
   if (stopped) {
     lastReloginProblem.set(account.id, stopped);
     debugDecision('자동 로그인 건너뜀: 비밀번호를 다시 넣어야 하는 계정');
+    flow('재로그인', `건너뜀 (전에 멈춤: ${stopped.kind}, 규칙 ${stopped.rule ?? 1})`);
     return loginProblemText(stopped.kind);
   }
   for (let i = 0; i < 3; i++) {
@@ -626,7 +709,7 @@ async function reloginNow(account: LibraryAccount): Promise<string | null> {
     // 안양: 처음엔 통합로그인 쿠키가 남아 있도록 보관함 쿠키를 그대로 올린 채 들어가고,
     // 안 되면 끊긴 옛 쿠키가 방해했을 수 있으니 쿠키를 비우고 새로 로그인한다
     // 의왕: 통합로그인이 없어 옛 쿠키가 도움이 안 된다 → 처음부터 비우고
-    if (i === 0 && siteOf(account) === 'anyang') await activate(account, true);
+    if (i === 0 && !clean && siteOf(account) === 'anyang') await plant(account);
     else {
       await SessionCookies.clear();
       activeId = null;
@@ -635,6 +718,7 @@ async function reloginNow(account: LibraryAccount): Promise<string | null> {
     const r = await AutoLogin.login({ accountId: account.id, startUrl: loginStart(site) });
     debugNote({ step: '로그인', path: `${loginPath(site)} (자동)`, status: null, kind: 'login', length: 0, messages: loginMessages(site, r) });
     const problem = noteLoginResult(account.id, site, r);
+    flow(`재로그인 (${site === 'uiwang' ? '의왕' : '안양'}, ${i + 1}번째)`, loginMessages(site, r).join(' · '));
     if (r.ok) {
       await keepLoggedInSession(account.id, site);
       activeId = account.id;
@@ -661,26 +745,46 @@ function expiredAfterRelogin(account: LibraryAccount, fail: string): SessionExpi
   const err = new SessionExpired();
   err.autoLoginFailed = fail;
   err.loginProblem = lastReloginProblem.get(account.id) ?? null;
+  err.siteTrouble = !err.loginProblem && SITE_TROUBLE.has(lastReason.get(account.id) ?? '');
   return err;
 }
 
 /** 세션이 끊겼으면 묻지 않고 다시 로그인해서 하던 일을 이어서 한다. 그래도 안 되면 SessionExpired(이유 포함) */
 async function withSessionNow<T>(account: LibraryAccount, fn: () => Promise<T>): Promise<T> {
+  let since = reloginCount(account.id);
   try {
     return await fn();
   } catch (e) {
     if (!(e instanceof SessionExpired)) throw e;
-    const fail = await relogin(account);
+    const fail = await reloginOnce(account, since);
     if (fail) throw expiredAfterRelogin(account, fail);
-    try {
-      return await fn();
-    } catch (again) {
-      // 로그인은 됐다는데 화면엔 여전히 로그인 표시가 없음: 이유를 남긴다 (로그인을 더 되풀이하지 않음)
-      if (again instanceof SessionExpired && !again.autoLoginFailed) again.autoLoginFailed = '다시 로그인했는데 도서관 화면에 로그인 표시가 없어요';
-      throw again;
+  }
+  since = reloginCount(account.id);
+  try {
+    return await fn();
+  } catch (again) {
+    if (!(again instanceof SessionExpired) || again.autoLoginFailed) throw again;
+    // 로그인은 됐다는데 화면엔 여전히 로그인 표시가 없음. 안양은 남아 있던 통합로그인 쿠키로 들어가 도서관 쪽이 이어받지 못했을 수 있다
+    // → 쿠키를 비우고 처음부터 딱 한 번 더 (비밀번호는 맞은 상태라 잠기지 않는다)
+    flow('재로그인', '됐다는데 도서관 화면은 로그인 안 됨');
+    if (siteOf(account) === 'anyang') {
+      const fail = await reloginOnce(account, since, true);
+      if (fail) throw expiredAfterRelogin(account, fail);
+      try {
+        return await fn();
+      } catch (last) {
+        if (last instanceof SessionExpired && !last.autoLoginFailed) {
+          last.autoLoginFailed = STILL_OUT;
+          last.siteTrouble = true;
+        }
+        throw last;
+      }
     }
+    again.autoLoginFailed = STILL_OUT;
+    throw again;
   }
 }
+const STILL_OUT = '다시 로그인했는데 도서관 화면에 로그인 표시가 없어요';
 
 /**
  * 신청을 보내기 직전 로그인 확인 (나의정보 한 쪽 조회만). 풀렸으면 SessionExpired → withSession 이 다시 로그인한다.
@@ -692,6 +796,7 @@ async function checkSessionNow(account: LibraryAccount): Promise<void> {
   const r = siteUp(await http(uw ? UW_PAGES.myInfo : ANYANG_MYPAGE.myInfo, { referer: uw ? `${UW_HOST}/jungang/index.do` : `${ANYANG_HOST}/intro/index.do`, step: 'mypage:신청 전 확인' }));
   const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const, why: '로그인 화면으로 넘어감' } : loginEvidence(r.body);
   debugDecision(`신청 전 로그인 확인: ${ev.state === 'in' ? '됨' : ev.state === 'out' ? '안 됨' : '모름'} (${ev.why})`);
+  flow('신청 전 로그인 확인', `${ev.state} (${ev.why})`);
   if (ev.state !== 'out') return;
   lastExpiry = { at: new Date().toISOString(), step: 'before-send', path: new URL(r.url).pathname, why: ev.why };
   throw new SessionExpired();
@@ -709,6 +814,7 @@ async function readMyLibraryNow(account: LibraryAccount, todayIso: string): Prom
     const r = siteUp(await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: `mypage:${page}` }));
     const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const, why: '로그인 화면으로 넘어감' } : loginEvidence(r.body);
     debugDecision(`로그인 판정 ${page}: ${ev.state === 'in' ? '됨' : ev.state === 'out' ? '안 됨' : '모름'} (${ev.why})`);
+    if (ev.state !== 'in') flow(`내 서재 ${page}`, `로그인 ${ev.state === 'out' ? '안 됨' : '모름'} (${ev.why}, HTTP ${r.status}, ${r.body.length}자)`);
     if (ev.state === 'out') {
       lastExpiry = { at: new Date().toISOString(), step: 'mypage', path: new URL(r.url).pathname, why: ev.why };
       throw new SessionExpired();
@@ -731,7 +837,8 @@ async function readMyLibraryNow(account: LibraryAccount, todayIso: string): Prom
   const reservations = parseReservations(reservationHtml);
   debugDecision(`대출 ${loans.length}건, 예약 ${reservations.length}건`);
   if (!listReadable(loansHtml, loans.length)) unreadable.push('loans');
-  if (!listReadable(interloanHtml)) unreadable.push('interloans');
+  const interloans = parseInterloans(interloanHtml);
+  if (!listReadable(interloanHtml, interloans.length)) unreadable.push('interloans');
   if (!listReadable(reservationHtml, reservations.length)) unreadable.push('reservations');
   if (unreadable.length) debugDecision(`목록을 못 읽음: ${unreadable.join(', ')}`);
   const member = parseMemberState(infoHtml + loansHtml);
@@ -739,7 +846,7 @@ async function readMyLibraryNow(account: LibraryAccount, todayIso: string): Prom
     status: {
       fetchedAt: new Date().toISOString(),
       loans,
-      interloans: parseInterloans(interloanHtml),
+      interloans,
       reservations,
       suspendedUntil: member.suspendedUntil,
       notes: member.notes,
@@ -747,8 +854,26 @@ async function readMyLibraryNow(account: LibraryAccount, todayIso: string): Prom
     },
   };
   // 사이트가 세션 쿠키를 새로 줬으면 보관함도 새로 (안양 도메인만: 의왕 쿠키와 섞지 않는다)
-  await saveSession(account.id, await captureCookies('anyang'));
+  await keepLoggedInSession(account.id, 'anyang');
+  flow('내 서재', `읽음${unreadable.length ? ` (못 읽은 목록: ${unreadable.join(', ')})` : ''}`);
   return result;
+}
+
+/** 상호대차 신청 내역만 읽는다 (보낸 신청이 들어갔는지 확인용, 조회만). 목록을 못 읽었으면 null, 세션이 끊겼으면 SessionExpired */
+async function readInterloansNow(account: LibraryAccount, member?: string): Promise<InterloanItem[] | null> {
+  await activate(account);
+  // 가족회원 이름으로 신청했으면 그 사람 것을 본다 (화면의 fnChangeUserNo 와 같은 조회)
+  const url = member ? `${ANYANG_MYPAGE.interloans}?currentPageNo=1&userNo=${encodeURIComponent(member)}` : ANYANG_MYPAGE.interloans;
+  const r = siteUp(await http(url, { referer: `${ANYANG_HOST}/intro/index.do`, step: 'mypage:신청 내역 확인' }));
+  const ev = r.url.includes('memberLogin.do') ? { state: 'out' as const, why: '로그인 화면으로 넘어감' } : loginEvidence(r.body);
+  if (ev.state === 'out') {
+    lastExpiry = { at: new Date().toISOString(), step: 'after-send', path: new URL(r.url).pathname, why: ev.why };
+    throw new SessionExpired();
+  }
+  const found = parseInterloans(r.body);
+  const list = ev.state === 'in' && listReadable(r.body, found.length) ? found : null;
+  flow('신청 내역 확인', list ? `${list.length}건 읽음` : `목록을 못 읽음 (${ev.why})`);
+  return list;
 }
 
 /**
@@ -800,6 +925,8 @@ async function readLoanHistoryNow(account: LibraryAccount): Promise<PastLoan[] |
   return list;
 }
 
+const NOT_ANYANG = '안양 도서관 책은 안양 계정으로 신청해요. 계정을 바꿔 주세요';
+
 export interface ApplyPlan {
   kind: 'interloan' | 'reservation';
   url: string;
@@ -827,6 +954,8 @@ async function prepareApplyNow(
   copy: { bookKey: string; regNo: string },
   pickupName: string | null,
 ): Promise<PrepareResult> {
+  // 의왕 계정으로 안양 신청 화면을 열면 늘 '로그인 후 이용'이라 의왕에 괜히 다시 로그인한다
+  if (siteOf(account) !== 'anyang') return { ok: false, reason: NOT_ANYANG };
   if (kind === 'reservation') {
     // 예약은 읽을 신청 화면이 없어 보내기 전에 로그인만 따로 확인한다
     await checkSessionNow(account);
@@ -842,20 +971,23 @@ async function prepareApplyNow(
   if (isLoginRequired(r.body)) {
     lastExpiry = { at: new Date().toISOString(), step: 'apply-popup', path: new URL(r.url).pathname, why: '로그인 필요 안내' };
     debugDecision('로그인 풀림 → 다시 로그인');
+    flow('신청 화면', '로그인 안 됨');
     throw new SessionExpired();
   }
   const form = parseApplyForm(r.body);
-  await saveSession(account.id, await captureCookies());
+  await keepLoggedInSession(account.id, 'anyang');
   const blocking = form.messages.filter((m) => !/선택하|입력하|확인하|선택해/.test(m));
   // 폼 값은 안양시 도서관 주소로만 보낸다 (팝업 HTML 이 다른 곳을 가리켜도)
   if (form.submitUrl && !form.submitUrl.startsWith(`${ANYANG_HOST}/`)) form.submitUrl = null;
   if (!form.submitUrl) {
     const reason = blocking[0] ?? '신청 화면에서 보낼 주소를 찾지 못했어요';
     debugDecision(`보낼 주소 없음 → 홈페이지 화면으로 (${reason})`);
+    flow('신청 화면', `보낼 주소 없음 (${reason})`);
     return { ok: false, reason, popupUrl, fallback: !blocking.length };
   }
   if (blocking.length) {
     debugDecision(`팝업 안내로 멈춤: ${blocking.join(' / ')}`);
+    flow('신청 화면', `도서관 안내로 멈춤 (${blocking.join(' / ')})`);
     return { ok: false, reason: blocking.join(' / '), popupUrl };
   }
   const fields: Record<string, string> = { ...form.fields, bookKey: form.fields.bookKey ?? copy.bookKey, regNo: form.fields.regNo ?? copy.regNo };
@@ -864,6 +996,7 @@ async function prepareApplyNow(
   const pick = pickupPlan(form, pickupName ?? '');
   if ('reason' in pick) {
     debugDecision(`수령처 못 맞춤 → 홈페이지 화면으로 (${pick.reason})`);
+    flow('신청 화면', '받을 도서관을 못 맞춤');
     return { ok: false, reason: pick.reason, popupUrl, fallback: true };
   }
   Object.assign(fields, pick.fields);
@@ -883,16 +1016,20 @@ export function planProblem(plan: ApplyPlan): string | null {
 /** 실제로 보낸다. fallback: 수령처 때문에 거절됨 → 홈페이지 화면으로 */
 async function submitApplyNow(account: LibraryAccount, plan: ApplyPlan): Promise<ApplyResult & { fallback?: boolean }> {
   if (!plan.url.startsWith(`${ANYANG_HOST}/`)) return { ok: false, message: '안양시 도서관이 아닌 주소로는 보내지 않아요', loginRequired: false };
+  if (siteOf(account) !== 'anyang') return { ok: false, message: NOT_ANYANG, loginRequired: false };
   const problem = planProblem(plan);
   if (problem) return { ok: false, message: problem, loginRequired: false, fallback: true };
   await activate(account);
   const r = await http(plan.url, { method: plan.method, data: plan.fields, referer: plan.referer, ajax: true, step: plan.kind === 'interloan' ? 'apply-submit' : 'reservation' });
   if (r.status >= 400) {
     debugDecision(`서버 오류 ${r.status}`);
-    return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false };
+    flow('신청 보냄', `HTTP ${r.status}`);
+    // 5xx 는 받은 뒤 오류일 수도 있다 → 됐는지 모름 (신청 내역으로 확인)
+    return { ok: false, message: `도서관 서버 오류 (HTTP ${r.status})`, loginRequired: false, unclear: r.status >= 500 };
   }
   const res = parseApplyResult(r.body);
   const fallback = !res.ok && plan.kind === 'interloan' && /수령|받을\s*도서관/.test(res.message);
+  flow('신청 보냄', `HTTP ${r.status} · ${res.ok ? '됨' : res.loginRequired ? '로그인 안내' : res.unclear ? '모름' : fallback ? '받을 도서관 거절' : '거절'} · ${r.body.length}자 · ${res.message}`);
   debugDecision(res.ok ? '신청 성공으로 판단' : fallback ? '수령처 거절 → 홈페이지 화면으로' : `실패로 판단: ${res.message}`);
   return { ...res, fallback };
 }
@@ -1138,16 +1275,16 @@ export const openUiwangInApp = (account: LibraryAccount, url: string) => openInA
  */
 export function openPasswordChangeInApp(account: LibraryAccount, url: string): Promise<void> {
   if (!isLibraryHost(url)) return Promise.reject(new Error('도서관 주소만 열어요'));
-  return withAccountLease(account.id, async () => {
+  return withAccountLease(account.id, () => alone(async () => {
     const site = siteOf(account);
-    await activate(account, true);
+    await plant(account);
     const closed = new Promise<void>((resolve) => void InAppBrowser.addListener('browserClosed', () => resolve()));
     await InAppBrowser.openInWebView({ url, options: WEBVIEW_OPTIONS });
     await closed;
     InAppBrowser.removeAllListeners();
     debugNote({ step: '비밀번호 변경 화면', path: safePath(url), status: null, kind: 'inapp', length: 0, messages: ['닫음'] });
     if (await hasLibSession(site)) await saveSession(account.id, await captureCookies(site));
-  });
+  }));
 }
 
 // ---------- 한 번에 한 계정 (쿠키 저장소가 하나라 안양·의왕·가족 계정이 겹치면 서로 로그인을 끊는다) ----------
@@ -1157,6 +1294,7 @@ export const readLoanHistory = (account: LibraryAccount) => withAccountLease(acc
 export const prepareApply = (account: LibraryAccount, kind: 'interloan' | 'reservation', copy: { bookKey: string; regNo: string }, pickupName: string | null) =>
   withAccountLease(account.id, () => prepareApplyNow(account, kind, copy, pickupName));
 export const submitApply = (account: LibraryAccount, plan: ApplyPlan) => withAccountLease(account.id, () => submitApplyNow(account, plan));
+export const readInterloans = (account: LibraryAccount, member?: string) => withAccountLease(account.id, () => readInterloansNow(account, member));
 export const prepareAction = (account: LibraryAccount, kind: ActionKind, title: string) => withAccountLease(account.id, () => prepareActionNow(account, kind, title));
 export const runAction = (account: LibraryAccount, req: ActionRequest) => withAccountLease(account.id, () => runActionNow(account, req));
 export const prepareUnmanned = (account: LibraryAccount, ref: UwRef, manageCode: string) => withAccountLease(account.id, () => prepareUnmannedNow(account, ref, manageCode));
@@ -1165,5 +1303,5 @@ export const submitUw = (account: LibraryAccount, plan: UwPlan) => withAccountLe
 export const findUwRef = (account: LibraryAccount, book: { title: string; authors: string[]; isbn13: string | null }, libraryId: string) =>
   withAccountLease(account.id, () => findUwRefNow(account, book, libraryId));
 export const openInApp = (account: LibraryAccount, url: string, retried = false) => withAccountLease(account.id, () => openInAppNow(account, url, retried));
-export const relogin = (account: LibraryAccount) => withAccountLease(account.id, () => reloginNow(account));
+export const relogin = (account: LibraryAccount) => withAccountLease(account.id, () => reloginOnce(account));
 export const withSession = <T>(account: LibraryAccount, fn: () => Promise<T>) => withAccountLease(account.id, () => withSessionNow(account, fn));
