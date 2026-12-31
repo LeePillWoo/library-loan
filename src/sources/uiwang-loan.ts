@@ -8,6 +8,8 @@
 //   fnLoanReservationApply(regCode, regNo, manageCode, publishFormCode) → POST /loan/reservationApplyProc.do (JSON {msg}).
 // 로그인 뒤 실제 버튼·팝업 구조는 아직 못 봤다 → 버튼은 onclick 함수 이름으로, 팝업은 일반 폼으로 읽고 구조는 디버그 기록에 남긴다.
 import { dotDate, text } from './html.ts';
+import { closureOn, type LibInfo } from '../core/libinfo.ts';
+import { libraryById } from '../core/libraries.ts';
 import { UIWANG_RULES } from '../core/quota.ts';
 import { buildAction, type ActionKind, type BuiltAction } from './anyang-actions.ts';
 
@@ -303,13 +305,14 @@ export function unmannedPickupUntil(loadedOn: string): string {
   return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
 }
 
-/** 무인예약 신청 시각 → 기기에 들어가는 날 (17시 전이면 그날, 뒤면 다음 날. 휴관일은 다음 개관일: 호출하는 쪽이 넘김) */
-export function unmannedLoadDay(at: Date): string {
+/** 무인예약 신청 시각 → 기기에 들어가는 날 (17시 전이면 그날, 뒤면 다음 날. 휴관일은 다음 개관일). libraryId 를 주면 그 도서관 휴관일을 건너뛴다 */
+export function unmannedLoadDay(at: Date, libraryId?: string | null, info?: LibInfo): string {
   const kst = new Date(at.getTime() + 9 * 3600_000);
-  const day = kst.toISOString().slice(0, 10);
-  if (kst.getUTCHours() < UNMANNED_RULES.loadHour) return day;
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+  const lib = libraryId ? libraryById(libraryId) : undefined;
+  const after = kst.getUTCHours() < UNMANNED_RULES.loadHour ? 0 : 1;
+  const day = (n: number) => new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate() + n)).toISOString().slice(0, 10);
+  for (let n = after; lib && n < after + 14; n++) if (!closureOn(lib, info, day(n))) return day(n);
+  return day(after);
 }
 
 // ---------- 내 서재 버튼: 반납연기·예약 취소·무인예약 취소 (앱 안에서) ----------

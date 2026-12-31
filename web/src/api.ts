@@ -7,7 +7,7 @@ import type { AvailabilityResult, BookCandidate, Library } from '../../src/core/
 type CoverResult = { url: string | null; source: string | null; isbn13?: string | null };
 
 /** 책 맞추기 규칙이 바뀌면 올린다: 폰이 일주일 갖고 있던 옛 표지·소개 응답을 쓰지 않게 */
-const MATCH_VERSION = '2';
+const MATCH_VERSION = '3';
 
 export interface AppConfig {
   libraries: Library[];

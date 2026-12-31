@@ -150,8 +150,8 @@ export function parseNoticeList(html: string): NoticeRow[] {
   return out;
 }
 
-/** 휴관·운영 시간과 관련된 공지만 (특강·채용 등은 뺌) */
-export const CLOSURE_WORDS = /휴관|휴실|휴무|임시|운영\s*시간|단축|중단|재개관|공사|폐관|점검|정전|이전\s*(개관|안내)/;
+/** 휴관·운영 시간, 상호대차 같은 서비스가 멈추거나 늦어지는 공지만 (특강·채용 등은 뺌) */
+export const CLOSURE_WORDS = /휴관|휴실|휴무|임시|운영\s*시간|단축|중단|재개관|공사|폐관|점검|정전|이전\s*(개관|안내)|연장\s*개방|(상호\s*대차|배송|대출|반납|예약).*(중지|지연|미실시|불가)/;
 const NOT_CLOSURE = /채용|모집|합격|특강|프로그램|강좌|선정|결과/;
 export const isClosureNotice = (title: string) => CLOSURE_WORDS.test(title) && !NOT_CLOSURE.test(title);
 

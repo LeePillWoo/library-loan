@@ -2,7 +2,7 @@
 // 누구 이름으로(가족 계정 아바타), 남은 예약 수, 반납예정일·먼저 예약한 사람 → '예약 신청'을 한 번 눌러야 보낸다.
 // 성공: 신청 기록 + 알림함 + 내 서재 새로 읽기(예약 목록, 도착·찾아갈 기한 알림은 내 서재 예약현황에서). 실패: 이유 + 홈페이지(앱 안 브라우저).
 // 읽을 목록 책은 이 칩이 버튼이 아니다 (loanRule.anyangReserve 가 비움). 책 정보 시트의 '다른 방법'에서 사람이 고를 때만 온다.
-import { duplicateWarnings, type ApplyLogEntry, type LibraryAccount } from '../../src/core/account.ts';
+import { duplicateWarnings, siteName, type ApplyLogEntry, type LibraryAccount } from '../../src/core/account.ts';
 import type { AppliedBook } from '../../src/core/notify.ts';
 import type { Rules } from '../../src/core/quota.ts';
 import type { BookCandidate } from '../../src/core/types.ts';
@@ -111,14 +111,14 @@ function render() {
   const leftText = (left: number | null) => (left === null ? '' : left > 0 ? `${left}권 남음` : '다 씀');
   const chips =
     accs.length > 1
-      ? `<div class="chips" role="radiogroup" aria-label="누구 이름으로">${accs
+      ? `<div class="chips acc-chips" role="radiogroup" aria-label="안양 도서관 계정, 누구 이름으로">${accs
           .map((x) => {
             const r = rows.find((y) => y.id === x.id)!;
             const note = x.sessionState === 'expired' ? '로그인 필요' : leftText(r.left);
-            return `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-ay-acc="${esc(x.id)}">${d.avatar(x.id, x.nickname)}${esc(x.nickname)}${note ? ` <small class="chip-note">${esc(note)}</small>` : ''}</button>`;
+            return `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-ay-acc="${esc(x.id)}">${d.avatar(x.id, x.nickname)}<small class="chip-note">${siteName(x)}</small> ${esc(x.nickname)}${note ? ` <small class="chip-note">${esc(note)}</small>` : ''}</button>`;
           })
           .join('')}</div>`
-      : `<p class="meta">계정 ${d.avatar(acc.id, acc.nickname)}${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`;
+      : `<p class="meta">계정 ${d.avatar(acc.id, acc.nickname)}${siteName(acc)} · ${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`;
   const waiting = copy?.reservations ?? h?.waiting;
   const due = copy?.dueDate ?? h?.earliestDue ?? null;
   const canSend = !s.busy && !blocks.length && (!!copy || !h?.items?.length);

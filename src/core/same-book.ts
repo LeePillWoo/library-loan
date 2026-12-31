@@ -71,6 +71,8 @@ interface Parts {
   /** 권차 뒤 = 그 권의 제목, 부제 뗀 것 */
   name: string | null;
   nameMain: string | null;
+  /** '시리즈 번호 권제목' 을 문장부호 없이 이어 쓴 영어 제목 (아래 looseSeries) */
+  loose: { series: string; name: string } | null;
   /** 괄호를 떼어 낸 모양 */
   cut?: boolean;
 }
@@ -80,6 +82,20 @@ const VOL = /^(.+?)(?:[\s.,#(:]+|(?<=[가-힣]))(?:제\s*|vol(?:ume)?\.?\s*|book
 function split(t: string): [string, string | null] {
   const m = t.match(/^(.*?[\p{L}\p{N}].*?)\s*(?:[:：]|\s-\s)\s*(.*[\p{L}\p{N}].*)$/u);
   return m ? [m[1]!, m[2]!] : [t, null];
+}
+
+/**
+ * 'Magic Tree House 1 Dinosaurs Before Dark' → 시리즈 'Magic Tree House' + 권제목 'Dinosaurs Before Dark'.
+ * 숫자가 제목의 일부일 수 있어('Apollo 13 …', 'Grade 3 …', 'Top 10 of …') 시리즈가 뜻 있는 두 낱말 이상, 권제목이 짧지 않을 때만.
+ * 이걸로 맞으면 near: 자동으로 붙이려면 저자까지 맞아야 한다.
+ */
+function looseSeries(text: string): Parts['loose'] {
+  if (HANGUL.test(text)) return null;
+  const m = text.match(/^([^\d,:.]+?)\s+(?:book\s+|vol(?:ume)?\s+|no\s+|#\s*)?\d{1,3}\s+([^\d\s].*)$/i);
+  if (!m || /\b(?:grades?|levels?|ages?|steps?|stages?|parts?|units?|top|over|the|first|last)$/i.test(m[1]!)) return null;
+  const first = words(m[2]!)[0] ?? '';
+  if (significant(m[1]!).length < 2 || isShortTitle(m[2]!) || (STOP.has(first) && !ARTICLES.has(first))) return null;
+  return { series: pnorm(m[1]!), name: pnorm(m[2]!) };
 }
 
 function partsOf(t: string): Parts {
@@ -96,6 +112,7 @@ function partsOf(t: string): Parts {
     series: v ? pnorm(v[1]!) : null,
     name: name ? pnorm(name) : null,
     nameMain: name ? pnorm(split(name)[0]) : null,
+    loose: v ? null : looseSeries(text),
   };
 }
 
@@ -167,6 +184,7 @@ function compareParts(a: Parts, b: Parts): TitleMatch {
     if (o.full === s.sub) return (HANGUL.test(o.full) ? o.full.length >= 6 : significant(o.text).length >= 3) ? 'exact' : 'near';
     if (o.full === s.main) return 'near';
   }
+  for (const [x, o] of [[a, b], [b, a]] as const) if (x.loose && !o.loose && (o.full === x.loose.name || (o.main === x.loose.series && o.sub === x.loose.name))) return 'near';
   return tailOf(a.text, b.text) || tailOf(b.text, a.text) ? 'near' : 'no';
 }
 
@@ -209,6 +227,7 @@ function nearIndexKeys(title: string): string[] {
   const out = new Set(titleIndexKeys(title));
   for (const p of shapes(title)) {
     if (p.vol && !p.name && p.series) out.add(p.series);
+    if (p.loose) out.add(p.loose.name);
     const w = words(p.text);
     w.forEach((x, i) => x === 'and' && i < w.length - 1 && out.add(pnorm(w.slice(i + 1).join(' '))));
   }

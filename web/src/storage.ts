@@ -359,10 +359,10 @@ export class Repo {
 
   /** 저장된 퍼플 책 연결을 새 맞추기 규칙으로 다시 봤는지 (규칙 판 번호) */
   matchRulesDone(): boolean {
-    return (this.store.get<number>('match-rules') ?? 0) >= 2;
+    return (this.store.get<number>('match-rules') ?? 0) >= 3;
   }
   markMatchRulesDone() {
-    this.store.set('match-rules', 2);
+    this.store.set('match-rules', 3);
   }
 
   /** 날짜별 캐시 (예: 주간 신청 카드 결과). 하루 지나면 무시 */

@@ -97,7 +97,8 @@ describe('찾기·태그·목록', () => {
   });
   it('빠른 찾기는 same-book 규칙과 같은 답', () => {
     const all = [SPACE, SEA, 'Why?', 'Why? (우주)', '만복이네 떡집', '만복이네 떡집 1', '만복이네 떡집. 2, 장군이네 떡집', '장군이네 떡집', '어린 왕자 = The Little Prince', 'The Little Prince', '마당을 나온 암탉 : 황선미 동화', '마당을 나온 암탉',
-      'Cam Jansen and the mystery of the stolen diamonds', 'The mystery of the stolen diamonds', 'Junie B. Jones and the stupid smelly bus. 1', 'Junie B. Jones and the stupid smelly bus', 'Dog man. 2, Unleashed', 'Dog Man Unleashed', 'Dog Man : Unleashed', 'Unleashed', '구름빵 (개정판)', '구름빵'];
+      'Cam Jansen and the mystery of the stolen diamonds', 'The mystery of the stolen diamonds', 'Junie B. Jones and the stupid smelly bus. 1', 'Junie B. Jones and the stupid smelly bus', 'Dog man. 2, Unleashed', 'Dog Man Unleashed', 'Dog Man : Unleashed', 'Unleashed', '구름빵 (개정판)', '구름빵',
+      'Magic Tree House 1 Dinosaurs Before Dark', 'Magic tree house. 1, Dinosaurs before dark', 'Magic Tree House : Dinosaurs Before Dark', 'Dinosaurs Before Dark', 'Magic Tree House'];
     for (const a of all) for (const b of all) expect([a, b, titleFinder([a])(b)]).toEqual([a, b, sameTitle(a, b)]);
   });
 });

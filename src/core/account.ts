@@ -4,6 +4,9 @@ import type { LoginProblem } from './login-failure.ts';
 import type { InterloanItem, LoanItem, ReservationItem } from '../sources/anyang-mypage.ts';
 import { RULES, type Rules } from './quota.ts';
 
+/** 계정이 어느 도서관 것인지 화면에 쓰는 글자 */
+export const siteName = (a: Pick<LibraryAccount, 'site'>): '안양' | '의왕' => (a.site === 'uiwang' ? '의왕' : '안양');
+
 /** 폰에 저장하는 계정. 비밀번호는 없다 (로그인은 도서관 화면에서 직접, 세션 쿠키만 보관) */
 export interface LibraryAccount {
   id: string;

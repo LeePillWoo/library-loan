@@ -343,13 +343,13 @@ export function weeklyMissed(repo: Repo, day: string, weekday: number): boolean 
 /** 실행 결과 → 성공 알림 한 건에 넣을 책들 (상호대차·무인예약) */
 export function appliedBooks(result: AutoRunResult, accounts: LibraryAccount[], pickupId: string, today: string): AppliedBook[] {
   const pickup = libraryById(pickupId);
-  const load = unmannedLoadDay(new Date(result.ranAt));
   return result.rows
     .filter((r) => r.done === 'applied' || r.done === 'unmanned')
     .map((r) => {
       const who = accounts.find((a) => a.id === r.accountId)?.nickname ?? '';
       if (r.done === 'unmanned') {
         const code = Object.entries(UNMANNED).find(([, v]) => libraryById(v.libraryId)?.name === r.libraryName)?.[0];
+        const load = unmannedLoadDay(new Date(result.ranAt), code ? UNMANNED[code]!.libraryId : null);
         return { title: r.title, who, from: null, to: `${code ? UNMANNED[code]!.short : (r.libraryName ?? '')} 무인예약 기기`, arrival: `${load.slice(5).replace('-', '/')} 17시부터 ${unmannedPickupUntil(load).slice(5).replace('-', '/')} 17시까지`, kind: 'unmanned' as const };
       }
       return { title: r.title, who, from: r.libraryName ?? null, to: pickup?.name ?? null, arrival: arrivalShort(today, pickup), kind: 'interloan' as const };

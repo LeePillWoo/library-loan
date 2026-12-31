@@ -119,6 +119,11 @@ describe('무인예약 단계·날짜', () => {
   it('17시 전 신청은 그날, 뒤는 다음 날 기기에. 다음 날 17시까지', () => {
     expect(unmannedLoadDay(new Date('2026-12-21T07:00:00Z'))).toBe('2026-12-21'); // 16시 KST
     expect(unmannedLoadDay(new Date('2026-12-21T09:30:00Z'))).toBe('2026-12-22'); // 18:30 KST
+    // 휴관일(신정·매주 금요일)은 건너뛰고 다음 개관일
+    expect(unmannedLoadDay(new Date('2026-12-31T09:30:00Z'), 'uiwang-naeson')).toBe('2027-01-02');
+    expect(unmannedLoadDay(new Date('2027-01-08T01:00:00Z'), 'uiwang-global')).toBe('2027-01-09');
+    expect(unmannedLoadDay(new Date('2026-12-21T07:00:00Z'), 'uiwang-global')).toBe('2026-12-21');
+    expect(unmannedLoadDay(new Date('2027-01-05T01:00:00Z'), 'uiwang-global', { months: ['2027-01'], off: [['2027-01-05', '임시 휴관']] })).toBe('2027-01-06');
     expect(unmannedPickupUntil('2026-12-31')).toBe('2027-01-01');
   });
 });

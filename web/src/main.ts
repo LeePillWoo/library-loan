@@ -7,7 +7,7 @@ import { avatar, avatarPicker, forgetAvatar, saveAvatar, bindAvatars } from './a
 // 웹앱 진입점. 화면 6개(찾기·읽을 목록·내 서재·기록·도서관·설정)를 하단 탭으로 오간다.
 // 신청: APK 에서는 확인 화면을 거쳐 "신청"을 한 번 누르면 앱이 도서관에 보낸다(사용자 세션, 비밀번호 저장 없음).
 //       웹 브라우저에서는 안양시 도서관 검색 화면을 열어 준다.
-import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, type LibraryAccount } from '../../src/core/account.ts';
+import { accountQuota, dLabel, duplicateWarnings, homeSummary, libraryFull, renewInfo, siteName, type LibraryAccount } from '../../src/core/account.ts';
 import { runErrorNotice } from '../../src/core/run-notice.ts';
 import { arrivalShort, arrivalText } from '../../src/core/arrival.ts';
 import { LIBRARIES, isTemporarilyClosed, localDay, localStamp, pickupProblem, toIsoDate, weekdayName } from '../../src/core/libraries.ts';
@@ -1286,7 +1286,7 @@ function renderUwSheet() {
   const h = a.holdings.find((x) => x.libraryId === st.libraryId);
   if (st.result) {
     const r = st.result;
-    const load = unmannedLoadDay(new Date());
+    const load = unmannedLoadDay(new Date(), st.libraryId, libInfo?.libs[st.libraryId]);
     const guide =
       st.kind === 'unmanned'
         ? `${md(load)} 17시에 기기에 넣으면 알림톡이 와요. ${m?.machine ?? '기기'}에서 회원증을 대고 비밀번호 4자리를 넣어 빌려요. ${md(unmannedPickupUntil(load))} 17시까지 보관해요`
@@ -1311,7 +1311,7 @@ function renderUwSheet() {
       ? uq && uq.activeUnmanned >= UNMANNED_RULES.max ? `무인예약은 1인 ${UNMANNED_RULES.max}권까지예요 (지금 ${uq.activeUnmanned}권)` : full
       : uq && uq.activeReservations >= UW_RESERVE_RULES.max ? `예약은 1인 ${UW_RESERVE_RULES.max}권까지예요 (지금 ${uq.activeReservations}권)` : null) ?? null;
   const suspended = q?.suspendedUntil && q.suspendedUntil >= today() ? '대출 정지 중이에요' : null;
-  const load = unmannedLoadDay(new Date());
+  const load = unmannedLoadDay(new Date(), st.libraryId, libInfo?.libs[st.libraryId]);
   const rows =
     st.kind === 'unmanned'
       ? `<dl class="confirm">
@@ -1328,7 +1328,7 @@ function renderUwSheet() {
   const label = st.kind === 'unmanned' ? `무인예약대출 신청 · ${m?.short ?? name} 기기` : `예약 신청 · ${name}`;
   openSheet(`<div class="sheet-head">${mascot('read', 64)}<div><p class="sheet-kicker">의왕 ${esc(name)}</p><h2>${kindWord} 신청</h2></div></div>
     <p>${bookLine(book, esc)}</p>
-    ${accs.length > 1 ? `<div class="chips" role="radiogroup" aria-label="누구 계정으로">${accs.map((x) => `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-uw-acc="${x.id}">${avatar(x.id,x.nickname)}${esc(x.nickname)}</button>`).join('')}</div>` : `<p class="meta">계정 ${avatar(acc.id,acc.nickname)}${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`}
+    ${accs.length > 1 ? `<div class="chips acc-chips" role="radiogroup" aria-label="의왕 도서관 계정, 누구 계정으로">${accs.map((x) => `<button class="chip ${x.id === acc.id ? 'on' : ''}" role="radio" aria-checked="${x.id === acc.id}" data-uw-acc="${x.id}">${avatar(x.id,x.nickname)}<small class="chip-note">${siteName(x)}</small> ${esc(x.nickname)}</button>`).join('')}</div>` : `<p class="meta">계정 ${avatar(acc.id,acc.nickname)}${siteName(acc)} · ${esc(acc.nickname)}${acc.sessionState === 'expired' ? ' · 로그인이 풀려 있어 신청할 때 다시 로그인해요' : ''}</p>`}
     ${rows}
     ${block || suspended ? `<p class="warn-line">${esc((block ?? suspended)!)}</p>` : ''}
     <div class="sheet-actions"><button class="btn" data-sheet="close">닫기</button><button class="btn primary" data-uw-act="send" ${st.busy || block || suspended ? 'disabled' : ''}>${st.busy ? '신청하는 중' : esc(label)}</button></div>`);
@@ -1392,7 +1392,7 @@ async function sendUw() {
     test: false,
   });
   if (st.result!.ok) {
-    const load = unmannedLoadDay(new Date());
+    const load = unmannedLoadDay(new Date(), st.libraryId, libInfo?.libs[st.libraryId]);
     notifyApplied([{ title: book.title, who: acc.nickname, from: null, to: st.kind === 'unmanned' ? `${m?.short ?? name} 무인예약 기기` : `의왕 ${name}`, arrival: st.kind === 'unmanned' ? `${md(load)} 17시부터 ${md(unmannedPickupUntil(load))} 17시까지` : null, kind }]);
     void refreshAccount(acc.id, true);
   }
@@ -1431,7 +1431,7 @@ function renderConfirm() {
         ? '<p class="meta">이 계정의 내 서재를 아직 읽지 않아 남은 권수를 몰라요.</p>'
         : '';
   const rows: Array<[string, string]> = [
-    ['계정', `${acc?avatar(acc.id,acc.nickname):""}<select id="confirm-account" aria-label="계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
+    ['계정', `${acc?avatar(acc.id,acc.nickname):""}<select id="confirm-account" aria-label="안양 도서관 계정">${list.map((x) => `<option value="${x.id}" ${x.id === acc?.id ? 'selected' : ''}>${siteName(x)} · ${esc(x.nickname)}${x.sessionState === 'expired' ? ' (로그인 필요)' : ''}</option>`).join('')}</select>`],
     ['책', `${bookLine(book, esc)}<span class="meta num">ISBN ${esc(book.isbn13 ?? a.isbn13)}</span>`],
     [c.kind === 'interloan' ? '책 있는 곳' : '예약할 곳', `<b>${esc(libName(c.libraryId))}</b>${copy ? `<span class="meta">${copy.callNo ? `<span class="spine">${esc(copy.callNo)}</span> ` : ''}<span class="num">${esc(copy.regNo)}</span></span>` : '<span class="warn-line">이 도서관 책의 등록번호를 못 찾았어요</span>'}`],
   ];

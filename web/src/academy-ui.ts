@@ -1,3 +1,4 @@
+import { siteName } from '../../src/core/account.ts';
 import { localDay } from '../../src/core/libraries.ts';
 import { avatar, avatarPicker, forgetAvatar, saveAvatar } from './avatar.ts';
 // 학원 커리큘럼 연결 (APK 전용). '확인하기'를 눌렀을 때만 학원 사이트에 묻는다(매일 자동 조회 없음).
@@ -182,7 +183,7 @@ export function studentSheet(id: string | null) {
       ${avatarPicker(s?.id,s ? displayName(s) : '')}
       <label class="field"><span>학생 이름</span><input name="name" maxlength="20" required autocomplete="off" value="${esc(s ? studentName(s.id) ?? '' : '')}" /></label>
       <label class="field"><span>부모님 휴대폰 번호 ${s ? '(바꿀 때만)' : ''}</span><input name="phone" inputmode="numeric" maxlength="13" ${s ? '' : 'required'} autocomplete="off" placeholder="숫자만 입력" /></label>
-      ${accs.length ? `<label class="field"><span>누구 도서관 계정으로 신청할까요</span><select name="account"><option value="">정하지 않음</option>${accs.map((a) => `<option value="${a.id}" ${s?.accountId === a.id ? 'selected' : ''}>${esc(a.nickname)}</option>`).join('')}</select></label>` : ''}
+      ${accs.length ? `<label class="field"><span>누구 도서관 계정으로 신청할까요</span><select name="account"><option value="">정하지 않음</option>${accs.map((a) => `<option value="${a.id}" ${s?.accountId === a.id ? 'selected' : ''}>${siteName(a)} · ${esc(a.nickname)}</option>`).join('')}</select></label>` : ''}
       <p class="meta">이름과 번호는 이 폰 보관함(암호화)에만 두고, 확인할 때 이 폰에서 학원 사이트로만 보내요. 백업·문제 내용 복사에는 안 들어가요</p>
       <div class="sheet-actions">${s ? '<button type="button" class="btn danger" data-st="delete">학생 지우기</button>' : '<button type="button" class="btn" data-sheet="close">닫기</button>'}<button class="btn primary">${s ? '저장' : '추가하고 확인하기'}</button></div>
     </form>`, { center: true });
