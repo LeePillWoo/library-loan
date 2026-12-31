@@ -26,10 +26,16 @@ final class Vault {
     private Vault() {}
 
     // 두 스레드(앱 화면·백그라운드)가 동시에 처음 키를 만들면 한쪽 키로 쓴 값이 못 읽히게 된다 → 한 번에 하나만
-    private static synchronized SecretKey key() throws Exception {
-        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
-        if (ks.containsAlias(KEY_ALIAS)) return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
+    // 읽을 때는 키를 만들지 않는다(null): 키스토어가 잠깐 '없음'이라고 할 때 새로 만들면 저장해 둔 것이 모두 못 읽게 된다
+    private static synchronized SecretKey key(boolean create) throws Exception {
+        for (int i = 0; ; i++) {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (ks.containsAlias(KEY_ALIAS)) return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
+            if (i == 2) break;
+            Thread.sleep(100);
+        }
+        if (!create) return null;
         KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         gen.init(
             new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -47,7 +53,7 @@ final class Vault {
 
     static void put(Context ctx, String name, String value) throws Exception {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.ENCRYPT_MODE, key());
+        c.init(Cipher.ENCRYPT_MODE, key(true));
         byte[] enc = c.doFinal(value.getBytes(StandardCharsets.UTF_8));
         String packed = Base64.encodeToString(c.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(enc, Base64.NO_WRAP);
         prefs(ctx).edit().putString(name, packed).apply();
@@ -80,8 +86,10 @@ final class Vault {
             return invalid(name, "vault_format", () -> remove(ctx, name));
         }
         try {
+            SecretKey key = key(false);
+            if (key == null) return new ReadResult(null, name.startsWith("cred:") ? "vault_auth_tag" : null);
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
+            c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
             return new ReadResult(new String(c.doFinal(enc), StandardCharsets.UTF_8), null);
         } catch (AEADBadTagException e) {
             return invalid(name, "vault_auth_tag", () -> remove(ctx, name));

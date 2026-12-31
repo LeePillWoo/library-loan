@@ -29,7 +29,8 @@ import { hasAutoLogin, openPasswordChangeInApp, savedLoginId, takeLoginProblem }
 import { mountLoginProblemBanner } from './login-problem-ui.ts';
 import { loginProblemNotice, nextLoginProblem } from '../../src/core/login-failure.ts';
 import { accountsToRecheck, accountsToRevive, useSavedLogin, updateLoginNotice, versionChanged } from '../../src/core/session.ts';
-import { allowAutoLogin, loginNeedsInput, loginStopOf, debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, readMemberCard, openMyInfoInApp, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
+import { EXPIRED_AT_SEND, UNSURE_NOW, sendInterloan } from './apply-once.ts';
+import { flowText, allowAutoLogin, loginNeedsInput, loginStopOf, debugNote, openInApp, openPlainInApp, SessionExpired, autoLogin, diagnosticReport, forgetSession, isNative, loginInApp, removeAutoLogin, saveAutoLogin, withSession, openPopupInApp, openPopupAndWait, prepareApply, prepareAction, runAction, readMyLibrary, readLoanHistory, readMemberCard, openMyInfoInApp, submitApply, resetActive, setDebug, debugEntries, debugForms, type ApplyPlan } from './library.ts';
 import { mascot } from './mascot.ts';
 import { Background, syncSchedule } from './background.ts';
 import { parseBookList, type ListEntry } from '../../src/core/batch.ts';
@@ -1108,12 +1109,14 @@ interface ConfirmState {
   fallback: string | null;
 }
 let confirmState: ConfirmState | null = null;
+const anyangAccounts = () => accounts().filter((x) => siteOf(x) === 'anyang');
 
 function openConfirm(kind: 'interloan' | 'reservation', libraryId: string) {
   confirmState = {
     kind,
     libraryId,
-    accountId: activeAccount()?.id ?? null,
+    // 안양 책은 안양 계정으로만. 지금 고른 계정이 의왕이면 안양 계정으로 바꿔 연다 (의왕 계정으로 열면 늘 '로그인 풀림'이 됐다)
+    accountId: (anyangAccounts().find((x) => x.id === activeAccount()?.id) ?? anyangAccounts()[0])?.id ?? null,
     busy: false,
     plan: null,
     result: null,
@@ -1408,7 +1411,7 @@ function renderConfirm() {
   const c = confirmState!;
   const a = search.availability!;
   const book = search.chosen!;
-  const list = accounts();
+  const list = anyangAccounts();
   const acc = list.find((x) => x.id === c.accountId) ?? null;
   const copy = pickCopy(c.kind, c.libraryId);
   const what = c.kind === 'interloan' ? '상호대차' : '예약';
@@ -1420,7 +1423,7 @@ function renderConfirm() {
   }
   const q = acc?.status ? accountQuota(acc.status, today(), rulesOf(acc)) : null;
   const blocks = q ? (c.kind === 'interloan' ? q.interloanBlocks : q.reservationBlocks) : [];
-  const dups = duplicateWarnings(book, acc?.id ?? '', list, repo.applyLog().filter((e) => !e.test));
+  const dups = duplicateWarnings(book, acc?.id ?? '', accounts(), repo.applyLog().filter((e) => !e.test));
   const sessionNote =
     acc?.sessionState === 'expired' || c.expired
       ? '<p class="warn-line">로그인이 끊겼어요. 다시 로그인해 주세요.</p>'
@@ -1558,7 +1561,8 @@ async function sendApply() {
   try {
     // 미리 읽어 둔 신청 화면이 5분 안이면 그대로 쓴다 (도서관 요청을 줄임)
     const fresh = c.prep && Date.now() - c.prepAt < 5 * 60 * 1000 ? ({ ok: true, plan: c.prep } as const) : null;
-    const prep = fresh ?? (await withSession(acc, () => prepareApply(acc, c.kind, copy, c.kind === 'interloan' ? libName(a.pickupId) : null)));
+    const prepare = () => prepareApply(acc, c.kind, copy, c.kind === 'interloan' ? libName(a.pickupId) : null);
+    const prep = fresh ?? (await withSession(acc, prepare));
     if (!prep.ok) {
       c.popupUrl = prep.popupUrl ?? (c.kind === 'interloan' ? interloanPopupUrl(copy.bookKey, copy.regNo) : null);
       if (prep.fallback) c.fallback = prep.reason;
@@ -1570,8 +1574,20 @@ async function sendApply() {
         c.prepAt = Date.now();
       }
       {
-        const r = await submitApply(acc, plan);
-        if (r.loginRequired) throw new SessionExpired();
+        const r = c.kind === 'interloan' ? await sendInterloan(acc, plan, { title: book.title, today: today() }, prepare) : await submitApply(acc, plan);
+        if (r.loginRequired) {
+          const err = new SessionExpired();
+          err.autoLoginFailed = EXPIRED_AT_SEND;
+          throw err;
+        }
+        if (r.unclear) {
+          // 됐는지 모름: 실패라고 하지 않고, 또 누르기 전에 신청 내역을 보게 한다
+          c.error = UNSURE_NOW;
+          c.prep = null;
+          c.busy = false;
+          renderConfirm();
+          return void refreshAccount(acc.id, true);
+        }
         if (r.fallback) {
           // 받을 도서관 때문에 거절됨 → 도서관 신청 화면으로 바로 넘긴다
           c.fallback = r.message;
@@ -1998,7 +2014,7 @@ async function copyDiagnostic(problem: string) {
 
 /** 자동 로그인 스위치 켜기: 저장된 정보가 남아 있으면 바로 켜고, 없으면 받는다 */
 async function turnOnAutoLogin(id: string) {
-  if (isNative() && !loginStopOf(id) && (await hasAutoLogin(id).catch(() => false))) {
+  if (isNative() && !loginStopOf({ id, site: accounts().find((a) => a.id === id)?.site }) && (await hasAutoLogin(id).catch(() => false))) {
     repo.updateAccount(id, { autoLogin: true });
     toast('저장된 로그인 정보로 자동 로그인을 켰어요');
     return render();
@@ -2060,7 +2076,7 @@ function autoLoginSheet(id: string) {
 function loginResultSheet(id: string, nickname: string, failReason: string | null) {
   const now = accounts().find((a) => a.id === id);
   const ok = !failReason && now?.sessionState === 'ok' && !!now.status;
-  const retype = !ok && !!now?.autoLogin && !loginNeedsInput(id);
+  const retype = !ok && !!now?.autoLogin && !!now && !loginNeedsInput(now);
   openSheet(`<div class="sheet-head">${mascot(ok ? 'happy' : 'sleepy', 64)}<div><p class="sheet-kicker">${esc(nickname)}</p><h2>${ok ? '로그인됐어요' : '로그인이 안 됐어요'}</h2></div></div>
     <p class="note">${ok ? `내 서재(대출·상호대차·예약)를 읽어 왔어요.${now?.autoLogin ? ' 로그인이 풀려도 앱이 알아서 다시 로그인해요.' : ''}` : esc(failReason ?? '로그인을 마치지 못한 것 같아요. 한 번 더 해 보세요.')}</p>
     ${retype ? '<button class="link inline" data-login="retype">아이디·비밀번호 다시 넣기</button>' : ''}
@@ -2076,12 +2092,12 @@ async function loginAccount(id: string): Promise<void> {
   if (!acc) return;
   // 저장된 아이디·비밀번호가 있으면 묻지 않고 바로 로그인한다. 사람이 봐야 할 때만 입력 창
   const saved = isNative() && (await hasAutoLogin(id).catch(() => false));
-  if (!useSavedLogin(acc, saved, !!loginStopOf(id))) return retypeLogin(id);
+  if (!useSavedLogin(acc, saved, !!loginStopOf(acc))) return retypeLogin(id);
   toast(`${acc.nickname}: 저장된 정보로 로그인하는 중이에요`);
   await refreshAccount(id, true);
   const fail = loggedInNow(id);
   if (!fail) return void toast(`${acc.nickname} 로그인했어요`);
-  if (loginNeedsInput(id)) return retypeLogin(id);
+  if (loginNeedsInput(acc)) return retypeLogin(id);
   // 인터넷·사이트 문제처럼 비밀번호와 상관없는 실패: 입력을 다시 시키지 않고 이유만
   loginResultSheet(id, acc.nickname, fail);
 }
@@ -3671,6 +3687,7 @@ async function debugText(): Promise<string> {
   const lines = [`[콩이의 도서관 디버그 기록] 앱 ${upd.current ?? (await currentVersion()) ?? '-'} · ${localStamp(new Date().toISOString()).slice(0, 16)}`];
   for (const e of entries)
     lines.push(`${localStamp(e.at).slice(5)} ${e.step} ${e.status ?? '-'} ${e.kind} ${e.length}B ${e.path}${e.messages.length ? `\n  문구: ${e.messages.join(' / ')}` : ''}${e.decision ? `\n  판단: ${e.decision}` : ''}`);
+  lines.push('', '[단계 기록]', flowText());
   for (const t of Object.values(forms)) lines.push('', t);
   return lines.join('\n');
 }

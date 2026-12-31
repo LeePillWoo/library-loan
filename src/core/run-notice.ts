@@ -3,7 +3,7 @@
 // 잠금 화면에 보이므로 도서관 사이트 문구·계정 별명 대신 정해 둔 말만 쓴다 (성공한 책의 '누구'는 사용자가 붙인 별명).
 import { appliedNotice, type AppliedBook, type Notice } from './notify.ts';
 
-export type RunReason = 'login' | 'site' | 'blocked' | 'limit' | 'choice' | 'finish' | 'other' | 'off' | 'walkIn' | 'uiwang' | 'none' | 'continue' | 'already';
+export type RunReason = 'login' | 'site' | 'paused' | 'blocked' | 'limit' | 'choice' | 'finish' | 'other' | 'off' | 'walkIn' | 'uiwang' | 'none' | 'continue' | 'already';
 
 export interface RunRow {
   title: string;
@@ -14,10 +14,14 @@ export interface RunRow {
   kind?: 'interloan' | 'reservation' | 'unmanned';
 }
 
+/** 도서관이 신청을 쉬는 때 (명절·연말연시·점검) */
+export const PAUSED = /중지|중단|점검|휴무|신청\s*기간이?\s*아/;
+
 /** 도서관·네트워크가 돌려준 글 → 이유 갈래 */
 export function reasonOf(note: string): RunReason {
   if (/앱에서 마무리/.test(note)) return 'finish';
   if (/로그인/.test(note)) return 'login';
+  if (PAUSED.test(note)) return 'paused';
   if (/연체|정지/.test(note)) return 'blocked';
   if (/이미|중복/.test(note)) return 'already';
   if (/한도|초과|권까지|권수/.test(note)) return 'limit';
@@ -34,6 +38,7 @@ export const rowReason = (r: RunRow): RunReason => r.code ?? (r.done === 'walkIn
 const REASONS: Record<RunReason, [why: string, next: string]> = {
   login: ['로그인이 풀렸어요', '눌러서 다시 로그인해 주세요'],
   site: ['도서관 사이트에 연결이 안 됐어요', '내 서재에서 신청됐는지 보고 다시 신청해 주세요'],
+  paused: ['도서관이 지금은 신청을 받지 않아요', '도서관 공지를 보고 다시 시작하면 신청해 주세요'],
   blocked: ['연체나 대출 정지가 있어요', '내 서재에서 확인해 주세요'],
   limit: ['신청할 수 있는 권수가 찼어요', '권수가 비면 다시 신청해 주세요'],
   choice: ['맞는 책인지 확인이 필요해요', '읽을 목록에서 골라 주세요'],

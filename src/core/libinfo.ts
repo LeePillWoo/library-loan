@@ -90,9 +90,25 @@ export function parseHours(text: string | null | undefined): OpenHours | null {
   };
   const wd = after(/평일|월\s*~\s*[목금]|화\s*~\s*[목금]/);
   const we = after(/주말|토\s*~\s*일|토\s*,\s*일/);
-  if (wd || we) return { wd: wd ?? we, we: we ?? wd };
+  // 주말 시각이 안 적혀 있으면 평일 시각으로 짐작하지 않는다
+  if (wd || we) return { wd: wd ?? we, we };
   const one = firstRange(s);
   return one ? { wd: one, we: one } : null;
+}
+
+/** 운영 시간 글에 적힌 요일 [일..토]. 요일 이야기가 없으면 null. "월~금 10:00~16:00" → 월~금만 true */
+export function openWeekdays(text: string | null | undefined): boolean[] | null {
+  const s = (text ?? '').replace(/공휴일|휴일|요일/g, '').replace(/평일/g, '월~금').replace(/주말/g, '토~일');
+  const on = Array<boolean>(7).fill(false);
+  for (const m of s.matchAll(/([월화수목금토일])(?:\s*[~∼-]\s*([월화수목금토일]))?/g)) {
+    const from = '일월화수목금토'.indexOf(m[1]!);
+    const to = m[2] ? '일월화수목금토'.indexOf(m[2]) : from;
+    for (let d = from; ; d = (d + 1) % 7) {
+      on[d] = true;
+      if (d === to) break;
+    }
+  }
+  return on.includes(true) ? on : null;
 }
 
 /** 요일 글 → ["월","일"] ("매주 월요일", "매주 월, 일요일", "매주 금요일(단, ...)") */
@@ -139,7 +155,10 @@ export interface TodayStatus {
   detail: string;
 }
 
-/** 이 날짜가 휴관인지: 임시 휴관 → 홈페이지 달력(확인한 달) → 정기 휴관 요일 */
+/** 날짜가 해마다 같은 법정공휴일 (설·추석 같은 음력 날과 대체공휴일은 홈페이지 달력으로만 안다) */
+const FIXED_HOLIDAYS = new Set(['01-01', '03-01', '05-05', '06-06', '08-15', '10-03', '10-09', '12-25']);
+
+/** 이 날짜가 휴관인지: 임시 휴관 → 홈페이지 달력(확인한 달) → 정기 휴관 요일 → 법정공휴일(휴관 안내에 적힌 곳, 일요일 제외) */
 export function closureOn(lib: Library, info: LibInfo | undefined, iso: string): { note: string; room: boolean } | null {
   const date = new Date(`${iso}T12:00:00`);
   if (isTemporarilyClosed(lib, date)) return { note: lib.temporaryClosure?.note || '임시 휴관', room: false };
@@ -147,6 +166,8 @@ export function closureOn(lib: Library, info: LibInfo | undefined, iso: string):
   if (hit) return { note: hit[1] || '휴관일', room: hit[2] === 1 };
   if (info?.months?.includes(iso.slice(0, 7))) return null;
   if (isRegularClosedDay(lib, date)) return { note: '정기 휴관일', room: false };
+  // 새달 달력이 아직 안 올라왔을 때 (예: 1월 1일)
+  if (FIXED_HOLIDAYS.has(iso.slice(5)) && date.getDay() !== 0 && /법정\s*공휴일/.test(lib.closedText ?? '')) return { note: '법정공휴일', room: false };
   return null;
 }
 
@@ -157,6 +178,10 @@ export function todayStatus(lib: Library, info: LibInfo | undefined, now: Date =
   if (off) return { state: 'closed', label: isTemporarilyClosed(lib, now) ? '임시 휴관' : '휴관', detail: off.room ? `${off.note} (자료실 휴관)` : off.note };
   const hours = parseHours(lib.hours);
   if (!hours) return null;
+  // 휴관 요일을 따로 모르는 곳(안양 작은도서관)은 운영 시간에 적힌 요일로 본다
+  if (!lib.closedDays && openWeekdays(lib.hours)?.[now.getDay()] === false) return { state: 'closed', label: '휴관', detail: '운영 요일이 아니에요' };
+  // 공휴일에 여는지 적힌 곳이 없으면 열었다고 말하지 않는다
+  if (FIXED_HOLIDAYS.has(iso.slice(5)) && !info?.months?.includes(iso.slice(0, 7)) && !/법정\s*공휴일/.test(lib.closedText ?? '')) return null;
   const weekend = now.getDay() === 0 || now.getDay() === 6;
   const span = weekend ? hours.we : hours.wd;
   if (!span) return null;

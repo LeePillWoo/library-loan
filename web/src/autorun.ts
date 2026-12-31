@@ -16,7 +16,7 @@ import { PICKUP_CONFIG } from '../../src/core/pickup.ts';
 import { RULES, UIWANG_RULES } from '../../src/core/quota.ts';
 import type { AppConfig } from './api.ts';
 import { nextLoginProblem, type LoginProblem } from '../../src/core/login-failure.ts';
-import { SessionExpired, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
+import { SessionExpired, flow, prepareApply, prepareUnmanned, readMyLibrary, siteOf, submitApply, submitUw, withSession } from './library.ts';
 import { UNMANNED, unmannedByLibrary, unmannedLoadDay, unmannedPickupUntil } from '../../src/sources/uiwang-loan.ts';
 import { anyangSummary, autoInterloanTarget, nextRecheck, UNMANNED_LIBRARY_IDS } from '../../src/core/loanrule.ts';
 import { isPurpleItem } from '../../src/core/purple.ts';
@@ -26,6 +26,7 @@ import { runNotice, type RunReason } from '../../src/core/run-notice.ts';
 import { arrivalShort } from '../../src/core/arrival.ts';
 import { applyIssue, SIMILAR_TEXT } from '../../src/core/same-book.ts';
 import { newId, type Repo } from './storage.ts';
+import { EXPIRED_AT_SEND, UNSURE_NOW, sendInterloan } from './apply-once.ts';
 import { ensurePairs } from './academy-weeks.ts';
 
 export interface AutoRunInput {
@@ -46,8 +47,6 @@ export interface AutoRunInput {
 /** 같은 책 표시 열쇠: 읽을 목록 항목 + 제목 (둘째 주 분은 다른 항목이라 따로) */
 export const sendingKey = (r: { itemId: string; title: string }) => `${r.itemId}|${titleKey(r.title)}`;
 const UNSURE_BEFORE = '지난번에 보낸 신청의 결과를 확인하지 못해 또 보내지 않았어요. 내 서재에서 신청됐는지 봐 주세요';
-const UNSURE_NOW = '보낸 뒤 도서관 응답을 못 받았어요. 내 서재에서 신청됐는지 봐 주세요';
-const EXPIRED_AT_SEND = '신청을 보내는 사이에 로그인이 풀렸어요';
 
 export type AutoDone = 'applied' | 'reserved' | 'unmanned' | 'deferred' | 'walkIn' | 'notice' | 'failed' | 'skipped';
 
@@ -61,7 +60,7 @@ export interface AutoRunResult {
   /** 책별 소장 현황 (다시 확인 표시에 씀, 저장하지 않음) */
   holdings?: Record<string, LibraryHolding[]>;
   /** 다시 로그인이 필요한 계정과 이유 */
-  needLogin: { accountId: string; reason: string; problem?: LoginProblem | null }[];
+  needLogin: { accountId: string; reason: string; problem?: LoginProblem | null; /** 비밀번호와 상관없는 실패 (도서관·인터넷) */ site?: boolean }[];
 }
 
 const nextMonday = (iso: string) => {
@@ -120,9 +119,12 @@ export async function runWeekly(
   const loggedOut = (id: string) => result.needLogin.find((n) => n.accountId === id)?.reason ?? null;
   const noteExpired = (id: string, e: SessionExpired): string => {
     const reason = e.autoLoginFailed ?? '로그인이 풀렸어요';
-    if (!loggedOut(id)) result.needLogin.push({ accountId: id, reason, problem: e.loginProblem });
+    if (!loggedOut(id)) result.needLogin.push({ accountId: id, reason, problem: e.loginProblem, ...(e.siteTrouble && { site: true }) });
     return reason;
   };
+  /** 로그인을 못 한 이유가 도서관·인터넷 쪽이면 '로그인이 풀렸어요'라고 하지 않는다 */
+  const expiredCode = (e: SessionExpired): RunReason => (e.siteTrouble ? 'site' : 'login');
+  const outCode = (id: string): RunReason => (result.needLogin.find((n) => n.accountId === id)?.site ? 'site' : 'login');
   // 계정을 못 읽었을 때 신청 못 한 진짜 이유 (없으면 권수 때문). 로그인 문제를 먼저 알린다
   let unread: { reason: string; code: RunReason; accountId?: string } | null = enabled.length ? null : { reason: '안양 계정의 자동 신청이 꺼져 있어요', code: 'off' };
   const live: { account: LibraryAccount; status: MyLibraryStatus; settings: AutoApplySettings }[] = [];
@@ -135,7 +137,7 @@ export async function runWeekly(
     } catch (e) {
       if (e instanceof SessionExpired) {
         const reason = noteExpired(a.id, e);
-        if (unread?.code !== 'login') unread = { reason, code: 'login', accountId: a.id };
+        if (unread?.code !== 'login') unread = { reason, code: expiredCode(e), accountId: a.id };
       } else unread ??= { reason: `내 서재를 못 읽어 신청하지 않았어요: ${(e as Error).message}`, code: 'site', accountId: a.id };
     }
   }
@@ -192,12 +194,13 @@ export async function runWeekly(
       const kind = a.kind === 'interloan' ? 'interloan' : 'reservation';
       const out = loggedOut(acc.id);
       if (out || input.sending?.has(sendingKey(base))) {
-        result.rows.push({ ...base, done: 'failed', note: out ?? UNSURE_BEFORE, code: out ? 'login' : 'site', accountId: acc.id, kind });
+        result.rows.push({ ...base, done: 'failed', note: out ?? UNSURE_BEFORE, code: out ? outCode(acc.id) : 'site', accountId: acc.id, kind });
         continue;
       }
       let sent = false;
       try {
-        const prep = await withSession(acc, () => once(() => prepareApply(acc, kind, a.copy, kind === 'interloan' ? pickupName : null)));
+        const prepare = () => once(() => prepareApply(acc, kind, a.copy, kind === 'interloan' ? pickupName : null));
+        const prep = await withSession(acc, prepare);
         if (!prep.ok) {
           // 받을 도서관을 앱이 못 채움 → 사람이 앱에서 도서관 신청 화면으로 마무리
           result.rows.push({ ...base, done: 'failed', note: prep.fallback ? `앱에서 마무리해 주세요 (${prep.reason})` : prep.reason, accountId: acc.id });
@@ -206,10 +209,10 @@ export async function runWeekly(
         // 가족회원 신청: 계정 설정에서 고른 사람 (신청 화면 보기에 있을 때만)
         const who = input.autoSettings[acc.id]?.member;
         const plan = prep.plan.member && who && prep.plan.member.options.some((o) => o.value === who) ? { ...prep.plan, fields: { ...prep.plan.fields, [prep.plan.member.field]: who } } : prep.plan;
-        // 준비 단계에서 로그인을 확인했다. 보내기는 딱 한 번 (다시 로그인해서 또 보내지 않는다)
+        // 준비 단계에서 로그인을 확인했다. 두 번 들어가지 않게 보내는 규칙은 apply-once.ts
         input.sending?.mark(sendingKey(base));
         sent = true;
-        const r = await submitApply(acc, plan);
+        const r = kind === 'interloan' ? await sendInterloan(acc, plan, { title: base.title, today: input.today }, prepare) : await submitApply(acc, plan);
         if (r.loginRequired) throw expiredAtSend();
         result.rows.push({
           ...base,
@@ -217,11 +220,12 @@ export async function runWeekly(
           note: r.fallback ? `앱에서 마무리해 주세요 (${r.message})` : r.message,
           accountId: acc.id,
           libraryName: name(a.libraryId),
+          ...(r.unclear ? { code: 'site' as const, unsure: true } : {}),
         });
       } catch (e) {
         const expired = e instanceof SessionExpired;
         const unsure = sent && !expired;
-        result.rows.push({ ...base, done: 'failed', note: expired ? noteExpired(acc.id, e) : unsure ? UNSURE_NOW : (e as Error).message, accountId: acc.id, kind, ...(expired ? { code: 'login' as const } : unsure ? { code: 'site' as const, unsure } : {}) });
+        result.rows.push({ ...base, done: 'failed', note: expired ? noteExpired(acc.id, e) : unsure ? UNSURE_NOW : (e as Error).message, accountId: acc.id, kind, ...(expired ? { code: expiredCode(e) } : unsure ? { code: 'site' as const, unsure } : {}) });
       }
     } else if (a.kind === 'walkIn') result.rows.push({ ...base, done: 'walkIn', note: `${name(a.libraryId)}에 대출가능, 직접 가서 빌리세요` });
     else if (a.kind === 'defer') result.rows.push({ ...base, done: 'deferred', note: a.due ? `모두 대출중, ${a.due.slice(5).replace('-', '/')}쯤 반납 예정` : '모두 대출중', deferTo: nextMonday(input.today) });
@@ -291,11 +295,12 @@ export async function runWeekly(
   const now = new Date(`${input.today}T12:00:00`);
   for (const r of result.rows) {
     if (r.done === 'applied' || r.done === 'reserved' || r.done === 'unmanned' || r.done === 'skipped') continue;
-    if (r.done === 'failed') r.reason = failReason(r.note);
+    if (r.done === 'failed') r.reason = r.code === 'site' && !r.unsure && /로그인/.test(r.note) ? '도서관 로그인 화면이 답하지 않아 못 했어요' : failReason(r.note);
     const h = inputs.find((i) => i.itemId === r.itemId)?.holdings;
     if (h) r.guide = walkInGuide(h, input.myLibraryIds, now);
   }
   const applied = result.rows.some((r) => r.done === 'applied');
+  flow('자동 신청 끝', result.rows.map((r) => `${r.done}${r.code ? `(${r.code})` : ''}`).join(', '));
   result.summary = `${summarizeRun(result.rows, applied ? arrivalText(input.today, libraryById(input.pickupId)).replace('보통 ', '') : null)}${result.needLogin.length ? ' / 로그인 필요한 계정이 있어요' : ''}`;
   return result;
 }

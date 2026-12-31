@@ -14,6 +14,7 @@ import {
   dedupe,
   dueNotices,
   lateNotice,
+  noticeName,
   pickupDeadlineNotice,
   pickupWatch,
   readyNotice,
@@ -34,6 +35,7 @@ import { anyangSummary, loanRule, needsRecheck, recheckDue } from '../../src/cor
 import type { LibraryAccount, MyLibraryStatus } from '../../src/core/account.ts';
 import { libraryById } from '../../src/core/libraries.ts';
 import type { ReadingItem } from '../../src/core/schedule.ts';
+import type { InterloanItem } from '../../src/sources/anyang-mypage.ts';
 import { SessionExpired, readMyLibrary, takeLoginProblem, useHost, withSession } from './library.ts';
 import { loginProblemNotice, nextLoginProblem } from '../../src/core/login-failure.ts';
 import { purpleFailNotice } from '../../src/core/session.ts';
@@ -184,17 +186,24 @@ async function main() {
   // 신청 요일이 지났는데 주간 실행이 없었으면 한 번 알린다 (폰 꺼짐·절전, 앱을 켜 둔 채 지나감)
   if (routinePhase(day, weekday) === 'after' && weeklyMissed(repo, day, weekday)) notes.push(runMissedNotice(day, weekStart(day)));
   let arrivals = repo.arrivals();
-  /** 찾아가야 할 책: 새로 도착(무인예약 기기·예약) 알림, 찾아갈 기한 하루 전 알림 */
-  const pickupNotes = (a: LibraryAccount, st: MyLibraryStatus, fresh: boolean) => {
+  /**
+   * 찾아가야 할 책: 새로 도착한 책(상호대차·예약·무인예약 기기) 알림, 찾아갈 기한 하루 전 알림.
+   * 새로 도착했는지는 지난번 이 작업이 적어 둔 arrivals 로 본다. 앱이나 주간 실행이 내 서재를 먼저 읽어 갔어도 빠지지 않게
+   * (prev = 이번에 직접 읽었을 때 그 전 상호대차 목록)
+   */
+  const pickupNotes = (a: LibraryAccount, st: MyLibraryStatus, prev?: InterloanItem[] | null) => {
     const pw = pickupWatch(a.id, st, arrivals, day);
+    const changed = prev === undefined ? [] : arrivedInterloans(prev, st.interloans);
+    const key = (i: InterloanItem) => `${a.id}|i|${i.title}|${i.requestedAt ?? ''}`;
+    const arrived = st.interloans.filter((i) => changed.includes(i) || (key(i) in pw.arrivals && !(key(i) in arrivals)));
     // 이 계정 것만 바꿔 끼운다
     arrivals = { ...Object.fromEntries(Object.entries(arrivals).filter(([k]) => !k.startsWith(`${a.id}|`))), ...pw.arrivals };
-    if (fresh && s.notify.arrival) {
-      const n = readyNotice(a.nickname, pw.newly.filter((w) => w.kind !== 'interloan'), day);
-      if (n) notes.push(n);
+    if (s.notify.arrival) {
+      const n = [arrivalNotice(a.nickname, arrived, day, noticeName(a, accounts)), readyNotice(a.nickname, pw.newly.filter((w) => w.kind !== 'interloan'), day, noticeName(a, accounts))];
+      notes.push(...n.filter((x): x is Notice => !!x));
     }
     if (s.notify.due) {
-      const n = pickupDeadlineNotice(a.nickname, pw.waiting, day);
+      const n = pickupDeadlineNotice(a.nickname, pw.waiting, day, noticeName(a, accounts));
       if (n) notes.push(n);
     }
   };
@@ -205,22 +214,18 @@ async function main() {
     if (a.sessionState !== 'ok' && !a.autoLogin) continue;
     if (!syncDue) {
       // 오늘 이미 읽었으면 저장된 내용으로 반납 알림만
-      if (s.notify.due && a.status) notes.push(...dueNotices(a.nickname, a.status.loans, day));
-      if (a.status) pickupNotes(a, a.status, false);
+      if (s.notify.due && a.status) notes.push(...dueNotices(a.nickname, a.status.loans, day, noticeName(a, accounts)));
+      if (a.status) pickupNotes(a, a.status);
       continue;
     }
     {
       try {
-        const prev = a.status?.interloans;
+        const prev = a.status?.interloans ?? null;
         const r = await withSession(a, () => readMyLibrary(a, day));
         repo.updateAccount(a.id, { status: r.status, sessionState: 'ok', sessionCheckedAt: new Date().toISOString(), loginProblem: nextLoginProblem(a.loginProblem, 'ok', takeLoginProblem(a.id)) });
         synced = true;
-        if (s.notify.due) notes.push(...dueNotices(a.nickname, r.status.loans, day));
-        if (s.notify.arrival) {
-          const n = arrivalNotice(a.nickname, arrivedInterloans(prev, r.status.interloans), day);
-          if (n) notes.push(n);
-        }
-        pickupNotes(a, r.status, true);
+        if (s.notify.due) notes.push(...dueNotices(a.nickname, r.status.loans, day, noticeName(a, accounts)));
+        pickupNotes(a, r.status, prev);
       } catch (e) {
         if (e instanceof SessionExpired) {
           // 비밀번호가 바뀌었거나 변경이 필요하면 그 계정에만 그 안내 (다시 시도하지 않음: 계정 잠김 방지)
@@ -233,7 +238,6 @@ async function main() {
     }
   }
   if (synced) repo.saveSettings({ ...repo.settings(), lastSyncAt: new Date().toISOString() });
-  repo.saveArrivals(arrivals);
   report.synced = synced;
 
   // 읽을 목록 다시 확인: 신청일이 지났는데 안양에 대출가능이 없던 책. 반납예정일 다음 날부터(없으면 매일), 한 번에 최대 5권
@@ -283,6 +287,7 @@ async function main() {
     if (hits.size) repo.saveWatch(repo.watch().map((w) => (hits.has(w.isbn13) ? { ...w, notifiedAt: day } : w)));
   }
   post(notes);
+  repo.saveArrivals(arrivals); // 알린 뒤에 적는다: 중간에 끊겨도 도착 알림이 빠지지 않게
   report.notices = notes.length;
 
 }

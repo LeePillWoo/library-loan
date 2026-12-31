@@ -52,15 +52,24 @@ export function weeklyReadyNotice(todayIso: string, titles: string[]): Notice | 
   };
 }
 
+/**
+ * 알림 열쇠에 쓰는 계정 이름. 별명이 같은 계정이 둘(예: 엄마의 안양·의왕)이면 하나만 별명 그대로 두고 나머지는 id 를 붙인다.
+ * (열쇠가 같으면 둘째 계정 알림이 '이미 보냄'으로 빠진다. 별명이 하나뿐이면 예전 열쇠 그대로라 업데이트 뒤 다시 울리지 않는다)
+ */
+export function noticeName(account: { id: string; nickname: string }, all: Array<{ id: string; nickname: string }>): string {
+  const first = all.filter((a) => a.nickname === account.nickname).map((a) => a.id).sort()[0];
+  return first === undefined || first === account.id ? account.nickname : `${account.nickname}#${account.id}`;
+}
+
 /** 반납 3일 전·1일 전 (계정마다 하루 한 건으로 묶음) */
-export function dueNotices(accountName: string, loans: LoanItem[], todayIso: string): Notice[] {
+export function dueNotices(accountName: string, loans: LoanItem[], todayIso: string, keyName = accountName): Notice[] {
   const out: Notice[] = [];
   for (const n of [3, 1]) {
     const hit = loans.filter((l) => l.dueDate && daysBetween(todayIso, l.dueDate) === n);
     if (!hit.length) continue;
     const due = hit[0]!.dueDate!;
     out.push({
-      key: `due:${accountName}:${due}:${n}`,
+      key: `due:${keyName}:${due}:${n}`,
       at: todayIso,
       title: `${accountName} · 반납 ${n === 1 ? '내일' : `${n}일 전`}이에요`,
       text: `${hit.map((l) => l.title).slice(0, 3).join(' · ')}${hit.length > 3 ? ` 외 ${hit.length - 3}권` : ''} (${Number(due.slice(5, 7))}/${Number(due.slice(8, 10))}까지)`,
@@ -78,11 +87,11 @@ export function arrivedInterloans(prev: InterloanItem[] | null | undefined, next
   return next.filter((i) => i.status && ARRIVED.test(i.status) && !ARRIVED.test(was.get(`${i.title}|${i.requestedAt ?? ''}`) ?? ''));
 }
 
-export function arrivalNotice(accountName: string, items: InterloanItem[], todayIso: string): Notice | null {
+export function arrivalNotice(accountName: string, items: InterloanItem[], todayIso: string, keyName = accountName): Notice | null {
   if (!items.length) return null;
   const where = items[0]!.to;
   return {
-    key: `arrival:${accountName}:${items.map((i) => `${i.title}|${i.requestedAt ?? ''}`).join(',')}`,
+    key: `arrival:${keyName}:${items.map((i) => `${i.title}|${i.requestedAt ?? ''}`).join(',')}`,
     at: todayIso,
     title: `${accountName} · 상호대차 도착했어요`,
     text: `${items.map((i) => i.title).join(' · ')}${where ? ` → ${where}에서 빌리세요` : ''}`,
@@ -198,12 +207,12 @@ export interface WaitingPickup {
 }
 
 /** 찾아갈 기한 하루 전 (무인예약은 기기 보관이 하루뿐이라 당일 아침에) — 계정마다 한 건 */
-export function pickupDeadlineNotice(accountName: string, items: WaitingPickup[], todayIso: string): Notice | null {
+export function pickupDeadlineNotice(accountName: string, items: WaitingPickup[], todayIso: string, keyName = accountName): Notice | null {
   const hit = items.filter((i) => daysBetween(todayIso, i.until) === (i.kind === 'unmanned' ? 0 : 1));
   if (!hit.length) return null;
   const un = hit.every((i) => i.kind === 'unmanned');
   return {
-    key: `pickup:${accountName}:${hit.map((i) => `${i.title}|${i.until}`).join(',')}`,
+    key: `pickup:${keyName}:${hit.map((i) => `${i.title}|${i.until}`).join(',')}`,
     at: todayIso,
     title: `${accountName} · ${un ? '오늘 17시까지 무인예약 기기에서 찾아가세요' : `내일(${md2(hit[0]!.until)})까지 찾아가세요`}`,
     text: hit.map((i) => `${i.title}${i.where ? ` · ${i.where}` : ''}`).join('\n'),
@@ -212,11 +221,11 @@ export function pickupDeadlineNotice(accountName: string, items: WaitingPickup[]
 }
 
 /** 무인예약 책이 기기에 들어감 / 예약한 책이 도착함 */
-export function readyNotice(accountName: string, items: WaitingPickup[], todayIso: string): Notice | null {
+export function readyNotice(accountName: string, items: WaitingPickup[], todayIso: string, keyName = accountName): Notice | null {
   if (!items.length) return null;
   const un = items.every((i) => i.kind === 'unmanned');
   return {
-    key: `ready:${accountName}:${items.map((i) => `${i.kind}|${i.title}|${i.until}`).join(',')}`,
+    key: `ready:${keyName}:${items.map((i) => `${i.kind}|${i.title}|${i.until}`).join(',')}`,
     at: todayIso,
     title: `${accountName} · ${un ? '무인예약 책이 기기에 들어갔어요' : '예약한 책이 도착했어요'}`,
     text: items.map((i) => `${i.title}${i.where ? ` · ${i.where}` : ''} · ${md2(i.until)}${i.kind === 'unmanned' ? ' 17시' : ''}까지`).join('\n'),

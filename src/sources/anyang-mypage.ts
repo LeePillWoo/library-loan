@@ -87,7 +87,12 @@ export function listStructure(html: string): string[] {
     out.push(`${key}: ${n}개, 라벨 ${labelsOf(first).join('/') || '없음'}`);
     if (out.length > 14) break;
   }
-  const empty = text(body).match(/[^.。]{0,20}(없습니다|없어요)/)?.[0];
+  // class 없는 항목(li·dd)까지: 목록을 못 읽을 때 어떤 항목 이름이 있는지 보려고 (값은 빼고)
+  const lists = [...body.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(ul|ol|dl)\b([^>]*)>/gi)].map((m) => m[2]!.match(/class="([^"]*)"/)?.[1]?.trim().split(/\s+/)[0] ?? '(class 없음)').filter((c) => !/menu|gnb|lnb|nav|snb|footer|banner|quick|sitemap|util|tab|sns/i.test(c));
+  if (lists.length) out.push(`목록: ${[...new Set(lists)].slice(0, 8).join('/')}`);
+  const fields = [...new Set([...text(body.replace(/<\/?(?:li|p|div|dd|dt|td|th|strong|span)\b[^>]*>/gi, ' ▏ ')).matchAll(/▏\s*([가-힣]{2,4}\s?[가-힣]{0,5})\s*▏?\s*[:：]/g)].map((m) => m[1]!.trim()).filter((t) => /일|일자|상태|도서관|서명|도서|제목|기한|번호|저자|처$/.test(t)))];
+  if (fields.length) out.push(`항목 이름: ${fields.slice(0, 14).join('/')}`);
+  const empty = text(body).match(/[^.。]{0,20}(없습니다|없어요|않습니다)/)?.[0];
   if (empty) out.push(`안내: ${maskNames(empty.trim())}`);
   return out.length ? out : ['목록 영역 못 찾음'];
 }
@@ -293,15 +298,46 @@ export function interloanActive(status: string | null): boolean {
   return !/취소|반송|반납|완료|대출(?!대기)|거절|불가|기간\s*만료|미수령/.test(status);
 }
 
+/**
+ * 상호대차 조회가 표도 .article-list 모양도 아닐 때: 목록(ul·ol) 항목이나 묶음(div·dl)에서 "항목 : 값" 을 있는 대로 모은다.
+ * 실제 화면(2026-12, 로그인한 폰의 구조 기록)에는 표가 없고 '없습니다' 안내도 없이 목록을 못 읽었다.
+ * 제목과, 신청일·상태·도서관 중 하나가 있는 항목만 책으로 본다.
+ */
+function interloanCards(html: string): Row[] {
+  const body = html.replace(/<!--[\s\S]*?-->|<(script|style|header|footer|nav|select)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+  const rows: Row[] = [];
+  const label = /(?:^|▏)\s*([가-힣][가-힣 ]{1,9}?)\s*(?:[:：]|▏)\s*([^▏]+)/g;
+  const read = (item: string) => {
+    const row = { _html: item } as Row;
+    const lines = text(item.replace(/<\/?(?:li|p|div|dd|dt|dl|ul|ol|strong|a|span|em|h\d)\b[^>]*>|<br\s*\/?>/gi, ' ▏ ').replace(/[▏\s]*▏[▏\s]*[:：]/g, ' :')).replace(/(▏\s*)+/g, '▏ ');
+    for (const m of lines.matchAll(label)) row[m[1]!.trim()] ??= m[2]!.trim();
+    const name = item.match(/<(\w+)\b[^>]*class=["'][^"']*(?:title|tit|book_?name|subject)[^"']*["'][^>]*>([\s\S]*?)<\/\1>/i)?.[2] ?? item.match(/<(strong|a|h\d)\b[^>]*>([\s\S]*?)<\/\1>/i)?.[2];
+    if (!pick(row, TITLE) && name) row['서명'] = text(name);
+    if (!pick(row, TITLE)) return;
+    if (dotDate(pick(row, REQUESTED)) || (pick(row, /상태/) && pick(row, /도서관/))) rows.push(row);
+  };
+  // 가장 안쪽 목록부터가 아니라 바깥 항목 단위로: 같은 깊이의 li 를 짝 맞춰 자른다
+  let depth = 0;
+  let start = -1;
+  for (const t of body.matchAll(/<(\/?)li\b[^>]*>/gi)) {
+    if (!t[1]) {
+      if (depth++ === 0) start = t.index!;
+    } else if (depth && --depth === 0) read(body.slice(start, t.index!));
+  }
+  return rows;
+}
+const REQUESTED = /신청\s*일|요청\s*일|접수\s*일/;
+
 export function parseInterloans(html: string): InterloanItem[] {
-  return parseRows(html)
+  const known = parseRows(html);
+  return (known.length ? known : interloanCards(html))
     .map((r) => {
       const status = pick(r, /상태|진행/);
       return {
         title: pick(r, TITLE) ?? '',
         from: pick(r, /제공|소장|요청\s*도서관|빌려주는/),
         to: pick(r, /수령|받는|신청\s*도서관|희망/),
-        requestedAt: dotDate(pick(r, /신청일|요청일|신청일자/)),
+        requestedAt: dotDate(pick(r, REQUESTED)),
         status,
         active: interloanActive(status),
         pickupBy: dotDate(pick(r, PICKUP_BY)),
@@ -680,6 +716,8 @@ export interface ApplyResult {
   message: string;
   /** 세션이 끊겨서 실패했는지 */
   loginRequired: boolean;
+  /** 됐는지 안 됐는지 알 수 없음 (문구 없는 응답, 서버 오류) → 신청 내역으로 확인 */
+  unclear?: boolean;
 }
 
 /**
@@ -690,6 +728,7 @@ export function parseApplyResult(body: string): ApplyResult {
   if (isLoginRequired(body)) return { ok: false, message: alerts(body)[0] ?? '로그인이 필요합니다', loginRequired: true };
   let message = '';
   let flag: boolean | null = null;
+  let told = true;
   try {
     const j = JSON.parse(body) as Record<string, unknown>;
     message = String(j.msg ?? j.message ?? j.resultMsg ?? j.errorMsg ?? '');
@@ -697,12 +736,20 @@ export function parseApplyResult(body: string): ApplyResult {
     if (typeof r === 'boolean') flag = r;
     else if (r != null) flag = /^(y|ok|success|true|0000|00|1|200)$/i.test(String(r));
   } catch {
-    message = alerts(body).join(' / ') || text(body).slice(0, 200);
+    const said = alerts(body).join(' / ');
+    message = said || text(body).slice(0, 200);
+    told = !!said;
   }
-  const good = /(신청|예약|접수)(이|가)?\s*(완료|되었|됐|처리되었)|정상\s*(적으로)?\s*(처리|신청|접수)/.test(message);
-  const bad = /실패|불가|초과|없습니다|할\s*수\s*없|이미|중복|정지|연체|오류|에러|제한|않습니다/.test(message);
-  const ok = bad ? false : good ? true : flag ?? false;
-  return { ok, message: message || (ok ? '완료' : '응답을 이해하지 못했어요'), loginRequired: false };
+  // 문장마다 본다: '신청이 완료되었습니다. 3일 안에 대출하지 않으면 이용이 제한됩니다' 는 된 것
+  const verdicts = message.split(/[.!\n]+|\s\/\s/).map((m) => {
+    if (/실패|불가|초과|없습니다|수\s*없|이미|중복|정지|연체|오류|에러|제한|않(습|았|은|아)|못\s*했|취소/.test(m)) return 'bad';
+    const good = /(신청|예약|접수|처리)(이|가|을|를)?\s*((정상|성공)(적으로)?\s*)?(완료|되었|됐|처리\s*(완료|되었)|하였습니다|했습니다)|(정상|성공)(적으로)?\s*(처리|신청|접수)/.test(m);
+    return good ? 'good' : '';
+  });
+  const first = verdicts.find(Boolean);
+  const ok = first ? first === 'good' : flag ?? false;
+  const unclear = !first && flag === null && (!told || !message);
+  return { ok, message: message || (ok ? '완료' : '응답을 이해하지 못했어요'), loginRequired: false, ...(unclear && { unclear }) };
 }
 
 function daysBetween(a: string, b: string): number {
